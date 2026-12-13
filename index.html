@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>副边谐振型全桥 DAB 周波变换器仿真与损耗分析工作台</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Header -->
+  <header class="app-header">
+    <div class="brand-block">
+      <div class="brand-badge">DAB</div>
+      <div>
+        <h1 class="brand-title">副边谐振型全桥 DAB 周波变换器交互式研究平台</h1>
+        <div class="brand-sub">Secondary-Series-Resonant DAB Cycloconverter · 双向励磁切换、12管状态与实时电流路径</div>
+      </div>
+    </div>
+
+    <div class="preset-strip" id="preset-strip"></div>
+
+    <div class="header-actions">
+      <span class="status-pill" id="op-status-pill">正常运行 · ZVS</span>
+      <button class="btn-outline" id="btn-formulas" type="button">公式与模型</button>
+      <button class="btn-outline" id="btn-export" type="button">导出 JSON</button>
+      <button class="btn-outline" id="btn-theme" type="button">亮色/暗色</button>
+    </div>
+  </header>
+
+  <div class="workspace-layout">
+    <!-- Left Parameter Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-tabs">
+        <button class="sidebar-tab-btn active" data-side-tab="port" type="button">端口与拓扑参数</button>
+        <button class="sidebar-tab-btn" data-side-tab="device" type="button">器件与磁件参数</button>
+      </div>
+
+      <!-- Tab 1: Port & Topology -->
+      <div class="sidebar-scroll" id="side-pane-port">
+        <div class="param-group">
+          <div class="param-group-title">功率流向与端口电压电流</div>
+          <div class="seg-control">
+            <button class="seg-btn active" id="dir-inv" type="button">DC → AC (逆变)</button>
+            <button class="seg-btn" id="dir-rect" type="button">AC → DC (整流)</button>
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">直流母线电压 Vdc</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-vdc" type="number" min="48" max="1000" step="5" value="400">
+                <span class="param-unit">V</span>
+              </div>
+            </div>
+            <input class="param-slider" id="rng-vdc" type="range" min="48" max="900" step="5" value="400">
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">交流电压有效值 Vac,rms</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-vac" type="number" min="24" max="400" step="5" value="220">
+                <span class="param-unit">V</span>
+              </div>
+            </div>
+            <input class="param-slider" id="rng-vac" type="range" min="24" max="400" step="5" value="220">
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">有功功率 Pout</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-pout" type="number" min="50" max="15000" step="50" value="3300">
+                <span class="param-unit">W</span>
+              </div>
+            </div>
+            <input class="param-slider" id="rng-pout" type="range" min="100" max="12000" step="50" value="3300">
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">交流端口电流 Iac,rms (联动)</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-iac" type="number" min="0.2" max="100" step="0.1" value="15.0">
+                <span class="param-unit">A</span>
+              </div>
+            </div>
+            <input class="param-slider" id="rng-iac" type="range" min="0.5" max="60" step="0.1" value="15.0">
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">功率因数角 φg</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-phig" type="number" min="-45" max="45" step="1" value="0">
+                <span class="param-unit">°</span>
+              </div>
+            </div>
+            <input class="param-slider" id="rng-phig" type="range" min="-45" max="45" step="1" value="0">
+          </div>
+
+          <div class="readout-grid">
+            <div class="mini-stat">
+              <span>平均直流电流 Idc</span>
+              <strong id="stat-idc">8.25 A</strong>
+            </div>
+            <div class="mini-stat">
+              <span>当前瞬时网压 vac(θg)</span>
+              <strong id="stat-vac-inst">+311.1 V</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="param-group">
+          <div class="param-group-title">拓扑参数 (高频槽路)</div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">开关频率 fs</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-fs" type="number" min="20" max="300" step="5" value="100">
+                <span class="param-unit">kHz</span>
+              </div>
+            </div>
+            <input class="param-slider" id="rng-fs" type="range" min="20" max="300" step="5" value="100">
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">变压器变比 n (Np/Ns)</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-n" type="number" min="0.3" max="5" step="0.05" value="1.25">
+                <span class="param-unit"></span>
+              </div>
+            </div>
+            <input class="param-slider" id="rng-n" type="range" min="0.4" max="3.5" step="0.05" value="1.25">
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">副边谐振电感 Lr</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-lr" type="number" min="1" max="300" step="1" value="40">
+                <span class="param-unit">µH</span>
+              </div>
+            </div>
+            <input class="param-slider" id="rng-lr" type="range" min="2" max="200" step="1" value="40">
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">副边谐振电容 Cr</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-cr" type="number" min="5" max="2000" step="5" value="100">
+                <span class="param-unit">nF</span>
+              </div>
+            </div>
+            <input class="param-slider" id="rng-cr" type="range" min="10" max="1000" step="5" value="100">
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">励磁电感 Lm (原边折算)</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-lm" type="number" min="50" max="5000" step="20" value="600">
+                <span class="param-unit">µH</span>
+              </div>
+            </div>
+            <input class="param-slider" id="rng-lm" type="range" min="80" max="2500" step="20" value="600">
+          </div>
+
+          <div class="readout-grid">
+            <div class="mini-stat">
+              <span>谐振频率 fr / 比值 Fn</span>
+              <strong id="stat-fr">79.6 kHz (1.26)</strong>
+            </div>
+            <div class="mini-stat">
+              <span>当前显示励磁电感</span>
+              <strong id="stat-lm-active">原边 Lm,p=600µH</strong>
+            </div>
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">开关死区时间 td</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-td" type="number" min="20" max="1000" step="10" value="200">
+                <span class="param-unit">ns</span>
+              </div>
+            </div>
+            <input class="param-slider" id="rng-td" type="range" min="20" max="800" step="10" value="200">
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">电网频率 fg</span>
+              <div class="param-input-wrap">
+                <select class="param-select" id="sel-fg" style="width:90px">
+                  <option value="50" selected>50 Hz</option>
+                  <option value="60">60 Hz</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="param-group">
+          <div class="param-group-title">调制策略与周波换流</div>
+          <div class="seg-control" id="mod-mode-group">
+            <button class="seg-btn active" data-mod="SPS" type="button">SPS</button>
+            <button class="seg-btn" data-mod="EPS" type="button">EPS</button>
+            <button class="seg-btn" data-mod="DPS" type="button">DPS</button>
+            <button class="seg-btn" data-mod="TPS" type="button">TPS</button>
+          </div>
+
+          <div class="seg-control">
+            <button class="seg-btn active" id="ctrl-auto" type="button">闭环功率追踪</button>
+            <button class="seg-btn" id="ctrl-manual" type="button">手动移相占空比</button>
+          </div>
+
+          <label class="checkbox-line" id="wrap-auto-opt">
+            <input type="checkbox" id="chk-auto-opt" checked>
+            <span>EPS/DPS/TPS 内移相自动匹配电压比 M</span>
+          </label>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">外移相角 Dφ</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-dphi" type="number" min="-0.5" max="0.5" step="0.01" value="0.25" disabled>
+                <span class="param-unit">pu</span>
+              </div>
+            </div>
+            <input class="param-slider" id="rng-dphi" type="range" min="-0.5" max="0.5" step="0.005" value="0.25" disabled>
+          </div>
+
+          <div class="param-row" id="row-d1">
+            <div class="param-label-line">
+              <span class="param-label">原边内移相 D1</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-d1" type="number" min="0" max="0.85" step="0.01" value="0">
+                <span class="param-unit">pu</span>
+              </div>
+            </div>
+            <input class="param-slider" id="rng-d1" type="range" min="0" max="0.85" step="0.01" value="0">
+          </div>
+
+          <div class="param-row" id="row-d2">
+            <div class="param-label-line">
+              <span class="param-label">副边内移相 D2</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-d2" type="number" min="0" max="0.85" step="0.01" value="0">
+                <span class="param-unit">pu</span>
+              </div>
+            </div>
+            <input class="param-slider" id="rng-d2" type="range" min="0" max="0.85" step="0.01" value="0">
+          </div>
+
+          <div class="param-row">
+            <span class="param-label">副边双向开关换流方式</span>
+            <div class="seg-control">
+              <button class="seg-btn active" id="comm-adaptive" type="button">极性自适应驱动</button>
+              <button class="seg-btn" id="comm-fourstep" type="button">四步换流</button>
+            </div>
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">工频相角 θg</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-theta" type="number" min="0" max="360" step="1" value="90">
+                <span class="param-unit">°</span>
+              </div>
+            </div>
+            <input class="param-slider" id="rng-theta" type="range" min="1" max="359" step="1" value="90">
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Device & Magnetics -->
+      <div class="sidebar-scroll hidden" id="side-pane-device">
+        <div class="param-group">
+          <div class="param-group-title">原边 MOSFET 器件 (S1–S4)</div>
+          <select class="param-select" id="sel-pri-dev"></select>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">Rds(on) @25°C</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-pri-rds" type="number" min="5" max="300" step="1" value="45">
+                <span class="param-unit">mΩ</span>
+              </div>
+            </div>
+          </div>
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">tr / tf (ns)</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-pri-tr" type="number" min="2" max="100" step="1" value="14" style="width:52px">
+                <input class="param-num" id="num-pri-tf" type="number" min="2" max="100" step="1" value="12" style="width:52px">
+              </div>
+            </div>
+          </div>
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">Coss / Qrr</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-pri-coss" type="number" min="10" max="1000" step="5" value="115" style="width:56px">
+                <span class="param-unit">pF</span>
+                <input class="param-num" id="num-pri-qrr" type="number" min="0" max="1500" step="5" value="75" style="width:56px">
+                <span class="param-unit">nC</span>
+              </div>
+            </div>
+          </div>
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">体二极管 Vf / Qg</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-pri-vf" type="number" min="0.3" max="6" step="0.1" value="3.2" style="width:56px">
+                <span class="param-unit">V</span>
+                <input class="param-num" id="num-pri-qg" type="number" min="1" max="300" step="1" value="52" style="width:56px">
+                <span class="param-unit">nC</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="param-group">
+          <div class="param-group-title">副边周波 MOSFET 器件 (Q1a–Q4b)</div>
+          <select class="param-select" id="sel-sec-dev"></select>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">Rds(on) @25°C</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-sec-rds" type="number" min="5" max="300" step="1" value="45">
+                <span class="param-unit">mΩ</span>
+              </div>
+            </div>
+          </div>
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">tr / tf (ns)</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-sec-tr" type="number" min="2" max="100" step="1" value="14" style="width:52px">
+                <input class="param-num" id="num-sec-tf" type="number" min="2" max="100" step="1" value="12" style="width:52px">
+              </div>
+            </div>
+          </div>
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">Coss / Qrr</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-sec-coss" type="number" min="10" max="1000" step="5" value="115" style="width:56px">
+                <span class="param-unit">pF</span>
+                <input class="param-num" id="num-sec-qrr" type="number" min="0" max="1500" step="5" value="75" style="width:56px">
+                <span class="param-unit">nC</span>
+              </div>
+            </div>
+          </div>
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">体二极管 Vf / Qg</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-sec-vf" type="number" min="0.3" max="6" step="0.1" value="3.2" style="width:56px">
+                <span class="param-unit">V</span>
+                <input class="param-num" id="num-sec-qg" type="number" min="1" max="300" step="1" value="52" style="width:56px">
+                <span class="param-unit">nC</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="param-group">
+          <div class="param-group-title">热环境与磁件/滤波参数</div>
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">结温 Tj</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-tj" type="number" min="25" max="150" step="5" value="85">
+                <span class="param-unit">°C</span>
+              </div>
+            </div>
+            <input class="param-slider" id="rng-tj" type="range" min="25" max="150" step="5" value="85">
+          </div>
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">Tr 原/副边绕组电阻</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-rtrp" type="number" min="1" max="200" step="1" value="22" style="width:54px">
+                <input class="param-num" id="num-rtrs" type="number" min="1" max="200" step="1" value="15" style="width:54px">
+                <span class="param-unit">mΩ</span>
+              </div>
+            </div>
+          </div>
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">Lr 绕组电阻 / Cr ESR</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-rlr" type="number" min="1" max="200" step="1" value="20" style="width:54px">
+                <input class="param-num" id="num-esrcr" type="number" min="1" max="200" step="1" value="12" style="width:54px">
+                <span class="param-unit">mΩ</span>
+              </div>
+            </div>
+          </div>
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">Lf 滤波电感绕组电阻</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-rlf" type="number" min="1" max="200" step="1" value="25">
+                <span class="param-unit">mΩ</span>
+              </div>
+            </div>
+          </div>
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">Cf / Cdc 等效串联 ESR</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-esrcf" type="number" min="1" max="200" step="1" value="15" style="width:54px">
+                <input class="param-num" id="num-esrcdc" type="number" min="1" max="200" step="1" value="20" style="width:54px">
+                <span class="param-unit">mΩ</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workbench -->
+    <main class="main-content">
+      <!-- 6 KPI Cards -->
+      <section class="kpi-strip">
+        <div class="kpi-card">
+          <div class="kpi-label">有功功率 / 传输效率</div>
+          <div class="kpi-value" id="kpi-eff">97.2%</div>
+          <div class="kpi-sub" id="kpi-eff-sub">P = 3.30 kW · 瞬时 6.60 kW</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">全周期平均总损耗</div>
+          <div class="kpi-value" id="kpi-loss">92.4 W</div>
+          <div class="kpi-sub" id="kpi-loss-sub">瞬时损耗 118.2 W</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">副边谐振电流 ir (有效值 / 峰值)</div>
+          <div class="kpi-value" id="kpi-il">17.8 A</div>
+          <div class="kpi-sub" id="kpi-il-sub">原边 ip,rms = 14.2 A</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">原边 / 副边 ZVS 覆盖率</div>
+          <div class="kpi-value" id="kpi-zvs">100% / 100%</div>
+          <div class="kpi-sub" id="kpi-zvs-sub">全工频周期软开关评估</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">当前移相角 Dφ (θg)</div>
+          <div class="kpi-value" id="kpi-dphi">+0.248</div>
+          <div class="kpi-sub" id="kpi-dphi-sub">D1=0.00 · D2=0.00</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">谐振特性 fr / 电容峰值 vCr</div>
+          <div class="kpi-value" id="kpi-m">79.6 kHz</div>
+          <div class="kpi-sub" id="kpi-m-sub">Fn=1.26 · vCr,pk=180 V</div>
+        </div>
+      </section>
+
+      <!-- Interactive Topology Card -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">主拓扑与实时器件开关 / 体二极管导通状态</h2>
+          <div class="card-controls">
+            <div class="legend-strip">
+              <span><i class="leg-dot" style="background:#10b981"></i>MOS正向导通</span>
+              <span><i class="leg-dot" style="background:#06b6d4"></i>MOS反向同步</span>
+              <span><i class="leg-dot" style="background:#f97316"></i>体二极管续流</span>
+              <span><i class="leg-dot" style="background:#475569"></i>关断阻断</span>
+              <span><i class="leg-dot" style="background:#166534"></i>零流常通</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="topo-wrap">
+          <div id="topology-container"></div>
+          <div id="topo-tooltip" class="topo-tooltip hidden"></div>
+        </div>
+
+        <div class="topo-footer">
+          <div class="scrubber-bar">
+            <button class="play-btn" id="btn-play-hf" type="button">▶ 高频慢放 (Ts)</button>
+            <button class="play-btn" id="btn-play-lf" type="button">▶ 工频扫描 (θg)</button>
+            <span class="mono" style="font-size:12px; color:var(--text-muted)">τ = t / Ts:</span>
+            <input class="scrubber-slider" id="rng-tau" type="range" min="0" max="0.999" step="0.002" value="0.12">
+            <span class="mono" id="lbl-tau-readout" style="font-size:12px; min-width:138px; text-align:right">0.120 Ts (1.20 µs)</span>
+          </div>
+
+          <div class="path-trace-box" id="current-path-trace"></div>
+          <div class="mode-strip" id="mode-strip"></div>
+        </div>
+      </section>
+
+      <!-- Waveform & 12-MOS State Inspector -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">关键电压电流波形与 12 管开通/关断状态时序</h2>
+          <div class="card-controls">
+            <div class="tab-bar">
+              <button class="tab-btn active" data-wave-tab="hf" type="button">高频波形与12管状态</button>
+              <button class="tab-btn" data-wave-tab="device" type="button">单管 Vds / Id 详析</button>
+              <button class="tab-btn" data-wave-tab="line" type="button">工频全周期特性 (50/60Hz)</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 1: HF Oscilloscope + 12-MOS Timeline -->
+        <div id="wave-pane-hf">
+          <div style="display:flex; gap:14px; flex-wrap:wrap; margin-bottom:8px; align-items:center;">
+            <label class="checkbox-line">
+              <input type="checkbox" id="chk-show-vcr" checked>
+              <span>显示谐振电容电压 vCr(t)</span>
+            </label>
+            <label class="checkbox-line">
+              <input type="checkbox" id="chk-show-im" checked>
+              <span>显示当前侧励磁电流 im(t)</span>
+            </label>
+            <label class="checkbox-line">
+              <input type="checkbox" id="chk-show-idc">
+              <span>叠加直流母线电流 idc</span>
+            </label>
+            <span style="font-size:11.5px; color:var(--text-dim); margin-left:auto;">提示：在示波器或下方 12 管状态栏中点击/拖动可直接控制拓扑游标 τ*</span>
+          </div>
+          <div class="canvas-box">
+            <canvas id="canvas-hf-scope" class="canvas-hf"></canvas>
+            <canvas id="canvas-mos-states" class="canvas-states"></canvas>
+          </div>
+        </div>
+
+        <!-- Tab 2: Single Device Inspector -->
+        <div id="wave-pane-device" class="hidden">
+          <div class="sw-pill-bar" id="sw-pill-bar"></div>
+          <div class="canvas-box">
+            <canvas id="canvas-dev-inspector" class="canvas-inspector"></canvas>
+          </div>
+          <div class="inspector-summary" id="inspector-summary"></div>
+        </div>
+
+        <!-- Tab 3: Line Cycle Macro -->
+        <div id="wave-pane-line" class="hidden">
+          <div style="margin-bottom:8px; font-size:12px; color:var(--text-muted);">
+            提示：在工频全周期曲线上点击或拖动红色游标，可直接跳转到对应电网相角 θg，观察极性自适应翻面与相位追踪。
+          </div>
+          <div class="canvas-box">
+            <canvas id="canvas-line-cycle" class="canvas-line"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- Losses Breakdown & ZVS Table -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">器件损耗分解与软开关 (ZVS) 边界定量计算</h2>
+          <div class="card-controls">
+            <div class="seg-control">
+              <button class="seg-btn active" id="loss-mode-avg" type="button">工频周期平均 (50/60Hz Avg)</button>
+              <button class="seg-btn" id="loss-mode-inst" type="button">当前相角瞬时 (θg Instant)</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="loss-charts-grid">
+          <div class="loss-chart-panel">
+            <div class="loss-chart-title">子系统损耗占比与整机效率</div>
+            <canvas id="canvas-loss-donut" class="canvas-loss"></canvas>
+          </div>
+          <div class="loss-chart-panel">
+            <div class="loss-chart-title">物理机制损耗分解 (导通 / 开关 / 体二极管 / 磁芯 / 铜损)</div>
+            <canvas id="canvas-loss-mech" class="canvas-loss"></canvas>
+          </div>
+        </div>
+
+        <h3 class="sub-section-title">全器件损耗分解明细表 (点击任一开关管行可切换单管详析)</h3>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>器件 / 部件</th>
+                <th>导通 / 铜损 (W)</th>
+                <th>开通损耗 (W)</th>
+                <th>关断损耗 (W)</th>
+                <th>体二极管 (W)</th>
+                <th>驱动 / 铁损 / ESR (W)</th>
+                <th>合计 (W)</th>
+                <th>占比</th>
+                <th>开关状态</th>
+              </tr>
+            </thead>
+            <tbody id="loss-table-body"></tbody>
+          </table>
+        </div>
+
+        <h3 class="sub-section-title">当前工频相角 θg 下 12 只 MOSFET 开关瞬态与 ZVS 判据</h3>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>器件</th>
+                <th>阻断电压 Vsw</th>
+                <th>电流有效值 Irms</th>
+                <th>峰值电流 Ipk</th>
+                <th>开通瞬间电流 Ion</th>
+                <th>关断瞬间电流 Ioff</th>
+                <th>ZVS 最小电流阈值</th>
+                <th>开通状态</th>
+              </tr>
+            </thead>
+            <tbody id="zvs-table-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Engineering Formulas Modal -->
+  <div class="modal-backdrop hidden" id="formula-modal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 style="margin:0; font-size:15px;">全桥型 DAB 周波变换器物理建模与计算公式说明</h3>
+        <button class="btn-outline" id="btn-close-modal" type="button">关闭</button>
+      </div>
+
+      <div class="formula-block">
+        <h4>1. 网侧瞬时功率与周波矩阵电压映射</h4>
+        <div class="formula-code">vac(θg) = √2 · Vac,rms · sin(θg)
+p*(θg) = dir · Pout · [cos(φg) − cos(2θg − φg)] / cos(φg)   (φg=0 时退化为 2·dir·Pout·sin²θg)</div>
+        <p style="margin:6px 0 0; color:var(--text-muted); font-size:12px;">
+          副边由 4 组共源极背靠背双向开关 (Q1a/Q1b ~ Q4a/Q4b) 构成直接 AC/AC 周波桥。在“极性自适应驱动”下，正半周 (vac≥0) 由 Qa 承担高频 PWM 斩波、Qb 保持常通消除额外开关损耗；负半周自动切换为 Qb 高频斩波、Qa 常通。
+        </p>
+      </div>
+
+      <div class="formula-block">
+        <h4>2. 副边串联谐振槽微分方程与双向励磁电感映射</h4>
+        <div class="formula-code">Lr·(dir/dt) + Rr·ir + vCr = vab/n − vcd ,   Cr·(dvCr/dt) = ir ,   fr = 1/(2π√(Lr·Cr))
+DC→AC: Lm,p 位于原边 (dim,p/dt = vab/Lm,p, ip = ir/n + im,p)
+AC→DC: Lm,s = Lm,p/n² 位于副边 (dim,s/dt = (vab/n)/Lm,s, itrs = ir + im,s)</div>
+        <p style="margin:6px 0 0; color:var(--text-muted); font-size:12px;">
+          采用二阶 RLC 精确解析状态转移矩阵 (I − Φ)⁻¹b 一步求得高频周期稳态，并在死区 td 内根据原边电流 ip 与副边谐振电流 ir 极性精确判定体二极管续流与完整回路电流方向。
+        </p>
+      </div>
+
+      <div class="formula-block">
+        <h4>3. ZVS 软开关判据与硬开通 / 关断损耗模型</h4>
+        <div class="formula-code">Izvs,min = 2 · Coss · Vsw / td
+ZVS 条件: 开通前电流处于反并联体二极管续流方向且 |Ion| ≥ Izvs,min → Pon = 0, Qrr = 0
+硬开通: Pon = fs · (0.5·Vsw·|Ion|·tr + Coss·Vsw² + Vsw·Qrr)
+关断损耗 (Coss 容性缓冲): Poff = fs · min[ (Ioff·tf)² / (24·2Coss), 0.5·Vsw·|Ioff|·tf ]</div>
+      </div>
+
+      <div class="formula-block">
+        <h4>4. 导通热修正与 Steinmetz 磁芯铁损</h4>
+        <div class="formula-code">Rds(on)(Tj) = Rds(on),25°C · [1 + αT · (Tj − 25)]
+Pcore = Ve · k · (fs/1000)^α · Bpk^β   (Tr 与 Ls 分别按伏秒积与脉动磁密 ΔB 计算)</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/presets.js"></script>
+  <script src="js/physics.js"></script>
+  <script src="js/topology.js"></script>
+  <script src="js/waveforms.js"></script>
+  <script src="js/losses.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,555 @@
+(function (global) {
+  'use strict';
+
+  var DABCyclo = global.DABCyclo = global.DABCyclo || {};
+
+  var PLOT_PAD = { left: 66, right: 20, top: 20, bottom: 26 };
+
+  function getThemeColors() {
+    var isLight = document.documentElement.getAttribute('data-theme') === 'light';
+    return {
+      bg: isLight ? '#f8fafc' : '#0b1220',
+      grid: isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(148, 163, 184, 0.11)',
+      axis: isLight ? 'rgba(15, 23, 42, 0.25)' : 'rgba(148, 163, 184, 0.28)',
+      text: isLight ? '#334155' : '#94a3b8',
+      textStrong: isLight ? '#0f172a' : '#e2e8f0',
+      cursor: '#f43f5e',
+      vab: '#0ea5e9',
+      vcd: '#f59e0b',
+      il: '#10b981',
+      isRef: '#ec4899',
+      idc: '#8b5cf6',
+      vac: '#38bdf8',
+      iac: '#10b981',
+      pInst: '#f59e0b',
+      dPhi: '#a78bfa',
+      pLoss: '#f43f5e',
+      vgs: '#38bdf8',
+      vds: '#a78bfa',
+      ich: '#10b981',
+      idiode: '#f97316',
+      stateColors: {
+        0: isLight ? '#cbd5e1' : '#1e293b', // OFF_BLOCK
+        1: '#10b981', // FWD_ON
+        2: '#06b6d4', // REV_SYNC
+        3: '#f97316', // BODY_DIODE
+        4: isLight ? '#86efac' : '#166534'  // ON_ZERO
+      }
+    };
+  }
+
+  function setupCanvas(canvas) {
+    if (!canvas) return null;
+    var rect = canvas.getBoundingClientRect();
+    var w = Math.max(rect.width, 300);
+    var h = Math.max(rect.height, 140);
+    var dpr = window.devicePixelRatio || 1;
+    var targetW = Math.round(w * dpr);
+    var targetH = Math.round(h * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+    var ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx: ctx, w: w, h: h };
+  }
+
+  function niceRange(minV, maxV, padFrac) {
+    if (!isFinite(minV) || !isFinite(maxV)) return [-1, 1];
+    var span = maxV - minV;
+    if (span < 1e-3) {
+      var mag = Math.max(Math.abs(maxV), 1);
+      return [-mag * 1.2, mag * 1.2];
+    }
+    var maxAbs = Math.max(Math.abs(minV), Math.abs(maxV));
+    var lim = maxAbs * (1 + (padFrac || 0.15));
+    return [-lim, lim];
+  }
+
+  function drawGridBox(ctx, x, y, w, h, C, yMin, yMax, unitLabel) {
+    ctx.fillStyle = C.bg;
+    ctx.fillRect(x, y, w, h);
+
+    ctx.strokeStyle = C.grid;
+    ctx.lineWidth = 1;
+    // Vertical grid (10 divisions = 0.1 Ts)
+    for (var i = 0; i <= 10; i++) {
+      var gx = x + (w * i) / 10;
+      ctx.beginPath();
+      ctx.moveTo(gx, y);
+      ctx.lineTo(gx, y + h);
+      ctx.stroke();
+    }
+    // Horizontal grid (4 divisions)
+    for (var j = 0; j <= 4; j++) {
+      var gy = y + (h * j) / 4;
+      ctx.beginPath();
+      ctx.moveTo(x, gy);
+      ctx.lineTo(x + w, gy);
+      ctx.stroke();
+
+      var val = yMax - ((yMax - yMin) * j) / 4;
+      ctx.fillStyle = C.text;
+      ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      var lbl = Math.abs(val) >= 100 ? val.toFixed(0) : (Math.abs(val) >= 10 ? val.toFixed(1) : val.toFixed(2));
+      ctx.fillText(lbl, x - 8, gy);
+    }
+
+    // Zero line highlight
+    if (yMin < 0 && yMax > 0) {
+      var zy = y + h * (yMax / (yMax - yMin));
+      ctx.strokeStyle = C.axis;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(x, zy);
+      ctx.lineTo(x + w, zy);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = C.axis;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x, y, w, h);
+
+    if (unitLabel) {
+      ctx.fillStyle = C.textStrong;
+      ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(unitLabel, x + 8, y + 6);
+    }
+  }
+
+  function plotSeries(ctx, x, y, w, h, arr, yMin, yMax, color, lineW, dashed) {
+    var N = arr.length;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineW || 2;
+    if (dashed) ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    var span = yMax - yMin;
+    for (var i = 0; i < N; i++) {
+      var px = x + ((i + 0.5) / N) * w;
+      var py = y + h * (1 - (arr[i] - yMin) / span);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawCursorLine(ctx, x, y, w, h, tau, C) {
+    var cx = x + tau * w;
+    ctx.save();
+    ctx.strokeStyle = C.cursor;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(cx, y);
+    ctx.lineTo(cx, y + h);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 1. HF Oscilloscope Canvas: Top vab, n*vcd & optional vCr; Bottom ir, ip & active im
+  function renderHfOscilloscope(canvas, cycle, params, tauCursor, options) {
+    var setup = setupCanvas(canvas);
+    if (!setup || !cycle) return;
+    var ctx = setup.ctx, W = setup.w, H = setup.h;
+    var C = getThemeColors();
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = C.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    var plotX = PLOT_PAD.left;
+    var plotW = W - PLOT_PAD.left - PLOT_PAD.right;
+    var gap = 22;
+    var subH = Math.floor((H - PLOT_PAD.top - PLOT_PAD.bottom - gap) / 2);
+    var topY = PLOT_PAD.top;
+    var botY = topY + subH + gap;
+
+    var N = cycle.N;
+    var nvcd = new Float64Array(N);
+    var isDcToAc = params.dir >= 0;
+    var imArr = isDcToAc ? cycle.imp : cycle.ims;
+    var showVcr = !options || options.showVcr !== false;
+    var showIm = !options || options.showIm !== false;
+    var showIdc = options && options.showIdc;
+    var vMin = 1e9, vMax = -1e9, iMin = 1e9, iMax = -1e9;
+
+    for (var j = 0; j < N; j++) {
+      var v1 = cycle.vab[j];
+      var v2 = params.n * cycle.vcd[j];
+      nvcd[j] = v2;
+      if (v1 < vMin) vMin = v1; if (v1 > vMax) vMax = v1;
+      if (v2 < vMin) vMin = v2; if (v2 > vMax) vMax = v2;
+      if (showVcr) {
+        var vc = cycle.vcr[j];
+        if (vc < vMin) vMin = vc; if (vc > vMax) vMax = vc;
+      }
+
+      var i1 = cycle.ir[j];
+      var i2 = cycle.ip[j];
+      if (i1 < iMin) iMin = i1; if (i1 > iMax) iMax = i1;
+      if (i2 < iMin) iMin = i2; if (i2 > iMax) iMax = i2;
+      if (showIm) {
+        var imv = imArr[j];
+        if (imv < iMin) iMin = imv; if (imv > iMax) iMax = imv;
+      }
+      if (showIdc) {
+        var idc = cycle.idc[j];
+        if (idc < iMin) iMin = idc; if (idc > iMax) iMax = idc;
+      }
+    }
+
+    var vLim = niceRange(vMin, vMax, 0.18);
+    var iLim = niceRange(iMin, iMax, 0.20);
+
+    // Top subplot: Voltages
+    drawGridBox(ctx, plotX, topY, plotW, subH, C, vLim[0], vLim[1], '原副边方波电压 vab / n·vcd 与谐振电容电压 vCr (V)');
+    plotSeries(ctx, plotX, topY, plotW, subH, cycle.vab, vLim[0], vLim[1], C.vab, 2.0, false);
+    plotSeries(ctx, plotX, topY, plotW, subH, nvcd, vLim[0], vLim[1], C.vcd, 1.9, false);
+    if (showVcr) {
+      plotSeries(ctx, plotX, topY, plotW, subH, cycle.vcr, vLim[0], vLim[1], C.dPhi, 1.9, true);
+    }
+    drawCursorLine(ctx, plotX, topY, plotW, subH, tauCursor, C);
+
+    // Bottom subplot: Resonant & Bridge Currents
+    drawGridBox(ctx, plotX, botY, plotW, subH, C, iLim[0], iLim[1], '副边谐振电流 ir (绿) · 原边电流 ip (粉) · 励磁电流 im (蓝)');
+    if (showIdc) {
+      plotSeries(ctx, plotX, botY, plotW, subH, cycle.idc, iLim[0], iLim[1], C.idc, 1.3, false);
+    }
+    if (showIm) {
+      plotSeries(ctx, plotX, botY, plotW, subH, imArr, iLim[0], iLim[1], C.vgs, 1.5, true);
+    }
+    plotSeries(ctx, plotX, botY, plotW, subH, cycle.ip, iLim[0], iLim[1], C.isRef, 1.8, true);
+    plotSeries(ctx, plotX, botY, plotW, subH, cycle.ir, iLim[0], iLim[1], C.il, 2.3, false);
+    drawCursorLine(ctx, plotX, botY, plotW, subH, tauCursor, C);
+
+    // Cursor value badges
+    var sIdx = Math.min(Math.max(Math.floor(tauCursor * N), 0), N - 1);
+    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'top';
+
+    ctx.fillStyle = C.vab;
+    ctx.fillText('vab=' + cycle.vab[sIdx].toFixed(0) + 'V', plotX + plotW - 190, topY + 6);
+    ctx.fillStyle = C.vcd;
+    ctx.fillText('n·vcd=' + nvcd[sIdx].toFixed(0) + 'V', plotX + plotW - 92, topY + 6);
+    ctx.fillStyle = C.dPhi;
+    ctx.fillText('vCr=' + cycle.vcr[sIdx].toFixed(0) + 'V', plotX + plotW - 8, topY + 6);
+
+    ctx.fillStyle = C.il;
+    ctx.fillText('ir=' + cycle.ir[sIdx].toFixed(1) + 'A', plotX + plotW - 190, botY + 6);
+    ctx.fillStyle = C.isRef;
+    ctx.fillText('ip=' + cycle.ip[sIdx].toFixed(1) + 'A', plotX + plotW - 105, botY + 6);
+    ctx.fillStyle = C.vgs;
+    ctx.fillText((isDcToAc ? 'im,p=' : 'im,s=') + imArr[sIdx].toFixed(2) + 'A', plotX + plotW - 8, botY + 6);
+
+    // X-axis labels
+    var TsUs = (1e6 / params.fs);
+    ctx.fillStyle = C.text;
+    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    for (var k = 0; k <= 10; k += 2) {
+      var lx = plotX + (plotW * k) / 10;
+      var tUs = (TsUs * k / 10).toFixed(2);
+      ctx.fillText((k / 10).toFixed(1) + 'Ts (' + tUs + 'µs)', lx, botY + subH + 6);
+    }
+  }
+
+  // 2. 12-MOSFET & Body-Diode State Timeline Canvas
+  function renderStateMatrix(canvas, cycle, tauCursor, selectedSwitch) {
+    var setup = setupCanvas(canvas);
+    if (!setup || !cycle) return;
+    var ctx = setup.ctx, W = setup.w, H = setup.h;
+    var C = getThemeColors();
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = C.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    var names = DABCyclo.Physics.ALL_SWITCH_NAMES;
+    var N = cycle.N;
+    var plotX = PLOT_PAD.left;
+    var plotW = W - PLOT_PAD.left - PLOT_PAD.right;
+    var topPad = 14;
+    var botPad = 18;
+    var availH = H - topPad - botPad;
+    var groupGap = 8;
+    var rowH = (availH - groupGap) / names.length;
+
+    for (var r = 0; r < names.length; r++) {
+      var nm = names[r];
+      var y = topPad + r * rowH + (r >= 4 ? groupGap : 0);
+      var barH = Math.max(rowH - 4, 8);
+      var stArr = cycle.dev[nm].state;
+
+      // Selected row highlight
+      if (nm === selectedSwitch) {
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
+        ctx.fillRect(4, y - 1, W - 8, barH + 2);
+      }
+
+      // Label
+      ctx.fillStyle = nm === selectedSwitch ? '#38bdf8' : C.textStrong;
+      ctx.font = (nm === selectedSwitch ? '700 ' : '600 ') + '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(nm, plotX - 10, y + barH / 2);
+
+      // Draw contiguous runs for crisp speed
+      var runStart = 0;
+      var runSt = stArr[0];
+      for (var j = 1; j <= N; j++) {
+        if (j === N || stArr[j] !== runSt) {
+          var rx = plotX + (runStart / N) * plotW;
+          var rw = ((j - runStart) / N) * plotW;
+          ctx.fillStyle = C.stateColors[runSt] || C.stateColors[0];
+          ctx.fillRect(rx, y, Math.ceil(rw), barH);
+          if (j < N) {
+            runStart = j;
+            runSt = stArr[j];
+          }
+        }
+      }
+
+      // Thin border around track
+      ctx.strokeStyle = C.axis;
+      ctx.lineWidth = 0.6;
+      ctx.strokeRect(plotX, y, plotW, barH);
+
+      // ZVS / Hard-Sw marker at turn-on edge
+      var z = cycle.zvsInfo[nm];
+      if (z && z.onTau !== null) {
+        var zx = plotX + z.onTau * plotW;
+        ctx.fillStyle = z.status === 'ZVS' ? '#22c55e' : (z.status === 'PARTIAL_ZVS' ? '#eab308' : '#f43f5e');
+        ctx.beginPath();
+        ctx.arc(zx, y + barH / 2, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Group divider between Primary (S1..S4) and Secondary (Q1a..Q4b)
+    var divY = topPad + 4 * rowH + groupGap * 0.5;
+    ctx.strokeStyle = C.axis;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(10, divY);
+    ctx.lineTo(W - 10, divY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Cursor line
+    drawCursorLine(ctx, plotX, topPad, plotW, availH, tauCursor, C);
+  }
+
+  // 3. Single-Device Inspector Canvas (vGS, vDS, iCh, iDiode)
+  function renderDeviceInspector(canvas, cycle, params, switchName, tauCursor) {
+    var setup = setupCanvas(canvas);
+    if (!setup || !cycle) return;
+    var ctx = setup.ctx, W = setup.w, H = setup.h;
+    var C = getThemeColors();
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = C.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    var d = cycle.dev[switchName];
+    if (!d) return;
+    var N = cycle.N;
+    var plotX = PLOT_PAD.left;
+    var plotW = W - PLOT_PAD.left - PLOT_PAD.right;
+    var gap = 22;
+    var subH = Math.floor((H - PLOT_PAD.top - PLOT_PAD.bottom - gap) / 2);
+    var topY = PLOT_PAD.top;
+    var botY = topY + subH + gap;
+
+    // Gate voltage scaled for visibility
+    var isPri = switchName.charAt(0) === 'S';
+    var vgsHigh = isPri ? params.priDev.vgs : params.secDev.vgs;
+    var vgsArr = new Float64Array(N);
+    var vdsMax = 10, iMin = 1e9, iMax = -1e9;
+    for (var j = 0; j < N; j++) {
+      vgsArr[j] = d.gate[j] ? vgsHigh : 0;
+      if (d.vds[j] > vdsMax) vdsMax = d.vds[j];
+      if (d.iCh[j] < iMin) iMin = d.iCh[j];
+      if (d.iCh[j] > iMax) iMax = d.iCh[j];
+      var idiNeg = -d.iDiode[j]; // show body diode current on negative drain axis
+      if (idiNeg < iMin) iMin = idiNeg;
+      if (d.iDrain[j] > iMax) iMax = d.iDrain[j];
+      if (d.iDrain[j] < iMin) iMin = d.iDrain[j];
+    }
+
+    var vTopLim = [ -0.1 * vdsMax, Math.max(vdsMax * 1.2, 50) ];
+    var iLim = niceRange(iMin, iMax, 0.2);
+
+    // Top: Vds + scaled Vgs pulse
+    drawGridBox(ctx, plotX, topY, plotW, subH, C, vTopLim[0], vTopLim[1], switchName + ' 漏源电压 Vds (V) 与驱动脉冲 g');
+    plotSeries(ctx, plotX, topY, plotW, subH, d.vds, vTopLim[0], vTopLim[1], C.vds, 2.2, false);
+    // Draw Vgs scaled to 35% of top box height
+    var vgsScaled = new Float64Array(N);
+    for (j = 0; j < N; j++) vgsScaled[j] = d.gate[j] ? (vTopLim[1] * 0.35) : 0;
+    plotSeries(ctx, plotX, topY, plotW, subH, vgsScaled, vTopLim[0], vTopLim[1], C.vgs, 1.8, true);
+    drawCursorLine(ctx, plotX, topY, plotW, subH, tauCursor, C);
+
+    // Bottom: Channel current (iCh) vs Body Diode current (-iDiode highlighted in orange)
+    drawGridBox(ctx, plotX, botY, plotW, subH, C, iLim[0], iLim[1], switchName + ' 沟道电流 Ich (绿) vs 体二极管电流 Idiode (橙)');
+    // Highlight diode conduction regions with orange shading
+    var spanI = iLim[1] - iLim[0];
+    var zeroY = botY + subH * (iLim[1] / spanI);
+    ctx.fillStyle = 'rgba(249, 115, 22, 0.25)';
+    for (j = 0; j < N; j++) {
+      if (d.iDiode[j] > 0.05) {
+        var px = plotX + (j / N) * plotW;
+        var pw = Math.max(plotW / N, 1.2);
+        var py = botY + subH * (1 - (-d.iDiode[j] - iLim[0]) / spanI);
+        ctx.fillRect(px, zeroY, pw, py - zeroY);
+      }
+    }
+    var idiPlot = new Float64Array(N);
+    for (j = 0; j < N; j++) idiPlot[j] = -d.iDiode[j];
+    plotSeries(ctx, plotX, botY, plotW, subH, d.iCh, iLim[0], iLim[1], C.ich, 2.2, false);
+    plotSeries(ctx, plotX, botY, plotW, subH, idiPlot, iLim[0], iLim[1], C.idiode, 2.0, false);
+    drawCursorLine(ctx, plotX, botY, plotW, subH, tauCursor, C);
+
+    // Live cursor values
+    var sIdx = Math.min(Math.max(Math.floor(tauCursor * N), 0), N - 1);
+    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = C.vds;
+    ctx.fillText('Vds=' + d.vds[sIdx].toFixed(1) + 'V', plotX + plotW - 95, topY + 6);
+    ctx.fillStyle = C.vgs;
+    ctx.fillText('g=' + d.gate[sIdx], plotX + plotW - 8, topY + 6);
+    ctx.fillStyle = C.ich;
+    ctx.fillText('Ich=' + d.iCh[sIdx].toFixed(2) + 'A', plotX + plotW - 115, botY + 6);
+    ctx.fillStyle = C.idiode;
+    ctx.fillText('Idiode=' + d.iDiode[sIdx].toFixed(2) + 'A', plotX + plotW - 8, botY + 6);
+
+    var TsUs = 1e6 / params.fs;
+    ctx.fillStyle = C.text;
+    ctx.textAlign = 'center';
+    for (var k = 0; k <= 10; k += 2) {
+      ctx.fillText((TsUs * k / 10).toFixed(2) + ' µs', plotX + (plotW * k) / 10, botY + subH + 6);
+    }
+  }
+
+  // 4. 50/60 Hz Line-Cycle Macro Canvas
+  function renderLineCycle(canvas, lineResult, thetaDeg) {
+    var setup = setupCanvas(canvas);
+    if (!setup || !lineResult) return;
+    var ctx = setup.ctx, W = setup.w, H = setup.h;
+    var C = getThemeColors();
+    var prof = lineResult.profile;
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = C.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    var plotX = PLOT_PAD.left;
+    var plotW = W - PLOT_PAD.left - PLOT_PAD.right;
+    var gap = 22;
+    var subH = Math.floor((H - PLOT_PAD.top - PLOT_PAD.bottom - gap) / 2);
+    var topY = PLOT_PAD.top;
+    var botY = topY + subH + gap;
+
+    // Top: vac (left axis) & iac * 10 scaled for visibility
+    var vacMax = 10, iacMax = 1, pMax = 100, lossMax = 10;
+    for (var i = 0; i < prof.angles.length; i++) {
+      if (Math.abs(prof.vac[i]) > vacMax) vacMax = Math.abs(prof.vac[i]);
+      if (Math.abs(prof.iac[i]) > iacMax) iacMax = Math.abs(prof.iac[i]);
+      if (Math.abs(prof.pActual[i]) > pMax) pMax = Math.abs(prof.pActual[i]);
+      if (prof.pLoss[i] > lossMax) lossMax = prof.pLoss[i];
+    }
+    var vLim = [-vacMax * 1.2, vacMax * 1.2];
+    var scaleI = (vacMax * 0.85) / Math.max(iacMax, 0.5);
+    var iacScaled = new Float64Array(prof.iac.length);
+    for (i = 0; i < prof.iac.length; i++) iacScaled[i] = prof.iac[i] * scaleI;
+
+    drawGridBox(ctx, plotX, topY, plotW, subH, C, vLim[0], vLim[1], '工频网压 vac (蓝, V) 与网侧电流 iac (绿, 比例缩放)');
+    plotSeries(ctx, plotX, topY, plotW, subH, prof.vac, vLim[0], vLim[1], C.vac, 2.2, false);
+    plotSeries(ctx, plotX, topY, plotW, subH, iacScaled, vLim[0], vLim[1], C.iac, 2.0, false);
+
+    // Bottom: D_phi trajectory (-0.5..0.5) & instantaneous loss scaled
+    var dLim = [-0.55, 0.55];
+    drawGridBox(ctx, plotX, botY, plotW, subH, C, dLim[0], dLim[1], '外移相角 Dφ(θg) 轨迹 (紫) 与瞬时功率/损耗 (橙/红)');
+    var pScaled = new Float64Array(prof.pActual.length);
+    var lossScaled = new Float64Array(prof.pLoss.length);
+    for (i = 0; i < prof.pActual.length; i++) {
+      pScaled[i] = (prof.pActual[i] / Math.max(pMax, 1)) * 0.45;
+      lossScaled[i] = (prof.pLoss[i] / Math.max(lossMax, 1)) * 0.45;
+    }
+    plotSeries(ctx, plotX, botY, plotW, subH, pScaled, dLim[0], dLim[1], C.pInst, 1.8, true);
+    plotSeries(ctx, plotX, botY, plotW, subH, lossScaled, dLim[0], dLim[1], C.pLoss, 1.8, false);
+    plotSeries(ctx, plotX, botY, plotW, subH, prof.dPhi, dLim[0], dLim[1], C.dPhi, 2.3, false);
+
+    // Cursor for thetaDeg (0..360)
+    var frac = (thetaDeg % 360) / 360;
+    drawCursorLine(ctx, plotX, topY, plotW, subH, frac, C);
+    drawCursorLine(ctx, plotX, botY, plotW, subH, frac, C);
+
+    // X-axis labels (0°..360°)
+    ctx.fillStyle = C.text;
+    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    for (var deg = 0; deg <= 360; deg += 60) {
+      ctx.fillText(deg + '°', plotX + (plotW * deg) / 360, botY + subH + 6);
+    }
+
+    // Legend tags
+    var nearIdx = Math.min(Math.max(Math.round((thetaDeg - 5) / 10), 0), prof.angles.length - 1);
+    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = C.vac;
+    ctx.fillText('vac=' + prof.vac[nearIdx].toFixed(1) + 'V', plotX + plotW - 105, topY + 6);
+    ctx.fillStyle = C.iac;
+    ctx.fillText('iac=' + prof.iac[nearIdx].toFixed(1) + 'A', plotX + plotW - 8, topY + 6);
+    ctx.fillStyle = C.dPhi;
+    ctx.fillText('Dφ=' + prof.dPhi[nearIdx].toFixed(3), plotX + plotW - 110, botY + 6);
+    ctx.fillStyle = C.pLoss;
+    ctx.fillText('Ploss=' + prof.pLoss[nearIdx].toFixed(1) + 'W', plotX + plotW - 8, botY + 6);
+  }
+
+  // Attach click & drag scrubbing to a canvas returning normalized x in [0, 1]
+  function attachScrubber(canvas, onChangeFrac) {
+    if (!canvas) return;
+    var dragging = false;
+    function updateFromEvent(evt) {
+      var rect = canvas.getBoundingClientRect();
+      var plotX = PLOT_PAD.left;
+      var plotW = Math.max(rect.width - PLOT_PAD.left - PLOT_PAD.right, 10);
+      var frac = (evt.clientX - rect.left - plotX) / plotW;
+      if (frac < 0) frac = 0;
+      if (frac > 1) frac = 1;
+      onChangeFrac(frac);
+    }
+    canvas.addEventListener('mousedown', function (e) {
+      dragging = true;
+      updateFromEvent(e);
+    });
+    window.addEventListener('mousemove', function (e) {
+      if (dragging) updateFromEvent(e);
+    });
+    window.addEventListener('mouseup', function () {
+      dragging = false;
+    });
+  }
+
+  DABCyclo.Waveforms = {
+    renderHfOscilloscope: renderHfOscilloscope,
+    renderStateMatrix: renderStateMatrix,
+    renderDeviceInspector: renderDeviceInspector,
+    renderLineCycle: renderLineCycle,
+    attachScrubber: attachScrubber
+  };
+})(window);
