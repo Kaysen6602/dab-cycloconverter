@@ -56,7 +56,8 @@
     };
   }
 
-  function getTankConstants(params) {
+  function getTankConstants(params, fsOverride) {
+    var fsUsed = Math.max(fsOverride || params.fs || 100e3, 10e3);
     var lr = Math.max(params.lr || 40e-6, 0.5e-6);
     var cr = Math.max(params.cr || 100e-9, 1e-9);
     var n = Math.max(params.n || 1, 0.1);
@@ -66,12 +67,13 @@
     var w0 = 1 / Math.sqrt(lr * cr);
     var fr = w0 / (2 * Math.PI);
     var zr = Math.sqrt(lr / cr);
-    var fn = params.fs / fr;
+    var fn = fsUsed / fr;
     var alpha = rDamp / (2 * lr);
     var disc = w0 * w0 - alpha * alpha;
     var underdamped = disc > 1;
     var wd = underdamped ? Math.sqrt(disc) : Math.sqrt(Math.max(alpha * alpha - w0 * w0, 1));
     return {
+      fsUsed: fsUsed,
       lr: lr,
       cr: cr,
       rDamp: rDamp,
@@ -136,9 +138,10 @@
   }
 
   // Exact analytical ideal resonant DAB power via sorted breakpoints
-  function computeIdealPower(params, vacAbs, d1, d2, dPhi) {
+  function computeIdealPower(params, vacAbs, d1, d2, dPhi, fsOverride) {
     if (vacAbs < 0.05 || params.vdc < 1) return 0;
-    var tc = getTankConstants(params);
+    var tc = getTankConstants(params, fsOverride);
+    var fsUsed = tc.fsUsed;
     var st = getLegStarts(d1, d2, dPhi);
     var bps = [0, 1];
     function addBp(x) {
@@ -158,7 +161,7 @@
     }
     if (pts[pts.length - 1] < 1 - 1e-11) pts.push(1);
 
-    var Ts = 1 / params.fs;
+    var Ts = 1 / fsUsed;
     var segs = [];
     for (var k = 0; k < pts.length - 1; k++) {
       var mid = 0.5 * (pts[k] + pts[k + 1]);
@@ -177,15 +180,71 @@
     var energy = 0;
     for (k = 0; k < segs.length; k++) {
       var next = stepRLC(ii, vv, segs[k].u, segs[k].dt, tc);
-      // Exact integral of vcd * ir(t) dt = vcd * Cr * (vCr_end - vCr_start)
       energy += segs[k].vcd * tc.cr * (next[1] - vv);
       ii = next[0];
       vv = next[1];
     }
-    return energy * params.fs;
+    return energy * fsUsed;
   }
 
-  function computeModulationAtAngle(params, thetaDeg) {
+  function solveOuterDPhi(params, vacSafe, pTarget, d1, d2, fsUsed) {
+    if (vacSafe <= 0.5 && Math.abs(pTarget) < 1e-3) {
+      return { dPhi: 0, powerLimited: false, achievedP: 0 };
+    }
+    if (Math.abs(pTarget) < 1e-3) {
+      return { dPhi: 0, powerLimited: false, achievedP: 0 };
+    }
+    var gridN = 16;
+    var gridD = [];
+    var gridP = [];
+    var bestExtD = 0, bestExtP = 0;
+    for (var gi = 0; gi <= gridN; gi++) {
+      var dg = -0.5 + gi / gridN;
+      var pg = computeIdealPower(params, vacSafe, d1, d2, dg, fsUsed);
+      gridD.push(dg);
+      gridP.push(pg);
+      if (pTarget >= 0 && pg > bestExtP) { bestExtP = pg; bestExtD = dg; }
+      if (pTarget < 0 && pg < bestExtP) { bestExtP = pg; bestExtD = dg; }
+    }
+
+    var foundBracket = false;
+    var bLo = 0, bHi = 0, bMidDist = 99;
+    for (gi = 0; gi < gridN; gi++) {
+      var pA = gridP[gi] - pTarget;
+      var pB = gridP[gi + 1] - pTarget;
+      if ((pA <= 0 && pB >= 0) || (pA >= 0 && pB <= 0)) {
+        var midDist = Math.abs(0.5 * (gridD[gi] + gridD[gi + 1]));
+        if (!foundBracket || midDist < bMidDist) {
+          foundBracket = true;
+          bLo = gridD[gi];
+          bHi = gridD[gi + 1];
+          bMidDist = midDist;
+        }
+      }
+    }
+
+    if (foundBracket) {
+      var fLo = computeIdealPower(params, vacSafe, d1, d2, bLo, fsUsed) - pTarget;
+      var lo = bLo, hi = bHi;
+      for (var it = 0; it < 20; it++) {
+        var mid = 0.5 * (lo + hi);
+        var fMid = computeIdealPower(params, vacSafe, d1, d2, mid, fsUsed) - pTarget;
+        if ((fLo <= 0 && fMid <= 0) || (fLo >= 0 && fMid >= 0)) {
+          lo = mid; fLo = fMid;
+        } else {
+          hi = mid;
+        }
+      }
+      return { dPhi: 0.5 * (lo + hi), powerLimited: false, achievedP: pTarget };
+    }
+    return {
+      dPhi: bestExtD,
+      powerLimited: Math.abs(pTarget) > Math.abs(bestExtP) * 1.01,
+      achievedP: bestExtP
+    };
+  }
+
+  function getAngleBase(params, thetaDeg) {
     var rad = thetaDeg * Math.PI / 180;
     var vac = Math.SQRT2 * params.vacRms * Math.sin(rad);
     var vacAbs = Math.abs(vac);
@@ -200,76 +259,46 @@
     var iacInst = vacAbs > 0.2 ? (pTarget / vac) : 0;
     var M = (params.n * vacSafe) / Math.max(params.vdc, 1);
 
+    return {
+      thetaDeg: thetaDeg,
+      vac: vac,
+      vacAbs: vacAbs,
+      vacSafe: vacSafe,
+      signVac: signVac,
+      pTarget: pTarget,
+      iacInst: iacInst,
+      M: M
+    };
+  }
+
+  function computeModulationAtAngle(params, thetaDeg) {
+    var base = getAngleBase(params, thetaDeg);
     var d1 = 0, d2 = 0;
     var dPhi = params.dPhi || 0;
+    var fsUsed = params.fs;
     var powerLimited = false;
+    var isManual = params.optMode === 'manual' || params.ctrlMode === 'manual';
 
-    if (params.ctrlMode === 'auto') {
+    if (!isManual) {
       if (params.modMode === 'SPS') {
         d1 = 0; d2 = 0;
       } else if (params.modMode === 'EPS') {
-        d1 = params.autoOptInner ? (M < 1 ? clamp(1 - M, 0, 0.85) : 0) : clamp(params.d1 || 0, 0, 0.85);
+        d1 = params.autoOptInner ? (base.M < 1 ? clamp(1 - base.M, 0, 0.85) : 0) : clamp(params.d1 || 0, 0, 0.85);
         d2 = 0;
       } else if (params.modMode === 'DPS') {
-        var dOpt = params.autoOptInner ? clamp(0.5 * (1 - Math.min(M, 1 / Math.max(M, 0.05))), 0, 0.45) : clamp(params.d1 || 0, 0, 0.85);
+        var dOpt = params.autoOptInner ? clamp(0.5 * (1 - Math.min(base.M, 1 / Math.max(base.M, 0.05))), 0, 0.45) : clamp(params.d1 || 0, 0, 0.85);
         d1 = dOpt; d2 = dOpt;
       } else if (params.modMode === 'TPS') {
-        d1 = params.autoOptInner ? (M < 1 ? clamp(1 - M, 0, 0.85) : 0) : clamp(params.d1 || 0, 0, 0.85);
-        d2 = params.autoOptInner ? (M > 1 ? clamp(1 - 1 / M, 0, 0.85) : 0) : clamp(params.d2 || 0, 0, 0.85);
+        d1 = params.autoOptInner ? (base.M < 1 ? clamp(1 - base.M, 0, 0.85) : 0) : clamp(params.d1 || 0, 0, 0.85);
+        d2 = params.autoOptInner ? (base.M > 1 ? clamp(1 - 1 / base.M, 0, 0.85) : 0) : clamp(params.d2 || 0, 0, 0.85);
       }
 
-      if (vacAbs < 0.5 || Math.abs(pTarget) < 1e-3) {
+      if (base.vacAbs < 0.5 || Math.abs(base.pTarget) < 1e-3) {
         dPhi = 0;
       } else {
-        // Scan 17 grid points over [-0.5, 0.5] to locate monotonic branch closest to Dphi=0
-        var gridN = 16;
-        var gridD = [];
-        var gridP = [];
-        var bestExtD = 0, bestExtP = 0;
-        for (var gi = 0; gi <= gridN; gi++) {
-          var dg = -0.5 + gi / gridN;
-          var pg = computeIdealPower(params, vacSafe, d1, d2, dg);
-          gridD.push(dg);
-          gridP.push(pg);
-          if (pTarget >= 0 && pg > bestExtP) { bestExtP = pg; bestExtD = dg; }
-          if (pTarget < 0 && pg < bestExtP) { bestExtP = pg; bestExtD = dg; }
-        }
-
-        // Find bracket containing pTarget with smallest |dPhi|
-        var foundBracket = false;
-        var bLo = 0, bHi = 0, bMidDist = 99;
-        for (gi = 0; gi < gridN; gi++) {
-          var pA = gridP[gi] - pTarget;
-          var pB = gridP[gi + 1] - pTarget;
-          if ((pA <= 0 && pB >= 0) || (pA >= 0 && pB <= 0)) {
-            var midDist = Math.abs(0.5 * (gridD[gi] + gridD[gi + 1]));
-            if (!foundBracket || midDist < bMidDist) {
-              foundBracket = true;
-              bLo = gridD[gi];
-              bHi = gridD[gi + 1];
-              bMidDist = midDist;
-            }
-          }
-        }
-
-        if (foundBracket) {
-          var fLo = computeIdealPower(params, vacSafe, d1, d2, bLo) - pTarget;
-          var lo = bLo, hi = bHi;
-          for (var it = 0; it < 22; it++) {
-            var mid = 0.5 * (lo + hi);
-            var fMid = computeIdealPower(params, vacSafe, d1, d2, mid) - pTarget;
-            if ((fLo <= 0 && fMid <= 0) || (fLo >= 0 && fMid >= 0)) {
-              lo = mid;
-              fLo = fMid;
-            } else {
-              hi = mid;
-            }
-          }
-          dPhi = 0.5 * (lo + hi);
-        } else {
-          dPhi = bestExtD;
-          powerLimited = Math.abs(pTarget) > Math.abs(bestExtP) * 1.01;
-        }
+        var sol = solveOuterDPhi(params, base.vacSafe, base.pTarget, d1, d2, fsUsed);
+        dPhi = sol.dPhi;
+        powerLimited = sol.powerLimited;
       }
     } else {
       if (params.modMode === 'SPS') { d1 = 0; d2 = 0; }
@@ -279,20 +308,12 @@
       dPhi = clamp(params.dPhi || 0, -0.5, 0.5);
     }
 
-    return {
-      thetaDeg: thetaDeg,
-      vac: vac,
-      vacAbs: vacAbs,
-      vacSafe: vacSafe,
-      signVac: signVac,
-      pTarget: pTarget,
-      iacInst: iacInst,
-      M: M,
-      d1: d1,
-      d2: d2,
-      dPhi: dPhi,
-      powerLimited: powerLimited
-    };
+    base.d1 = d1;
+    base.d2 = d2;
+    base.dPhi = dPhi;
+    base.fsUsed = fsUsed;
+    base.powerLimited = powerLimited;
+    return base;
   }
 
   function classifyMos(gateOn, iDrain) {
@@ -306,15 +327,30 @@
   }
 
   // Solve full HF switching cycle with secondary Lr-Cr resonant tank and direction-dependent Lm
-  function solveSwitchingCycle(params, thetaDeg, N) {
+  function solveSwitchingCycle(params, thetaDeg, N, overrideMod) {
     N = N || 800;
-    var tc = getTankConstants(params);
-    var mod = computeModulationAtAngle(params, thetaDeg);
+    var mod;
+    if (overrideMod) {
+      var base = getAngleBase(params, thetaDeg);
+      base.d1 = overrideMod.d1;
+      base.d2 = overrideMod.d2;
+      base.dPhi = overrideMod.dPhi;
+      base.fsUsed = overrideMod.fsUsed || params.fs;
+      base.powerLimited = !!overrideMod.powerLimited;
+      mod = base;
+    } else if (params.optMode === 'max_eff' || params.optMode === 'min_rms' || params.optMode === 'max_zvs') {
+      mod = optimizeAtAngle(params, thetaDeg);
+    } else {
+      mod = computeModulationAtAngle(params, thetaDeg);
+    }
+
+    var fsUsed = mod.fsUsed || params.fs;
+    var tc = getTankConstants(params, fsUsed);
     var st = getLegStarts(mod.d1, mod.d2, mod.dPhi);
 
-    var Ts = 1 / params.fs;
+    var Ts = 1 / fsUsed;
     var dt = Ts / N;
-    var deltaD = clamp(params.td * params.fs, 0.001, 0.14);
+    var deltaD = clamp(params.td * fsUsed, 0.001, 0.14);
     var vdc = params.vdc;
     var vac = mod.vac;
     var vacAbs = mod.vacAbs;
@@ -694,6 +730,7 @@
       N: N,
       Ts: Ts,
       dt: dt,
+      fsUsed: fsUsed,
       tank: tc,
       lmPri: lmPri,
       lmSec: lmSec,
@@ -819,7 +856,7 @@
 
   function computeCycleLosses(cycle, params) {
     var N = cycle.N;
-    var fs = params.fs;
+    var fs = cycle.fsUsed || params.fs;
     var tj = params.tj;
     var priDev = params.priDev;
     var secDev = params.secDev;
@@ -957,6 +994,145 @@
     };
   }
 
+  // Multi-objective optimizer at a given grid angle thetaDeg
+  function optimizeAtAngle(params, thetaDeg) {
+    var base = getAngleBase(params, thetaDeg);
+    var fsCur = params.fs;
+    if (base.vacAbs < 0.5 || Math.abs(base.pTarget) < 1e-3) {
+      base.d1 = 0; base.d2 = 0; base.dPhi = 0; base.fsUsed = fsCur; base.powerLimited = false;
+      return base;
+    }
+
+    var tcBase = getTankConstants(params, fsCur);
+    var allowVarFs = !!params.allowVarFs;
+    var fsLo = Math.max(Math.min(params.fsMin || fsCur * 0.8, params.fsMax || fsCur * 1.4), 15e3);
+    var fsHi = Math.max(Math.max(params.fsMin || fsCur * 0.8, params.fsMax || fsCur * 1.4), fsLo + 1e3);
+
+    var fsCands = [fsCur];
+    if (allowVarFs) {
+      fsCands = [
+        fsLo,
+        fsLo + 0.33 * (fsHi - fsLo),
+        fsLo + 0.67 * (fsHi - fsLo),
+        fsHi
+      ];
+      var fResCand = clamp(1.08 * tcBase.fr, fsLo, fsHi);
+      fsCands.push(fResCand);
+    }
+
+    // Build inner-shift candidate pairs constrained by modMode
+    var dPairs = [];
+    var M = base.M;
+    if (params.modMode === 'SPS') {
+      dPairs.push([0, 0]);
+    } else if (params.modMode === 'EPS') {
+      var epsList = [0, 0.12, 0.24, 0.36, 0.50, 0.68, M < 1 ? clamp(1 - M, 0, 0.80) : 0];
+      for (var ei = 0; ei < epsList.length; ei++) dPairs.push([epsList[ei], 0]);
+    } else if (params.modMode === 'DPS') {
+      var dpsList = [0, 0.08, 0.16, 0.25, 0.35, 0.45, clamp(0.5 * (1 - Math.min(M, 1 / Math.max(M, 0.05))), 0, 0.45)];
+      for (var di = 0; di < dpsList.length; di++) dPairs.push([dpsList[di], dpsList[di]]);
+    } else {
+      var d1Grid = [0, 0.16, 0.32, 0.48, 0.66];
+      var d2Grid = [0, 0.16, 0.32, 0.48];
+      for (var i1 = 0; i1 < d1Grid.length; i1++) {
+        for (var i2 = 0; i2 < d2Grid.length; i2++) {
+          dPairs.push([d1Grid[i1], d2Grid[i2]]);
+        }
+      }
+      dPairs.push([M < 1 ? clamp(1 - M, 0, 0.80) : 0, M > 1 ? clamp(1 - 1 / M, 0, 0.80) : 0]);
+    }
+
+    var optMode = params.optMode;
+    var pAbsTarget = Math.abs(base.pTarget);
+
+    function evalCandidate(d1, d2, fsCand) {
+      d1 = clamp(d1, 0, 0.84);
+      d2 = clamp(d2, 0, 0.84);
+      if (params.modMode === 'SPS') { d1 = 0; d2 = 0; }
+      else if (params.modMode === 'EPS') { d2 = 0; }
+      else if (params.modMode === 'DPS') { d2 = d1; }
+      if (allowVarFs) fsCand = clamp(fsCand, fsLo, fsHi);
+      else fsCand = fsCur;
+
+      var sol = solveOuterDPhi(params, base.vacSafe, base.pTarget, d1, d2, fsCand);
+      var cyc = solveSwitchingCycle(params, thetaDeg, 72, {
+        d1: d1, d2: d2, dPhi: sol.dPhi, fsUsed: fsCand, powerLimited: sol.powerLimited
+      });
+      var loss = computeCycleLosses(cyc, params);
+
+      var pErr = Math.max(pAbsTarget - Math.abs(cyc.metrics.pAvgCycle), 0);
+      var powerPenalty = sol.powerLimited ? (2000 + pErr * 5) : (pErr > pAbsTarget * 0.15 ? pErr * 0.5 : 0);
+
+      var score = 0;
+      if (optMode === 'max_eff') {
+        score = loss.totalLoss + powerPenalty;
+      } else if (optMode === 'min_rms') {
+        var rmsMetric = Math.sqrt(cyc.metrics.irRms * cyc.metrics.irRms + Math.pow(params.n * cyc.metrics.ipRms, 2));
+        score = rmsMetric * 100 + loss.totalLoss * 0.05 + powerPenalty;
+      } else {
+        // max_zvs: maximize full ZVS count (pri + sec active switches), then partial ZVS, then margin, tie-break by low loss
+        var zvsScore = 0;
+        for (var si = 0; si < ALL_SWITCH_NAMES.length; si++) {
+          var z = cyc.zvsInfo[ALL_SWITCH_NAMES[si]];
+          if (z.status === 'LINE_ON' || z.status === 'OFF_IDLE') continue;
+          if (z.status === 'ZVS') {
+            var margin = clamp(Math.abs(z.iOn) / Math.max(z.iZvsMin, 0.1), 1, 2.5);
+            zvsScore += 1000 + margin * 20;
+          } else if (z.status === 'PARTIAL_ZVS') {
+            zvsScore += 400 * z.zvsPartialFrac;
+          }
+        }
+        score = -zvsScore + loss.totalLoss * 0.3 + powerPenalty;
+      }
+
+      return {
+        d1: d1, d2: d2, dPhi: sol.dPhi, fsUsed: fsCand,
+        powerLimited: sol.powerLimited, score: score
+      };
+    }
+
+    var best = null;
+    for (var fi = 0; fi < fsCands.length; fi++) {
+      for (var pi = 0; pi < dPairs.length; pi++) {
+        var cand = evalCandidate(dPairs[pi][0], dPairs[pi][1], fsCands[fi]);
+        if (!best || cand.score < best.score) best = cand;
+      }
+    }
+
+    // 2-stage local coordinate refinement
+    var stepsD = [0.06, 0.02];
+    var stepsF = allowVarFs ? [0.08 * (fsHi - fsLo), 0.03 * (fsHi - fsLo)] : [0, 0];
+    for (var stg = 0; stg < stepsD.length; stg++) {
+      var sd = stepsD[stg];
+      var sf = stepsF[stg];
+      var trials = [];
+      if (params.modMode === 'EPS') {
+        trials.push([best.d1 - sd, 0, best.fsUsed], [best.d1 + sd, 0, best.fsUsed]);
+      } else if (params.modMode === 'DPS') {
+        trials.push([best.d1 - sd, best.d1 - sd, best.fsUsed], [best.d1 + sd, best.d1 + sd, best.fsUsed]);
+      } else if (params.modMode === 'TPS') {
+        trials.push(
+          [best.d1 - sd, best.d2, best.fsUsed], [best.d1 + sd, best.d2, best.fsUsed],
+          [best.d1, best.d2 - sd, best.fsUsed], [best.d1, best.d2 + sd, best.fsUsed]
+        );
+      }
+      if (allowVarFs && sf > 100) {
+        trials.push([best.d1, best.d2, best.fsUsed - sf], [best.d1, best.d2, best.fsUsed + sf]);
+      }
+      for (var ti = 0; ti < trials.length; ti++) {
+        var cRef = evalCandidate(trials[ti][0], trials[ti][1], trials[ti][2]);
+        if (cRef.score < best.score) best = cRef;
+      }
+    }
+
+    base.d1 = best.d1;
+    base.d2 = best.d2;
+    base.dPhi = best.dPhi;
+    base.fsUsed = best.fsUsed;
+    base.powerLimited = best.powerLimited;
+    return base;
+  }
+
   function solveLineCycle(params) {
     var numSteps = 36;
     var fastN = 200;
@@ -968,6 +1144,7 @@
     var dPhiArr = new Float64Array(numSteps);
     var d1Arr = new Float64Array(numSteps);
     var d2Arr = new Float64Array(numSteps);
+    var fsArr = new Float64Array(numSteps);
     var pLossArr = new Float64Array(numSteps);
     var zvsPriArr = new Float64Array(numSteps);
     var zvsSecArr = new Float64Array(numSteps);
@@ -1000,9 +1177,24 @@
     var maxIpPk = 0, maxIrPk = 0, maxVcrPk = 0;
     var anyPowerLimited = false;
 
+    var isOpt = params.optMode === 'max_eff' || params.optMode === 'min_rms' || params.optMode === 'max_zvs';
+    var halfMods = new Array(18);
+
     for (var i = 0; i < numSteps; i++) {
       var theta = 5 + i * 10;
-      var cyc = solveSwitchingCycle(params, theta, fastN);
+      var cyc;
+      if (isOpt) {
+        if (i < 18) {
+          var optM = optimizeAtAngle(params, theta);
+          halfMods[i] = { d1: optM.d1, d2: optM.d2, dPhi: optM.dPhi, fsUsed: optM.fsUsed, powerLimited: optM.powerLimited };
+          cyc = solveSwitchingCycle(params, theta, fastN, halfMods[i]);
+        } else {
+          // Exploit half-cycle symmetry (theta + 180 deg)
+          cyc = solveSwitchingCycle(params, theta, fastN, halfMods[i - 18]);
+        }
+      } else {
+        cyc = solveSwitchingCycle(params, theta, fastN);
+      }
       var loss = computeCycleLosses(cyc, params);
 
       angles[i] = theta;
@@ -1013,6 +1205,7 @@
       dPhiArr[i] = cyc.mod.dPhi;
       d1Arr[i] = cyc.mod.d1;
       d2Arr[i] = cyc.mod.d2;
+      fsArr[i] = cyc.fsUsed;
       pLossArr[i] = loss.totalLoss;
       zvsPriArr[i] = cyc.metrics.priZvsRatio * 100;
       zvsSecArr[i] = cyc.metrics.secZvsRatio * 100;
@@ -1062,13 +1255,13 @@
     var avgP = sumP * inv;
     var avgLoss = sumLoss * inv;
     var avgEta = avgP > 1 ? clamp(avgP / (avgP + avgLoss) * 100, 0, 99.99) : 0;
-    var tc = getTankConstants(params);
+    var tc = getTankConstants(params, params.fs);
 
     return {
       tank: tc,
       profile: {
         angles: angles, vac: vacArr, iac: iacArr, pTarget: pTargetArr, pActual: pActualArr,
-        dPhi: dPhiArr, d1: d1Arr, d2: d2Arr, pLoss: pLossArr,
+        dPhi: dPhiArr, d1: d1Arr, d2: d2Arr, fsArr: fsArr, pLoss: pLossArr,
         zvsPri: zvsPriArr, zvsSec: zvsSecArr, irRms: irRmsArr
       },
       summary: {
@@ -1099,6 +1292,42 @@
     };
   }
 
+  function compareOptimizationModes(params) {
+    var specs = [
+      { optMode: 'sps_track', modMode: 'SPS', label: 'SPS 单移相功率追踪 (基准)' },
+      { optMode: 'max_eff', modMode: 'TPS', label: '效率最高优化 (TPS' + (params.allowVarFs ? '+变频' : '') + ')' },
+      { optMode: 'min_rms', modMode: 'TPS', label: '最小电流有效值优化 (TPS' + (params.allowVarFs ? '+变频' : '') + ')' },
+      { optMode: 'max_zvs', modMode: 'TPS', label: '原副边最大可能 ZVS (TPS' + (params.allowVarFs ? '+变频' : '') + ')' }
+    ];
+    var results = [];
+    for (var i = 0; i < specs.length; i++) {
+      var clone = JSON.parse(JSON.stringify(params));
+      clone.optMode = specs[i].optMode;
+      clone.modMode = specs[i].modMode;
+      clone.ctrlMode = 'auto';
+      var lr = solveLineCycle(clone);
+      var cyc = solveSwitchingCycle(clone, clone.thetaDeg, 200);
+      results.push({
+        optMode: specs[i].optMode,
+        modMode: specs[i].modMode,
+        label: specs[i].label,
+        efficiency: lr.summary.efficiency,
+        avgLoss: lr.summary.avgLoss,
+        irRms: lr.summary.irRms,
+        ipRms: lr.summary.ipRms,
+        priZvsPct: lr.summary.priZvsPct,
+        secZvsPct: lr.summary.secZvsPct,
+        snap: {
+          dPhi: cyc.mod.dPhi,
+          d1: cyc.mod.d1,
+          d2: cyc.mod.d2,
+          fsKhz: cyc.fsUsed / 1000
+        }
+      });
+    }
+    return results;
+  }
+
   DABCyclo.Physics = {
     STATE_CODES: STATE_CODES,
     ALL_SWITCH_NAMES: ALL_SWITCH_NAMES,
@@ -1106,8 +1335,10 @@
     getTankConstants: getTankConstants,
     computeIdealPower: computeIdealPower,
     computeModulationAtAngle: computeModulationAtAngle,
+    optimizeAtAngle: optimizeAtAngle,
     solveSwitchingCycle: solveSwitchingCycle,
     computeCycleLosses: computeCycleLosses,
-    solveLineCycle: solveLineCycle
+    solveLineCycle: solveLineCycle,
+    compareOptimizationModes: compareOptimizationModes
   };
 })(window);

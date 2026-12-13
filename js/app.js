@@ -145,7 +145,9 @@
     setPair('num-theta', 'rng-theta', p.thetaDeg, 0);
     setPair('num-tj', 'rng-tj', p.tj, 0);
 
-    if ($('chk-auto-opt')) $('chk-auto-opt').checked = !!p.autoOptInner;
+    if ($('chk-var-fs')) $('chk-var-fs').checked = !!p.allowVarFs;
+    if ($('num-fs-min')) $('num-fs-min').value = ((p.fsMin || 82e3) / 1000).toFixed(0);
+    if ($('num-fs-max')) $('num-fs-max').value = ((p.fsMax || 160e3) / 1000).toFixed(0);
 
     // Direction buttons
     $('dir-inv').classList.toggle('active', p.dir >= 0);
@@ -157,9 +159,11 @@
       modBtns[i].classList.toggle('active', modBtns[i].getAttribute('data-mod') === p.modMode);
     }
 
-    // Control mode
-    $('ctrl-auto').classList.toggle('active', p.ctrlMode === 'auto');
-    $('ctrl-manual').classList.toggle('active', p.ctrlMode === 'manual');
+    // Optimization mode buttons
+    var optBtns = document.querySelectorAll('#opt-mode-group .opt-btn');
+    for (i = 0; i < optBtns.length; i++) {
+      optBtns[i].classList.toggle('active', optBtns[i].getAttribute('data-opt') === p.optMode);
+    }
 
     // Commutation mode
     $('comm-adaptive').classList.toggle('active', p.commMode === 'adaptive');
@@ -203,21 +207,31 @@
 
   function updateControlStates() {
     var p = state.params;
-    var isManual = p.ctrlMode === 'manual';
-    $('num-dphi').disabled = !isManual;
-    $('rng-dphi').disabled = !isManual;
+    var isOpt = p.optMode === 'max_eff' || p.optMode === 'min_rms' || p.optMode === 'max_zvs';
+    // Keep Dphi, D1, D2, fs, td always enabled and editable!
+    $('num-dphi').disabled = false;
+    $('rng-dphi').disabled = false;
+    $('num-d1').disabled = false;
+    $('rng-d1').disabled = false;
+    $('num-d2').disabled = false;
+    $('rng-d2').disabled = false;
 
-    var showD1 = p.modMode !== 'SPS';
-    var showD2 = p.modMode === 'TPS';
-    $('row-d1').classList.toggle('hidden', !showD1);
-    $('row-d2').classList.toggle('hidden', !showD2);
-    $('wrap-auto-opt').classList.toggle('hidden', isManual || !showD1);
+    $('wrap-var-fs').classList.toggle('hidden', !isOpt);
+    $('row-fs-bounds').classList.toggle('hidden', !isOpt || !p.allowVarFs);
+  }
 
-    var disableInner = !isManual && p.autoOptInner;
-    $('num-d1').disabled = disableInner;
-    $('rng-d1').disabled = disableInner;
-    $('num-d2').disabled = disableInner;
-    $('rng-d2').disabled = disableInner;
+  var recomputeTimer = null;
+  function scheduleRecompute() {
+    var isOpt = state.params.optMode === 'max_eff' || state.params.optMode === 'min_rms' || state.params.optMode === 'max_zvs';
+    if (!isOpt) {
+      recomputeAll();
+      return;
+    }
+    if (recomputeTimer) clearTimeout(recomputeTimer);
+    recomputeTimer = setTimeout(function () {
+      recomputeTimer = null;
+      recomputeAll();
+    }, 40);
   }
 
   function applyPreset(presetId) {
@@ -240,20 +254,63 @@
     state.cycle = Physics.solveSwitchingCycle(state.params, state.params.thetaDeg, 800);
     state.instLoss = Physics.computeCycleLosses(state.cycle, state.params);
 
-    // Reflect auto-solved Dphi / D1 / D2 into read-only input boxes
-    if (state.params.ctrlMode === 'auto') {
-      var m = state.cycle.mod;
+    var m = state.cycle.mod;
+    if (state.params.optMode !== 'manual') {
       if ($('num-dphi')) $('num-dphi').value = m.dPhi.toFixed(3);
       if ($('rng-dphi')) $('rng-dphi').value = m.dPhi.toFixed(3);
-      if (state.params.autoOptInner) {
-        if ($('num-d1')) $('num-d1').value = m.d1.toFixed(2);
-        if ($('rng-d1')) $('rng-d1').value = m.d1.toFixed(2);
-        if ($('num-d2')) $('num-d2').value = m.d2.toFixed(2);
-        if ($('rng-d2')) $('rng-d2').value = m.d2.toFixed(2);
+    }
+    if (state.params.optMode === 'max_eff' || state.params.optMode === 'min_rms' || state.params.optMode === 'max_zvs') {
+      if ($('num-d1')) $('num-d1').value = m.d1.toFixed(2);
+      if ($('rng-d1')) $('rng-d1').value = m.d1.toFixed(2);
+      if ($('num-d2')) $('num-d2').value = m.d2.toFixed(2);
+      if ($('rng-d2')) $('rng-d2').value = m.d2.toFixed(2);
+      if (state.params.allowVarFs) {
+        var fsK = (state.cycle.fsUsed / 1000).toFixed(1);
+        if ($('num-fs')) $('num-fs').value = fsK;
+        if ($('rng-fs')) $('rng-fs').value = fsK;
       }
     }
 
+    if ($('lbl-dphi-deg')) $('lbl-dphi-deg').textContent = '(' + (m.dPhi >= 0 ? '+' : '') + (m.dPhi * 180).toFixed(1) + '°)';
+    if ($('lbl-d1-deg')) $('lbl-d1-deg').textContent = '(' + (m.d1 * 180).toFixed(1) + '°)';
+    if ($('lbl-d2-deg')) $('lbl-d2-deg').textContent = '(' + (m.d2 * 180).toFixed(1) + '°)';
+
+    var banner = $('opt-result-banner');
+    if (banner) {
+      var modeNames = {
+        manual: '手动自由调节 (全开环)',
+        sps_track: '固定参数功率追踪',
+        max_eff: '效率最高优化 (' + state.params.modMode + ')',
+        min_rms: '最小电流有效值优化 (' + state.params.modMode + ')',
+        max_zvs: '最大可能 ZVS 优化 (' + state.params.modMode + ')'
+      };
+      banner.textContent = (modeNames[state.params.optMode] || '') +
+        ' · fs=' + (state.cycle.fsUsed / 1000).toFixed(1) + 'kHz · D1=' + m.d1.toFixed(2) +
+        ' D2=' + m.d2.toFixed(2) + ' Dφ=' + (m.dPhi >= 0 ? '+' : '') + m.dPhi.toFixed(3);
+    }
+
     renderAll();
+  }
+
+  function renderCompareModes() {
+    var tbody = $('compare-modes-body');
+    if (!tbody) return;
+    var rows = Physics.compareOptimizationModes(state.params);
+    var html = '';
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var isAct = state.params.optMode === r.optMode && state.params.modMode === r.modMode;
+      html += '<tr data-cmp-opt="' + r.optMode + '" data-cmp-mod="' + r.modMode + '" style="cursor:pointer" class="' + (isAct ? 'compare-row-active' : '') + '">' +
+        '<td><strong>' + r.label + '</strong></td>' +
+        '<td class="num-bold">' + r.efficiency.toFixed(2) + '%</td>' +
+        '<td>' + r.avgLoss.toFixed(1) + ' W</td>' +
+        '<td>' + r.irRms.toFixed(2) + ' A</td>' +
+        '<td>' + r.ipRms.toFixed(2) + ' A</td>' +
+        '<td>' + r.priZvsPct.toFixed(0) + '% / ' + r.secZvsPct.toFixed(0) + '%</td>' +
+        '<td>' + r.snap.d1.toFixed(2) + ' / ' + r.snap.d2.toFixed(2) + ' / ' + r.snap.dPhi.toFixed(3) + ' / ' + r.snap.fsKhz.toFixed(0) + 'kHz</td>' +
+        '</tr>';
+    }
+    tbody.innerHTML = html;
   }
 
   function renderAll(animateTick) {
@@ -517,21 +574,29 @@
     });
 
     // Port & Topology parameter bindings
-    bindPair('num-vdc', 'rng-vdc', null, function (v) { state.params.vdc = Math.max(20, v); recomputeAll(); }, 1);
-    bindPair('num-vac', 'rng-vac', null, function (v) { state.params.vacRms = Math.max(10, v); syncIacFromPout(); recomputeAll(); }, 1);
-    bindPair('num-pout', 'rng-pout', null, function (v) { state.params.pOut = Math.max(10, v); syncIacFromPout(); recomputeAll(); }, 1);
-    bindPair('num-iac', 'rng-iac', null, function (v) { syncPoutFromIac(v); recomputeAll(); }, 1);
-    bindPair('num-phig', 'rng-phig', null, function (v) { state.params.phiDeg = v; syncIacFromPout(); recomputeAll(); }, 1);
+    bindPair('num-vdc', 'rng-vdc', null, function (v) { state.params.vdc = Math.max(20, v); scheduleRecompute(); }, 1);
+    bindPair('num-vac', 'rng-vac', null, function (v) { state.params.vacRms = Math.max(10, v); syncIacFromPout(); scheduleRecompute(); }, 1);
+    bindPair('num-pout', 'rng-pout', null, function (v) { state.params.pOut = Math.max(10, v); syncIacFromPout(); scheduleRecompute(); }, 1);
+    bindPair('num-iac', 'rng-iac', null, function (v) { syncPoutFromIac(v); scheduleRecompute(); }, 1);
+    bindPair('num-phig', 'rng-phig', null, function (v) { state.params.phiDeg = v; syncIacFromPout(); scheduleRecompute(); }, 1);
 
-    bindPair('num-fs', 'rng-fs', null, function (v) { state.params.fs = Math.max(10e3, v); recomputeAll(); }, 1000);
-    bindPair('num-n', 'rng-n', null, function (v) { state.params.n = Math.max(0.2, v); recomputeAll(); }, 1);
-    bindPair('num-lr', 'rng-lr', null, function (v) { state.params.lr = Math.max(1e-6, v); recomputeAll(); }, 1e-6);
-    bindPair('num-cr', 'rng-cr', null, function (v) { state.params.cr = Math.max(2e-9, v); recomputeAll(); }, 1e-9);
-    bindPair('num-lm', 'rng-lm', null, function (v) { state.params.lm = Math.max(20e-6, v); recomputeAll(); }, 1e-6);
-    bindPair('num-td', 'rng-td', null, function (v) { state.params.td = Math.max(10e-9, v); recomputeAll(); }, 1e-9);
+    bindPair('num-fs', 'rng-fs', null, function (v) {
+      state.params.fs = Math.max(10e3, v);
+      if (state.params.allowVarFs) {
+        state.params.allowVarFs = false;
+        if ($('chk-var-fs')) $('chk-var-fs').checked = false;
+        updateControlStates();
+      }
+      scheduleRecompute();
+    }, 1000);
+    bindPair('num-n', 'rng-n', null, function (v) { state.params.n = Math.max(0.2, v); scheduleRecompute(); }, 1);
+    bindPair('num-lr', 'rng-lr', null, function (v) { state.params.lr = Math.max(1e-6, v); scheduleRecompute(); }, 1e-6);
+    bindPair('num-cr', 'rng-cr', null, function (v) { state.params.cr = Math.max(2e-9, v); scheduleRecompute(); }, 1e-9);
+    bindPair('num-lm', 'rng-lm', null, function (v) { state.params.lm = Math.max(20e-6, v); scheduleRecompute(); }, 1e-6);
+    bindPair('num-td', 'rng-td', null, function (v) { state.params.td = Math.max(10e-9, v); scheduleRecompute(); }, 1e-9);
     $('sel-fg').addEventListener('change', function () {
       state.params.fg = parseFloat(this.value) || 50;
-      recomputeAll();
+      scheduleRecompute();
     });
 
     // Modulation mode
@@ -540,31 +605,104 @@
       (function (btn) {
         btn.addEventListener('click', function () {
           state.params.modMode = btn.getAttribute('data-mod');
+          if (state.params.modMode === 'SPS') {
+            state.params.d1 = 0;
+            state.params.d2 = 0;
+          } else if (state.params.modMode === 'EPS') {
+            state.params.d2 = 0;
+          } else if (state.params.modMode === 'DPS') {
+            state.params.d2 = state.params.d1;
+          }
           syncInputsFromParams();
           recomputeAll();
         });
       })(modBtns[i]);
     }
 
-    $('ctrl-auto').addEventListener('click', function () {
-      state.params.ctrlMode = 'auto';
-      syncInputsFromParams();
-      recomputeAll();
-    });
-    $('ctrl-manual').addEventListener('click', function () {
-      state.params.ctrlMode = 'manual';
-      syncInputsFromParams();
-      recomputeAll();
-    });
-    $('chk-auto-opt').addEventListener('change', function () {
-      state.params.autoOptInner = this.checked;
+    // Optimization mode selector
+    var optBtns = document.querySelectorAll('#opt-mode-group .opt-btn');
+    for (i = 0; i < optBtns.length; i++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          var mode = btn.getAttribute('data-opt');
+          state.params.optMode = mode;
+          state.params.ctrlMode = (mode === 'manual') ? 'manual' : 'auto';
+          if ((mode === 'max_eff' || mode === 'min_rms' || mode === 'max_zvs') && state.params.modMode === 'SPS') {
+            state.params.modMode = 'TPS';
+          }
+          if (mode === 'sps_track') {
+            state.params.autoOptInner = false;
+          }
+          syncInputsFromParams();
+          recomputeAll();
+        });
+      })(optBtns[i]);
+    }
+
+    $('chk-var-fs').addEventListener('change', function () {
+      state.params.allowVarFs = this.checked;
       updateControlStates();
       recomputeAll();
     });
+    $('num-fs-min').addEventListener('input', function () {
+      var v = parseFloat(this.value);
+      if (isFinite(v) && v >= 15) {
+        state.params.fsMin = v * 1000;
+        scheduleRecompute();
+      }
+    });
+    $('num-fs-max').addEventListener('input', function () {
+      var v = parseFloat(this.value);
+      if (isFinite(v) && v >= 20) {
+        state.params.fsMax = v * 1000;
+        scheduleRecompute();
+      }
+    });
 
-    bindPair('num-dphi', 'rng-dphi', null, function (v) { state.params.dPhi = v; recomputeAll(); }, 1);
-    bindPair('num-d1', 'rng-d1', null, function (v) { state.params.d1 = v; recomputeAll(); }, 1);
-    bindPair('num-d2', 'rng-d2', null, function (v) { state.params.d2 = v; recomputeAll(); }, 1);
+    bindPair('num-dphi', 'rng-dphi', null, function (v) {
+      state.params.dPhi = v;
+      state.params.optMode = 'manual';
+      state.params.ctrlMode = 'manual';
+      syncInputsFromParams();
+      recomputeAll();
+    }, 1);
+    bindPair('num-d1', 'rng-d1', null, function (v) {
+      state.params.d1 = v;
+      if (state.params.modMode === 'SPS') state.params.modMode = 'EPS';
+      if (state.params.modMode === 'DPS') state.params.d2 = v;
+      if (state.params.optMode !== 'manual') {
+        state.params.optMode = 'sps_track';
+        state.params.ctrlMode = 'auto';
+      }
+      state.params.autoOptInner = false;
+      syncInputsFromParams();
+      recomputeAll();
+    }, 1);
+    bindPair('num-d2', 'rng-d2', null, function (v) {
+      state.params.d2 = v;
+      if (state.params.modMode === 'SPS' || state.params.modMode === 'EPS') state.params.modMode = 'TPS';
+      if (state.params.modMode === 'DPS') state.params.d1 = v;
+      if (state.params.optMode !== 'manual') {
+        state.params.optMode = 'sps_track';
+        state.params.ctrlMode = 'auto';
+      }
+      state.params.autoOptInner = false;
+      syncInputsFromParams();
+      recomputeAll();
+    }, 1);
+
+    $('btn-compare-modes').addEventListener('click', renderCompareModes);
+    $('compare-modes-body').addEventListener('click', function (evt) {
+      var tr = evt.target.closest('tr[data-cmp-opt]');
+      if (!tr) return;
+      state.params.optMode = tr.getAttribute('data-cmp-opt');
+      state.params.modMode = tr.getAttribute('data-cmp-mod');
+      state.params.ctrlMode = 'auto';
+      state.params.autoOptInner = false;
+      syncInputsFromParams();
+      recomputeAll();
+      renderCompareModes();
+    });
 
     $('comm-adaptive').addEventListener('click', function () {
       state.params.commMode = 'adaptive';

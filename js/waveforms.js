@@ -254,7 +254,7 @@
     ctx.fillText((isDcToAc ? 'im,p=' : 'im,s=') + imArr[sIdx].toFixed(2) + 'A', plotX + plotW - 8, botY + 6);
 
     // X-axis labels
-    var TsUs = (1e6 / params.fs);
+    var TsUs = (1e6 / (cycle.fsUsed || params.fs));
     ctx.fillStyle = C.text;
     ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.textAlign = 'center';
@@ -435,7 +435,7 @@
     ctx.fillStyle = C.idiode;
     ctx.fillText('Idiode=' + d.iDiode[sIdx].toFixed(2) + 'A', plotX + plotW - 8, botY + 6);
 
-    var TsUs = 1e6 / params.fs;
+    var TsUs = 1e6 / (cycle.fsUsed || params.fs);
     ctx.fillStyle = C.text;
     ctx.textAlign = 'center';
     for (var k = 0; k <= 10; k += 2) {
@@ -479,17 +479,19 @@
     plotSeries(ctx, plotX, topY, plotW, subH, prof.vac, vLim[0], vLim[1], C.vac, 2.2, false);
     plotSeries(ctx, plotX, topY, plotW, subH, iacScaled, vLim[0], vLim[1], C.iac, 2.0, false);
 
-    // Bottom: D_phi trajectory (-0.5..0.5) & instantaneous loss scaled
-    var dLim = [-0.55, 0.55];
-    drawGridBox(ctx, plotX, botY, plotW, subH, C, dLim[0], dLim[1], '外移相角 Dφ(θg) 轨迹 (紫) 与瞬时功率/损耗 (橙/红)');
+    // Bottom: D_phi, D1, D2 trajectories & instantaneous loss scaled
+    var dLim = [-0.55, 0.90];
+    drawGridBox(ctx, plotX, botY, plotW, subH, C, dLim[0], dLim[1], '移相角 Dφ(紫) / D1(青) / D2(绿) 与损耗 Ploss(红)');
     var pScaled = new Float64Array(prof.pActual.length);
     var lossScaled = new Float64Array(prof.pLoss.length);
     for (i = 0; i < prof.pActual.length; i++) {
       pScaled[i] = (prof.pActual[i] / Math.max(pMax, 1)) * 0.45;
       lossScaled[i] = (prof.pLoss[i] / Math.max(lossMax, 1)) * 0.45;
     }
-    plotSeries(ctx, plotX, botY, plotW, subH, pScaled, dLim[0], dLim[1], C.pInst, 1.8, true);
+    plotSeries(ctx, plotX, botY, plotW, subH, pScaled, dLim[0], dLim[1], C.pInst, 1.4, true);
     plotSeries(ctx, plotX, botY, plotW, subH, lossScaled, dLim[0], dLim[1], C.pLoss, 1.8, false);
+    plotSeries(ctx, plotX, botY, plotW, subH, prof.d1, dLim[0], dLim[1], C.vgs, 1.8, true);
+    plotSeries(ctx, plotX, botY, plotW, subH, prof.d2, dLim[0], dLim[1], C.il, 1.7, true);
     plotSeries(ctx, plotX, botY, plotW, subH, prof.dPhi, dLim[0], dLim[1], C.dPhi, 2.3, false);
 
     // Cursor for thetaDeg (0..360)
@@ -514,8 +516,11 @@
     ctx.fillText('vac=' + prof.vac[nearIdx].toFixed(1) + 'V', plotX + plotW - 105, topY + 6);
     ctx.fillStyle = C.iac;
     ctx.fillText('iac=' + prof.iac[nearIdx].toFixed(1) + 'A', plotX + plotW - 8, topY + 6);
+    var fsTag = prof.fsArr ? (' fs=' + (prof.fsArr[nearIdx] / 1000).toFixed(0) + 'k') : '';
+    ctx.fillStyle = C.vgs;
+    ctx.fillText('D1=' + prof.d1[nearIdx].toFixed(2) + ' D2=' + prof.d2[nearIdx].toFixed(2) + fsTag, plotX + plotW - 185, botY + 6);
     ctx.fillStyle = C.dPhi;
-    ctx.fillText('Dφ=' + prof.dPhi[nearIdx].toFixed(3), plotX + plotW - 110, botY + 6);
+    ctx.fillText('Dφ=' + prof.dPhi[nearIdx].toFixed(3), plotX + plotW - 105, botY + 6);
     ctx.fillStyle = C.pLoss;
     ctx.fillText('Ploss=' + prof.pLoss[nearIdx].toFixed(1) + 'W', plotX + plotW - 8, botY + 6);
   }

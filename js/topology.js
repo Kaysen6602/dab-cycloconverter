@@ -576,7 +576,7 @@
 
     var imVal = isDcToAc ? cycle.imp[sampleIdx] : cycle.ims[sampleIdx];
     setProbe('probe-im', (isDcToAc ? 'im,p: ' : 'im,s: ') + (imVal >= 0 ? '+' : '') + imVal.toFixed(2) + ' A');
-    setProbe('probe-fr', 'fr=' + (cycle.tank.fr / 1000).toFixed(1) + 'kHz (Fn=' + cycle.tank.fn.toFixed(2) + ')');
+    setProbe('probe-fr', 'fs=' + ((cycle.fsUsed || params.fs) / 1000).toFixed(1) + 'k / fr=' + (cycle.tank.fr / 1000).toFixed(1) + 'k (Fn=' + cycle.tank.fn.toFixed(2) + ')');
     setProbe('probe-lm-mode', isDcToAc
       ? ('Lm在原边: Lm,p=' + (cycle.lmPri * 1e6).toFixed(0) + 'µH')
       : ('Lm在副边: Lm,s=' + (cycle.lmSec * 1e6).toFixed(0) + 'µH'));

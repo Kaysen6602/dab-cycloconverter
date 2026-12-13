@@ -205,7 +205,7 @@
         </div>
 
         <div class="param-group">
-          <div class="param-group-title">调制策略与周波换流</div>
+          <div class="param-group-title">调制自由度与优化目标模式</div>
           <div class="seg-control" id="mod-mode-group">
             <button class="seg-btn active" data-mod="SPS" type="button">SPS</button>
             <button class="seg-btn" data-mod="EPS" type="button">EPS</button>
@@ -213,30 +213,44 @@
             <button class="seg-btn" data-mod="TPS" type="button">TPS</button>
           </div>
 
-          <div class="seg-control">
-            <button class="seg-btn active" id="ctrl-auto" type="button">闭环功率追踪</button>
-            <button class="seg-btn" id="ctrl-manual" type="button">手动移相占空比</button>
+          <div class="opt-grid" id="opt-mode-group">
+            <button class="opt-btn" data-opt="manual" type="button">手动自由调节 (D1/D2/Dφ)</button>
+            <button class="opt-btn active" data-opt="sps_track" type="button">固定参数功率追踪</button>
+            <button class="opt-btn" data-opt="max_eff" type="button">★ 效率最高模式</button>
+            <button class="opt-btn" data-opt="min_rms" type="button">★ 最小电流有效值</button>
+            <button class="opt-btn span-2" data-opt="max_zvs" type="button">★ 原副边最大可能 ZVS 软开关</button>
           </div>
 
-          <label class="checkbox-line" id="wrap-auto-opt">
-            <input type="checkbox" id="chk-auto-opt" checked>
-            <span>EPS/DPS/TPS 内移相自动匹配电压比 M</span>
+          <label class="checkbox-line" id="wrap-var-fs">
+            <input type="checkbox" id="chk-var-fs">
+            <span>优化时允许联合变频 (PFM + 移相)</span>
           </label>
+
+          <div class="fs-range-row hidden" id="row-fs-bounds">
+            <span>频率范围 (kHz):</span>
+            <div class="param-input-wrap">
+              <input class="param-num" id="num-fs-min" type="number" min="20" max="280" step="2" value="82" style="width:56px">
+              <span>~</span>
+              <input class="param-num" id="num-fs-max" type="number" min="30" max="300" step="2" value="160" style="width:56px">
+            </div>
+          </div>
+
+          <div class="opt-banner" id="opt-result-banner">当前模式: 固定参数功率追踪</div>
 
           <div class="param-row">
             <div class="param-label-line">
-              <span class="param-label">外移相角 Dφ</span>
+              <span class="param-label">外移相角 Dφ <span class="deg-badge" id="lbl-dphi-deg">(+45.0°)</span></span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-dphi" type="number" min="-0.5" max="0.5" step="0.01" value="0.25" disabled>
+                <input class="param-num" id="num-dphi" type="number" min="-0.5" max="0.5" step="0.005" value="0.25">
                 <span class="param-unit">pu</span>
               </div>
             </div>
-            <input class="param-slider" id="rng-dphi" type="range" min="-0.5" max="0.5" step="0.005" value="0.25" disabled>
+            <input class="param-slider" id="rng-dphi" type="range" min="-0.5" max="0.5" step="0.005" value="0.25">
           </div>
 
           <div class="param-row" id="row-d1">
             <div class="param-label-line">
-              <span class="param-label">原边内移相 D1</span>
+              <span class="param-label">原边内移相 D1 <span class="deg-badge" id="lbl-d1-deg">(0.0°)</span></span>
               <div class="param-input-wrap">
                 <input class="param-num" id="num-d1" type="number" min="0" max="0.85" step="0.01" value="0">
                 <span class="param-unit">pu</span>
@@ -247,7 +261,7 @@
 
           <div class="param-row" id="row-d2">
             <div class="param-label-line">
-              <span class="param-label">副边内移相 D2</span>
+              <span class="param-label">副边内移相 D2 <span class="deg-badge" id="lbl-d2-deg">(0.0°)</span></span>
               <div class="param-input-wrap">
                 <input class="param-num" id="num-d2" type="number" min="0" max="0.85" step="0.01" value="0">
                 <span class="param-unit">pu</span>
@@ -573,6 +587,29 @@
             <div class="loss-chart-title">物理机制损耗分解 (导通 / 开关 / 体二极管 / 磁芯 / 铜损)</div>
             <canvas id="canvas-loss-mech" class="canvas-loss"></canvas>
           </div>
+        </div>
+
+        <div class="compare-head">
+          <h3 class="sub-section-title" style="margin:0;">多优化模式横向性能对比 (点击任一行直接应用该模式)</h3>
+          <button class="btn-outline" id="btn-compare-modes" type="button">一键对比 4 种优化模式</button>
+        </div>
+        <div class="table-scroll" style="margin-bottom:14px;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>优化控制模式</th>
+                <th>整机效率 η</th>
+                <th>平均总损耗</th>
+                <th>谐振电流 ir,rms</th>
+                <th>原边电流 ip,rms</th>
+                <th>原边 / 副边 ZVS</th>
+                <th>θg 快照 (D1 / D2 / Dφ / fs)</th>
+              </tr>
+            </thead>
+            <tbody id="compare-modes-body">
+              <tr><td colspan="7" style="text-align:center; color:var(--text-dim);">点击上方“一键对比 4 种优化模式”即可在当前工况下并行对比 SPS 基准、效率最高、最小电流有效值、最大可能 ZVS</td></tr>
+            </tbody>
+          </table>
         </div>
 
         <h3 class="sub-section-title">全器件损耗分解明细表 (点击任一开关管行可切换单管详析)</h3>

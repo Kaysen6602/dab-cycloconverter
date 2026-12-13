@@ -109,7 +109,11 @@
     lm: 600e-6,              // H (primary-referred magnetizing inductance; Lm,s = Lm / n^2)
     td: 200e-9,              // s
     modMode: 'SPS',          // SPS | EPS | DPS | TPS
-    ctrlMode: 'auto',        // auto | manual
+    optMode: 'sps_track',    // manual | sps_track | max_eff | min_rms | max_zvs
+    allowVarFs: false,       // joint variable switching frequency optimization
+    fsMin: 82e3,             // Hz
+    fsMax: 160e3,            // Hz
+    ctrlMode: 'auto',        // kept synced with optMode ('manual' vs auto)
     autoOptInner: true,
     dPhi: 0.25,
     d1: 0,
@@ -131,8 +135,8 @@
       desc: 'DC→AC · 400V→220V · fs=100kHz, fr=79.6kHz (Fn=1.26) · 原边Lm,p',
       overrides: {
         dir: 1, vdc: 400, vacRms: 220, fg: 50, pOut: 3300, phiDeg: 0,
-        fs: 100e3, n: 1.25, lr: 40e-6, cr: 100e-9, lm: 600e-6, td: 200e-9,
-        modMode: 'SPS', ctrlMode: 'auto', autoOptInner: true,
+        fs: 100e3, fsMin: 82e3, fsMax: 160e3, n: 1.25, lr: 40e-6, cr: 100e-9, lm: 600e-6, td: 200e-9,
+        modMode: 'SPS', optMode: 'sps_track', allowVarFs: false, ctrlMode: 'auto', autoOptInner: true,
         d1: 0, d2: 0, commMode: 'adaptive', thetaDeg: 90, tj: 85,
         priDevId: 'sic_650_45', secDevId: 'sic_650_45'
       }
@@ -143,8 +147,8 @@
       desc: 'DC→AC · 200V→110V · fs=50kHz, fr=42.1kHz (Fn=1.19) · EPS',
       overrides: {
         dir: 1, vdc: 200, vacRms: 110, fg: 50, pOut: 1000, phiDeg: 0,
-        fs: 50e3, n: 1.25, lr: 65e-6, cr: 220e-9, lm: 800e-6, td: 250e-9,
-        modMode: 'EPS', ctrlMode: 'auto', autoOptInner: true,
+        fs: 50e3, fsMin: 44e3, fsMax: 90e3, n: 1.25, lr: 65e-6, cr: 220e-9, lm: 800e-6, td: 250e-9,
+        modMode: 'EPS', optMode: 'sps_track', allowVarFs: false, ctrlMode: 'auto', autoOptInner: true,
         d1: 0.2, d2: 0, commMode: 'adaptive', thetaDeg: 90, tj: 75,
         priDevId: 'sic_650_45', secDevId: 'sic_650_45'
       }
@@ -155,8 +159,8 @@
       desc: 'DC→AC · 600V→230V · fs=80kHz, fr=66.5kHz (Fn=1.20) · 1200V SiC',
       overrides: {
         dir: 1, vdc: 600, vacRms: 230, fg: 50, pOut: 6600, phiDeg: 0,
-        fs: 80e3, n: 1.80, lr: 26e-6, cr: 220e-9, lm: 900e-6, td: 200e-9,
-        modMode: 'SPS', ctrlMode: 'auto', autoOptInner: true,
+        fs: 80e3, fsMin: 70e3, fsMax: 140e3, n: 1.80, lr: 26e-6, cr: 220e-9, lm: 900e-6, td: 200e-9,
+        modMode: 'SPS', optMode: 'sps_track', allowVarFs: false, ctrlMode: 'auto', autoOptInner: true,
         d1: 0, d2: 0, commMode: 'adaptive', thetaDeg: 90, tj: 95,
         priDevId: 'sic_1200_32', secDevId: 'sic_650_45'
       }
@@ -167,8 +171,8 @@
       desc: 'AC→DC · 220V→400V · fs=100kHz, fr=79.6kHz · 副边显示Lm,s',
       overrides: {
         dir: -1, vdc: 400, vacRms: 220, fg: 50, pOut: 3300, phiDeg: 0,
-        fs: 100e3, n: 1.25, lr: 40e-6, cr: 100e-9, lm: 600e-6, td: 200e-9,
-        modMode: 'SPS', ctrlMode: 'auto', autoOptInner: true,
+        fs: 100e3, fsMin: 82e3, fsMax: 160e3, n: 1.25, lr: 40e-6, cr: 100e-9, lm: 600e-6, td: 200e-9,
+        modMode: 'SPS', optMode: 'sps_track', allowVarFs: false, ctrlMode: 'auto', autoOptInner: true,
         d1: 0, d2: 0, commMode: 'adaptive', thetaDeg: 90, tj: 85,
         priDevId: 'sic_650_45', secDevId: 'sic_650_45'
       }
@@ -179,8 +183,8 @@
       desc: '450W 轻载 · θg=35° · 观察硬开通与体二极管续流路径',
       overrides: {
         dir: 1, vdc: 400, vacRms: 220, fg: 50, pOut: 450, phiDeg: 0,
-        fs: 100e3, n: 1.25, lr: 40e-6, cr: 100e-9, lm: 600e-6, td: 200e-9,
-        modMode: 'SPS', ctrlMode: 'auto', autoOptInner: true,
+        fs: 100e3, fsMin: 82e3, fsMax: 160e3, n: 1.25, lr: 40e-6, cr: 100e-9, lm: 600e-6, td: 200e-9,
+        modMode: 'SPS', optMode: 'sps_track', allowVarFs: false, ctrlMode: 'auto', autoOptInner: true,
         d1: 0, d2: 0, commMode: 'adaptive', thetaDeg: 35, tj: 65,
         priDevId: 'sic_650_45', secDevId: 'sic_650_45'
       }
