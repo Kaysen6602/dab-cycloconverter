@@ -627,12 +627,22 @@ html, body {
 }
 
 .comp-winding {
+  fill: none;
   stroke: #f59e0b;
-  stroke-width: 3;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .comp-core {
-  stroke: #94a3b8;
+  stroke: #cbd5e1;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+
+.wire-jump {
+  fill: none;
+  stroke: #475569;
   stroke-width: 2;
 }
 
