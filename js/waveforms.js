@@ -122,8 +122,10 @@
     }
   }
 
-  function plotSeries(ctx, x, y, w, h, arr, yMin, yMax, color, lineW, dashed) {
+  function plotSeries(ctx, x, y, w, h, arr, yMin, yMax, color, lineW, dashed, cycles) {
     var N = arr.length;
+    var cycCount = cycles || 1;
+    var total = N * cycCount;
     ctx.save();
     ctx.beginPath();
     ctx.rect(x, y, w, h);
@@ -134,9 +136,9 @@
     if (dashed) ctx.setLineDash([5, 4]);
     ctx.beginPath();
     var span = yMax - yMin;
-    for (var i = 0; i < N; i++) {
-      var px = x + ((i + 0.5) / N) * w;
-      var py = y + h * (1 - (arr[i] - yMin) / span);
+    for (var i = 0; i < total; i++) {
+      var px = x + ((i + 0.5) / total) * w;
+      var py = y + h * (1 - (arr[i % N] - yMin) / span);
       if (i === 0) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
     }
@@ -144,9 +146,10 @@
     ctx.restore();
   }
 
-  function drawCursorLine(ctx, x, y, w, h, tau, C) {
+  function drawCursorLine(ctx, x, y, w, h, tau, C, alpha) {
     var cx = x + tau * w;
     ctx.save();
+    if (alpha !== undefined) ctx.globalAlpha = alpha;
     ctx.strokeStyle = C.cursor;
     ctx.lineWidth = 1.6;
     ctx.setLineDash([4, 3]);
@@ -157,7 +160,20 @@
     ctx.restore();
   }
 
-  // 1. HF Oscilloscope Canvas: Top vab, n*vcd & optional vCr; Bottom ir, ip & active im
+  function drawCycleDivider(ctx, x, y, w, h, C) {
+    var mx = x + w * 0.5;
+    ctx.save();
+    ctx.strokeStyle = C.axis;
+    ctx.lineWidth = 1.3;
+    ctx.setLineDash([2, 3]);
+    ctx.beginPath();
+    ctx.moveTo(mx, y);
+    ctx.lineTo(mx, y + h);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 1. HF Oscilloscope Canvas (2 Switching Cycles: 0 .. 2Ts)
   function renderHfOscilloscope(canvas, cycle, params, tauCursor, options) {
     var setup = setupCanvas(canvas);
     if (!setup || !cycle) return;
@@ -176,6 +192,7 @@
     var botY = topY + subH + gap;
 
     var N = cycle.N;
+    var cycles = 2;
     var nvcd = new Float64Array(N);
     var isDcToAc = params.dir >= 0;
     var imArr = isDcToAc ? cycle.imp : cycle.ims;
@@ -212,26 +229,30 @@
     var vLim = niceRange(vMin, vMax, 0.18);
     var iLim = niceRange(iMin, iMax, 0.20);
 
-    // Top subplot: Voltages
-    drawGridBox(ctx, plotX, topY, plotW, subH, C, vLim[0], vLim[1], '原副边方波电压 vab / n·vcd 与谐振电容电压 vCr (V)');
-    plotSeries(ctx, plotX, topY, plotW, subH, cycle.vab, vLim[0], vLim[1], C.vab, 2.0, false);
-    plotSeries(ctx, plotX, topY, plotW, subH, nvcd, vLim[0], vLim[1], C.vcd, 1.9, false);
+    // Top subplot: Voltages (2Ts)
+    drawGridBox(ctx, plotX, topY, plotW, subH, C, vLim[0], vLim[1], '原副边方波电压 vab / n·vcd 与谐振电容电压 vCr (V · 2Ts)');
+    drawCycleDivider(ctx, plotX, topY, plotW, subH, C);
+    plotSeries(ctx, plotX, topY, plotW, subH, cycle.vab, vLim[0], vLim[1], C.vab, 2.0, false, cycles);
+    plotSeries(ctx, plotX, topY, plotW, subH, nvcd, vLim[0], vLim[1], C.vcd, 1.9, false, cycles);
     if (showVcr) {
-      plotSeries(ctx, plotX, topY, plotW, subH, cycle.vcr, vLim[0], vLim[1], C.dPhi, 1.9, true);
+      plotSeries(ctx, plotX, topY, plotW, subH, cycle.vcr, vLim[0], vLim[1], C.dPhi, 1.9, true, cycles);
     }
-    drawCursorLine(ctx, plotX, topY, plotW, subH, tauCursor, C);
+    drawCursorLine(ctx, plotX, topY, plotW, subH, tauCursor * 0.5, C, 1.0);
+    drawCursorLine(ctx, plotX, topY, plotW, subH, (tauCursor + 1) * 0.5, C, 0.42);
 
-    // Bottom subplot: Resonant & Bridge Currents
-    drawGridBox(ctx, plotX, botY, plotW, subH, C, iLim[0], iLim[1], '副边谐振电流 ir (绿) · 原边电流 ip (粉) · 励磁电流 im (蓝)');
+    // Bottom subplot: Resonant & Bridge Currents (2Ts)
+    drawGridBox(ctx, plotX, botY, plotW, subH, C, iLim[0], iLim[1], '副边谐振电流 ir (绿) · 原边 ip (粉) · 励磁 im (蓝) (2Ts)');
+    drawCycleDivider(ctx, plotX, botY, plotW, subH, C);
     if (showIdc) {
-      plotSeries(ctx, plotX, botY, plotW, subH, cycle.idc, iLim[0], iLim[1], C.idc, 1.3, false);
+      plotSeries(ctx, plotX, botY, plotW, subH, cycle.idc, iLim[0], iLim[1], C.idc, 1.3, false, cycles);
     }
     if (showIm) {
-      plotSeries(ctx, plotX, botY, plotW, subH, imArr, iLim[0], iLim[1], C.vgs, 1.5, true);
+      plotSeries(ctx, plotX, botY, plotW, subH, imArr, iLim[0], iLim[1], C.vgs, 1.5, true, cycles);
     }
-    plotSeries(ctx, plotX, botY, plotW, subH, cycle.ip, iLim[0], iLim[1], C.isRef, 1.8, true);
-    plotSeries(ctx, plotX, botY, plotW, subH, cycle.ir, iLim[0], iLim[1], C.il, 2.3, false);
-    drawCursorLine(ctx, plotX, botY, plotW, subH, tauCursor, C);
+    plotSeries(ctx, plotX, botY, plotW, subH, cycle.ip, iLim[0], iLim[1], C.isRef, 1.8, true, cycles);
+    plotSeries(ctx, plotX, botY, plotW, subH, cycle.ir, iLim[0], iLim[1], C.il, 2.3, false, cycles);
+    drawCursorLine(ctx, plotX, botY, plotW, subH, tauCursor * 0.5, C, 1.0);
+    drawCursorLine(ctx, plotX, botY, plotW, subH, (tauCursor + 1) * 0.5, C, 0.42);
 
     // Cursor value badges
     var sIdx = Math.min(Math.max(Math.floor(tauCursor * N), 0), N - 1);
@@ -253,20 +274,21 @@
     ctx.fillStyle = C.vgs;
     ctx.fillText((isDcToAc ? 'im,p=' : 'im,s=') + imArr[sIdx].toFixed(2) + 'A', plotX + plotW - 8, botY + 6);
 
-    // X-axis labels
+    // X-axis labels (0.0Ts .. 2.0Ts)
     var TsUs = (1e6 / (cycle.fsUsed || params.fs));
     ctx.fillStyle = C.text;
     ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    for (var k = 0; k <= 10; k += 2) {
-      var lx = plotX + (plotW * k) / 10;
-      var tUs = (TsUs * k / 10).toFixed(2);
-      ctx.fillText((k / 10).toFixed(1) + 'Ts (' + tUs + 'µs)', lx, botY + subH + 6);
+    for (var k = 0; k <= 4; k++) {
+      var lx = plotX + (plotW * k) / 4;
+      var tsFrac = (k * 0.5).toFixed(1);
+      var tUs = (TsUs * k * 0.5).toFixed(2);
+      ctx.fillText(tsFrac + 'Ts (' + tUs + 'µs)', lx, botY + subH + 6);
     }
   }
 
-  // 2. 12-MOSFET & Body-Diode State Timeline Canvas
+  // 2. 12-MOSFET PWM Gate Waveforms + Body-Diode / Conduction States (2 Switching Cycles: 0 .. 2Ts)
   function renderStateMatrix(canvas, cycle, tauCursor, selectedSwitch) {
     var setup = setupCanvas(canvas);
     if (!setup || !cycle) return;
@@ -279,68 +301,128 @@
 
     var names = DABCyclo.Physics.ALL_SWITCH_NAMES;
     var N = cycle.N;
+    var cycles = 2;
+    var total = N * cycles;
     var plotX = PLOT_PAD.left;
     var plotW = W - PLOT_PAD.left - PLOT_PAD.right;
-    var topPad = 14;
-    var botPad = 18;
+    var topPad = 20;
+    var botPad = 24;
     var availH = H - topPad - botPad;
-    var groupGap = 8;
+    var groupGap = 10;
     var rowH = (availH - groupGap) / names.length;
+
+    // Title caption
+    ctx.fillStyle = C.textStrong;
+    ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText('12 管高频 PWM 驱动方波 (g=1/0) 与死区体二极管续流区 (橙色阴影) · 2Ts', plotX, 4);
+
+    // Subtle vertical grid (10 divisions matching oscilloscope)
+    ctx.strokeStyle = C.grid;
+    ctx.lineWidth = 1;
+    for (var gi = 0; gi <= 10; gi++) {
+      var gx = plotX + (plotW * gi) / 10;
+      ctx.beginPath();
+      ctx.moveTo(gx, topPad);
+      ctx.lineTo(gx, topPad + availH);
+      ctx.stroke();
+    }
+
+    var stateFill = {
+      0: 'transparent',
+      1: 'rgba(16, 185, 129, 0.24)',  // FWD_ON
+      2: 'rgba(6, 182, 212, 0.24)',   // REV_SYNC
+      3: 'rgba(249, 115, 22, 0.58)',  // BODY_DIODE
+      4: 'rgba(34, 197, 94, 0.14)'    // ON_ZERO
+    };
 
     for (var r = 0; r < names.length; r++) {
       var nm = names[r];
       var y = topPad + r * rowH + (r >= 4 ? groupGap : 0);
-      var barH = Math.max(rowH - 4, 8);
+      var trackH = Math.max(rowH - 4, 12);
+      var yHigh = y + 2;
+      var yLow = y + trackH - 2;
+      var gArr = cycle.dev[nm].gate;
       var stArr = cycle.dev[nm].state;
+      var isPri = nm.charAt(0) === 'S';
 
       // Selected row highlight
       if (nm === selectedSwitch) {
         ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
-        ctx.fillRect(4, y - 1, W - 8, barH + 2);
+        ctx.fillRect(4, y - 1, W - 8, trackH + 2);
       }
 
-      // Label
+      // Row label
       ctx.fillStyle = nm === selectedSwitch ? '#38bdf8' : C.textStrong;
       ctx.font = (nm === selectedSwitch ? '700 ' : '600 ') + '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      ctx.fillText(nm, plotX - 10, y + barH / 2);
+      ctx.fillText(nm, plotX - 10, y + trackH / 2);
 
-      // Draw contiguous runs for crisp speed
+      // Track background border
+      ctx.strokeStyle = C.grid;
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(plotX, y, plotW, trackH);
+
+      // 1. Conduction & body-diode state fill across 2 cycles
       var runStart = 0;
       var runSt = stArr[0];
-      for (var j = 1; j <= N; j++) {
-        if (j === N || stArr[j] !== runSt) {
-          var rx = plotX + (runStart / N) * plotW;
-          var rw = ((j - runStart) / N) * plotW;
-          ctx.fillStyle = C.stateColors[runSt] || C.stateColors[0];
-          ctx.fillRect(rx, y, Math.ceil(rw), barH);
-          if (j < N) {
+      for (var j = 1; j <= total; j++) {
+        var curSt = j < total ? stArr[j % N] : -1;
+        if (j === total || curSt !== runSt) {
+          if (runSt !== 0) {
+            var rx = plotX + (runStart / total) * plotW;
+            var rw = ((j - runStart) / total) * plotW;
+            ctx.fillStyle = stateFill[runSt] || 'transparent';
+            ctx.fillRect(rx, yHigh, Math.ceil(rw), yLow - yHigh);
+          }
+          if (j < total) {
             runStart = j;
-            runSt = stArr[j];
+            runSt = curSt;
           }
         }
       }
 
-      // Thin border around track
-      ctx.strokeStyle = C.axis;
-      ctx.lineWidth = 0.6;
-      ctx.strokeRect(plotX, y, plotW, barH);
+      // 2. Stepped PWM Square-Wave Polyline (0 -> yLow, 1 -> yHigh)
+      ctx.strokeStyle = isPri ? '#38bdf8' : '#10b981';
+      ctx.lineWidth = 1.75;
+      ctx.beginPath();
+      var prevG = gArr[0];
+      var prevY = prevG ? yHigh : yLow;
+      ctx.moveTo(plotX, prevY);
+      for (j = 1; j < total; j++) {
+        var curG = gArr[j % N];
+        if (curG !== prevG) {
+          var tx = plotX + (j / total) * plotW;
+          var newY = curG ? yHigh : yLow;
+          ctx.lineTo(tx, prevY);
+          ctx.lineTo(tx, newY);
+          prevG = curG;
+          prevY = newY;
+        }
+      }
+      ctx.lineTo(plotX + plotW, prevY);
+      ctx.stroke();
 
-      // ZVS / Hard-Sw marker at turn-on edge
+      // 3. ZVS / Hard-Sw marker at rising edges in both cycles
       var z = cycle.zvsInfo[nm];
       if (z && z.onTau !== null) {
-        var zx = plotX + z.onTau * plotW;
-        ctx.fillStyle = z.status === 'ZVS' ? '#22c55e' : (z.status === 'PARTIAL_ZVS' ? '#eab308' : '#f43f5e');
-        ctx.beginPath();
-        ctx.arc(zx, y + barH / 2, 3.2, 0, Math.PI * 2);
-        ctx.fill();
+        var dotColor = z.status === 'ZVS' ? '#22c55e' : (z.status === 'PARTIAL_ZVS' ? '#eab308' : '#f43f5e');
+        ctx.fillStyle = dotColor;
+        for (var cy = 0; cy < cycles; cy++) {
+          var zx = plotX + ((z.onTau + cy) / cycles) * plotW;
+          ctx.beginPath();
+          ctx.arc(zx, yHigh + 3, 3.0, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
 
     // Group divider between Primary (S1..S4) and Secondary (Q1a..Q4b)
     var divY = topPad + 4 * rowH + groupGap * 0.5;
     ctx.strokeStyle = C.axis;
+    ctx.lineWidth = 1;
     ctx.setLineDash([3, 3]);
     ctx.beginPath();
     ctx.moveTo(10, divY);
@@ -348,8 +430,19 @@
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Cursor line
-    drawCursorLine(ctx, plotX, topPad, plotW, availH, tauCursor, C);
+    // 1.0 Ts cycle divider & synchronized cursors
+    drawCycleDivider(ctx, plotX, topPad, plotW, availH, C);
+    drawCursorLine(ctx, plotX, topPad, plotW, availH, tauCursor * 0.5, C, 1.0);
+    drawCursorLine(ctx, plotX, topPad, plotW, availH, (tauCursor + 1) * 0.5, C, 0.42);
+
+    // Bottom X-axis labels (0.0Ts .. 2.0Ts)
+    ctx.fillStyle = C.text;
+    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    for (var k = 0; k <= 4; k++) {
+      ctx.fillText((k * 0.5).toFixed(1) + ' Ts', plotX + (plotW * k) / 4, topPad + availH + 6);
+    }
   }
 
   // 3. Single-Device Inspector Canvas (vGS, vDS, iCh, iDiode)

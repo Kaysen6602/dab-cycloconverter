@@ -794,13 +794,13 @@
     $('btn-play-hf').addEventListener('click', togglePlayHf);
     $('btn-play-lf').addEventListener('click', togglePlayLf);
 
-    // Canvas Scrubbers
+    // Canvas Scrubbers (HF oscilloscope & 12-MOS PWM span 2 switching cycles)
     Waveforms.attachScrubber($('canvas-hf-scope'), function (frac) {
-      state.tauCursor = frac;
+      state.tauCursor = (frac * 2) % 1;
       renderAll(false);
     });
     Waveforms.attachScrubber($('canvas-mos-states'), function (frac) {
-      state.tauCursor = frac;
+      state.tauCursor = (frac * 2) % 1;
       renderAll(false);
     });
     Waveforms.attachScrubber($('canvas-dev-inspector'), function (frac) {
