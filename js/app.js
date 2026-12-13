@@ -9,7 +9,7 @@
   var Losses = DABCyclo.Losses;
 
   var state = {
-    activePresetId: 'obc_3k3',
+    activePresetId: 'lv_40v_3k68',
     params: null,
     lineResult: null,
     cycle: null,
@@ -55,7 +55,7 @@
     var numIac = $('num-iac');
     var rngIac = $('rng-iac');
     if (numIac) numIac.value = iac.toFixed(2);
-    if (rngIac) rngIac.value = Math.min(Math.max(iac, 0.5), 60).toFixed(2);
+    if (rngIac) rngIac.value = Math.min(Math.max(iac, 0.5), 120).toFixed(2);
   }
 
   function syncPoutFromIac(iacVal) {
@@ -132,10 +132,10 @@
     setPair('num-phig', 'rng-phig', p.phiDeg, 0);
 
     setPair('num-fs', 'rng-fs', p.fs / 1000, 0);
-    setPair('num-n', 'rng-n', p.n, 2);
-    setPair('num-lr', 'rng-lr', p.lr * 1e6, 0);
-    setPair('num-cr', 'rng-cr', p.cr * 1e9, 0);
-    setPair('num-lm', 'rng-lm', p.lm * 1e6, 0);
+    setPair('num-n', 'rng-n', p.n, p.n < 0.5 ? 4 : 2);
+    setPair('num-lr', 'rng-lr', p.lr * 1e6, (p.lr * 1e6) % 1 !== 0 ? 1 : 0);
+    setPair('num-cr', 'rng-cr', p.cr * 1e9, 1);
+    setPair('num-lm', 'rng-lm', p.lm * 1e6, (p.lm * 1e6) < 100 ? 1 : 0);
     setPair('num-td', 'rng-td', p.td * 1e9, 0);
     if ($('sel-fg')) $('sel-fg').value = String(p.fg);
 
@@ -147,7 +147,7 @@
 
     if ($('chk-var-fs')) $('chk-var-fs').checked = !!p.allowVarFs;
     if ($('num-fs-min')) $('num-fs-min').value = ((p.fsMin || 82e3) / 1000).toFixed(0);
-    if ($('num-fs-max')) $('num-fs-max').value = ((p.fsMax || 160e3) / 1000).toFixed(0);
+    if ($('num-fs-max')) $('num-fs-max').value = ((p.fsMax || 300e3) / 1000).toFixed(0);
 
     // Direction buttons
     $('dir-inv').classList.toggle('active', p.dir >= 0);
@@ -174,13 +174,17 @@
     if ($('sel-sec-dev')) $('sel-sec-dev').value = p.secDevId;
     syncDeviceFields();
 
-    if ($('num-rtrp')) $('num-rtrp').value = (p.mag.rTrp * 1000).toFixed(0);
-    if ($('num-rtrs')) $('num-rtrs').value = (p.mag.rTrs * 1000).toFixed(0);
-    if ($('num-rlr')) $('num-rlr').value = (p.mag.rLr * 1000).toFixed(0);
-    if ($('num-esrcr')) $('num-esrcr').value = (p.mag.esrCr * 1000).toFixed(0);
-    if ($('num-rlf')) $('num-rlf').value = (p.mag.rLf * 1000).toFixed(0);
-    if ($('num-esrcf')) $('num-esrcf').value = (p.mag.esrCf * 1000).toFixed(0);
-    if ($('num-esrcdc')) $('num-esrcdc').value = (p.mag.esrCdc * 1000).toFixed(0);
+    var fmtMohm = function (ohm) {
+      var m = ohm * 1000;
+      return m < 10 ? m.toFixed(1) : m.toFixed(0);
+    };
+    if ($('num-rtrp')) $('num-rtrp').value = fmtMohm(p.mag.rTrp);
+    if ($('num-rtrs')) $('num-rtrs').value = fmtMohm(p.mag.rTrs);
+    if ($('num-rlr')) $('num-rlr').value = fmtMohm(p.mag.rLr);
+    if ($('num-esrcr')) $('num-esrcr').value = fmtMohm(p.mag.esrCr);
+    if ($('num-rlf')) $('num-rlf').value = fmtMohm(p.mag.rLf);
+    if ($('num-esrcf')) $('num-esrcf').value = fmtMohm(p.mag.esrCf);
+    if ($('num-esrcdc')) $('num-esrcdc').value = fmtMohm(p.mag.esrCdc);
 
     updateControlStates();
   }
@@ -188,7 +192,11 @@
   function syncDeviceFields() {
     var pri = state.params.priDev;
     var sec = state.params.secDev;
-    if ($('num-pri-rds')) $('num-pri-rds').value = (pri.rds25 * 1000).toFixed(0);
+    var fmtRds = function (ohm) {
+      var m = ohm * 1000;
+      return m < 10 ? m.toFixed(1) : m.toFixed(0);
+    };
+    if ($('num-pri-rds')) $('num-pri-rds').value = fmtRds(pri.rds25);
     if ($('num-pri-tr')) $('num-pri-tr').value = (pri.tr * 1e9).toFixed(0);
     if ($('num-pri-tf')) $('num-pri-tf').value = (pri.tf * 1e9).toFixed(0);
     if ($('num-pri-coss')) $('num-pri-coss').value = (pri.coss * 1e12).toFixed(0);
@@ -196,7 +204,7 @@
     if ($('num-pri-vf')) $('num-pri-vf').value = pri.vf.toFixed(2);
     if ($('num-pri-qg')) $('num-pri-qg').value = (pri.qg * 1e9).toFixed(1);
 
-    if ($('num-sec-rds')) $('num-sec-rds').value = (sec.rds25 * 1000).toFixed(0);
+    if ($('num-sec-rds')) $('num-sec-rds').value = fmtRds(sec.rds25);
     if ($('num-sec-tr')) $('num-sec-tr').value = (sec.tr * 1e9).toFixed(0);
     if ($('num-sec-tf')) $('num-sec-tf').value = (sec.tf * 1e9).toFixed(0);
     if ($('num-sec-coss')) $('num-sec-coss').value = (sec.coss * 1e12).toFixed(0);
@@ -347,9 +355,16 @@
     $('stat-idc').textContent = lr.idcAvg.toFixed(2) + ' A';
     $('stat-vac-inst').textContent = (mod.vac >= 0 ? '+' : '') + mod.vac.toFixed(1) + ' V';
     $('stat-fr').textContent = (tc.fr / 1000).toFixed(1) + ' kHz (Fn=' + tc.fn.toFixed(2) + ')';
+    var fmtLm = function (h) {
+      var u = h * 1e6;
+      return u >= 999.5 ? (u / 1000).toFixed(2) + 'mH' : (u < 100 ? u.toFixed(1) + 'µH' : u.toFixed(0) + 'µH');
+    };
     $('stat-lm-active').textContent = p.dir >= 0
-      ? ('原边 Lm,p=' + (cyc.lmPri * 1e6).toFixed(0) + 'µH')
-      : ('副边 Lm,s=' + (cyc.lmSec * 1e6).toFixed(0) + 'µH');
+      ? ('原边 ' + fmtLm(cyc.lmPri) + ' (副边' + fmtLm(cyc.lmSec) + ')')
+      : ('副边 ' + fmtLm(cyc.lmSec) + ' (原边' + fmtLm(cyc.lmPri) + ')');
+    if ($('lbl-n-ratio')) {
+      $('lbl-n-ratio').textContent = p.n < 0.99 ? ('(1:' + (1 / p.n).toFixed(2) + ')') : ('(' + p.n.toFixed(2) + ':1)');
+    }
 
     // Header status pill
     var pill = $('op-status-pill');
@@ -574,7 +589,7 @@
     });
 
     // Port & Topology parameter bindings
-    bindPair('num-vdc', 'rng-vdc', null, function (v) { state.params.vdc = Math.max(20, v); scheduleRecompute(); }, 1);
+    bindPair('num-vdc', 'rng-vdc', null, function (v) { state.params.vdc = Math.max(8, v); scheduleRecompute(); }, 1);
     bindPair('num-vac', 'rng-vac', null, function (v) { state.params.vacRms = Math.max(10, v); syncIacFromPout(); scheduleRecompute(); }, 1);
     bindPair('num-pout', 'rng-pout', null, function (v) { state.params.pOut = Math.max(10, v); syncIacFromPout(); scheduleRecompute(); }, 1);
     bindPair('num-iac', 'rng-iac', null, function (v) { syncPoutFromIac(v); scheduleRecompute(); }, 1);
@@ -589,10 +604,10 @@
       }
       scheduleRecompute();
     }, 1000);
-    bindPair('num-n', 'rng-n', null, function (v) { state.params.n = Math.max(0.2, v); scheduleRecompute(); }, 1);
+    bindPair('num-n', 'rng-n', null, function (v) { state.params.n = Math.max(0.05, v); scheduleRecompute(); }, 1);
     bindPair('num-lr', 'rng-lr', null, function (v) { state.params.lr = Math.max(1e-6, v); scheduleRecompute(); }, 1e-6);
     bindPair('num-cr', 'rng-cr', null, function (v) { state.params.cr = Math.max(2e-9, v); scheduleRecompute(); }, 1e-9);
-    bindPair('num-lm', 'rng-lm', null, function (v) { state.params.lm = Math.max(20e-6, v); scheduleRecompute(); }, 1e-6);
+    bindPair('num-lm', 'rng-lm', null, function (v) { state.params.lm = Math.max(2e-6, v); scheduleRecompute(); }, 1e-6);
     bindPair('num-td', 'rng-td', null, function (v) { state.params.td = Math.max(10e-9, v); scheduleRecompute(); }, 1e-9);
     $('sel-fg').addEventListener('change', function () {
       state.params.fg = parseFloat(this.value) || 50;

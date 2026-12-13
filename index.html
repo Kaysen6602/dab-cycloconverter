@@ -48,44 +48,44 @@
             <div class="param-label-line">
               <span class="param-label">直流母线电压 Vdc</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-vdc" type="number" min="48" max="1000" step="5" value="400">
+                <input class="param-num" id="num-vdc" type="number" min="12" max="1000" step="1" value="40">
                 <span class="param-unit">V</span>
               </div>
             </div>
-            <input class="param-slider" id="rng-vdc" type="range" min="48" max="900" step="5" value="400">
+            <input class="param-slider" id="rng-vdc" type="range" min="12" max="900" step="1" value="40">
           </div>
 
           <div class="param-row">
             <div class="param-label-line">
               <span class="param-label">交流电压有效值 Vac,rms</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-vac" type="number" min="24" max="400" step="5" value="220">
+                <input class="param-num" id="num-vac" type="number" min="24" max="400" step="1" value="230">
                 <span class="param-unit">V</span>
               </div>
             </div>
-            <input class="param-slider" id="rng-vac" type="range" min="24" max="400" step="5" value="220">
+            <input class="param-slider" id="rng-vac" type="range" min="24" max="400" step="1" value="230">
           </div>
 
           <div class="param-row">
             <div class="param-label-line">
               <span class="param-label">有功功率 Pout</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-pout" type="number" min="50" max="15000" step="50" value="3300">
+                <input class="param-num" id="num-pout" type="number" min="50" max="15000" step="10" value="3680">
                 <span class="param-unit">W</span>
               </div>
             </div>
-            <input class="param-slider" id="rng-pout" type="range" min="100" max="12000" step="50" value="3300">
+            <input class="param-slider" id="rng-pout" type="range" min="100" max="12000" step="10" value="3680">
           </div>
 
           <div class="param-row">
             <div class="param-label-line">
               <span class="param-label">交流端口电流 Iac,rms (联动)</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-iac" type="number" min="0.2" max="100" step="0.1" value="15.0">
+                <input class="param-num" id="num-iac" type="number" min="0.2" max="200" step="0.1" value="16.0">
                 <span class="param-unit">A</span>
               </div>
             </div>
-            <input class="param-slider" id="rng-iac" type="range" min="0.5" max="60" step="0.1" value="15.0">
+            <input class="param-slider" id="rng-iac" type="range" min="0.5" max="120" step="0.1" value="16.0">
           </div>
 
           <div class="param-row">
@@ -118,65 +118,65 @@
             <div class="param-label-line">
               <span class="param-label">开关频率 fs</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-fs" type="number" min="20" max="300" step="5" value="100">
+                <input class="param-num" id="num-fs" type="number" min="20" max="300" step="1" value="100">
                 <span class="param-unit">kHz</span>
               </div>
             </div>
-            <input class="param-slider" id="rng-fs" type="range" min="20" max="300" step="5" value="100">
+            <input class="param-slider" id="rng-fs" type="range" min="20" max="300" step="1" value="100">
           </div>
 
           <div class="param-row">
             <div class="param-label-line">
-              <span class="param-label">变压器变比 n (Np/Ns)</span>
+              <span class="param-label">变压器变比 n (Np/Ns) <span class="deg-badge" id="lbl-n-ratio">(1:7.00)</span></span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-n" type="number" min="0.3" max="5" step="0.05" value="1.25">
+                <input class="param-num" id="num-n" type="number" min="0.05" max="5" step="0.001" value="0.1429">
                 <span class="param-unit"></span>
               </div>
             </div>
-            <input class="param-slider" id="rng-n" type="range" min="0.4" max="3.5" step="0.05" value="1.25">
+            <input class="param-slider" id="rng-n" type="range" min="0.05" max="3.5" step="0.001" value="0.1429">
           </div>
 
           <div class="param-row">
             <div class="param-label-line">
               <span class="param-label">副边谐振电感 Lr</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-lr" type="number" min="1" max="300" step="1" value="40">
+                <input class="param-num" id="num-lr" type="number" min="1" max="300" step="0.5" value="30">
                 <span class="param-unit">µH</span>
               </div>
             </div>
-            <input class="param-slider" id="rng-lr" type="range" min="2" max="200" step="1" value="40">
+            <input class="param-slider" id="rng-lr" type="range" min="2" max="200" step="0.5" value="30">
           </div>
 
           <div class="param-row">
             <div class="param-label-line">
               <span class="param-label">副边谐振电容 Cr</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-cr" type="number" min="5" max="2000" step="5" value="100">
+                <input class="param-num" id="num-cr" type="number" min="5" max="2000" step="0.1" value="131.9">
                 <span class="param-unit">nF</span>
               </div>
             </div>
-            <input class="param-slider" id="rng-cr" type="range" min="10" max="1000" step="5" value="100">
+            <input class="param-slider" id="rng-cr" type="range" min="10" max="1000" step="0.1" value="131.9">
           </div>
 
           <div class="param-row">
             <div class="param-label-line">
-              <span class="param-label">励磁电感 Lm (原边折算)</span>
+              <span class="param-label">励磁电感 Lm,p (低压原边折算)</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-lm" type="number" min="50" max="5000" step="20" value="600">
+                <input class="param-num" id="num-lm" type="number" min="2" max="5000" step="0.1" value="20.4">
                 <span class="param-unit">µH</span>
               </div>
             </div>
-            <input class="param-slider" id="rng-lm" type="range" min="80" max="2500" step="20" value="600">
+            <input class="param-slider" id="rng-lm" type="range" min="5" max="2500" step="0.1" value="20.4">
           </div>
 
           <div class="readout-grid">
             <div class="mini-stat">
               <span>谐振频率 fr / 比值 Fn</span>
-              <strong id="stat-fr">79.6 kHz (1.26)</strong>
+              <strong id="stat-fr">80.0 kHz (1.25)</strong>
             </div>
             <div class="mini-stat">
               <span>当前显示励磁电感</span>
-              <strong id="stat-lm-active">原边 Lm,p=600µH</strong>
+              <strong id="stat-lm-active">原边 Lm,p=20.4µH</strong>
             </div>
           </div>
 
@@ -229,9 +229,9 @@
           <div class="fs-range-row hidden" id="row-fs-bounds">
             <span>频率范围 (kHz):</span>
             <div class="param-input-wrap">
-              <input class="param-num" id="num-fs-min" type="number" min="20" max="280" step="2" value="82" style="width:56px">
+              <input class="param-num" id="num-fs-min" type="number" min="20" max="295" step="2" value="82" style="width:56px">
               <span>~</span>
-              <input class="param-num" id="num-fs-max" type="number" min="30" max="300" step="2" value="160" style="width:56px">
+              <input class="param-num" id="num-fs-max" type="number" min="30" max="300" step="2" value="300" style="width:56px">
             </div>
           </div>
 
@@ -301,7 +301,7 @@
             <div class="param-label-line">
               <span class="param-label">Rds(on) @25°C</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-pri-rds" type="number" min="5" max="300" step="1" value="45">
+                <input class="param-num" id="num-pri-rds" type="number" min="0.1" max="300" step="0.1" value="1.2">
                 <span class="param-unit">mΩ</span>
               </div>
             </div>
@@ -310,8 +310,8 @@
             <div class="param-label-line">
               <span class="param-label">tr / tf (ns)</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-pri-tr" type="number" min="2" max="100" step="1" value="14" style="width:52px">
-                <input class="param-num" id="num-pri-tf" type="number" min="2" max="100" step="1" value="12" style="width:52px">
+                <input class="param-num" id="num-pri-tr" type="number" min="2" max="100" step="1" value="15" style="width:52px">
+                <input class="param-num" id="num-pri-tf" type="number" min="2" max="100" step="1" value="14" style="width:52px">
               </div>
             </div>
           </div>
@@ -319,9 +319,9 @@
             <div class="param-label-line">
               <span class="param-label">Coss / Qrr</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-pri-coss" type="number" min="10" max="1000" step="5" value="115" style="width:56px">
+                <input class="param-num" id="num-pri-coss" type="number" min="10" max="10000" step="10" value="1800" style="width:56px">
                 <span class="param-unit">pF</span>
-                <input class="param-num" id="num-pri-qrr" type="number" min="0" max="1500" step="5" value="75" style="width:56px">
+                <input class="param-num" id="num-pri-qrr" type="number" min="0" max="1500" step="5" value="80" style="width:56px">
                 <span class="param-unit">nC</span>
               </div>
             </div>
@@ -347,7 +347,7 @@
             <div class="param-label-line">
               <span class="param-label">Rds(on) @25°C</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-sec-rds" type="number" min="5" max="300" step="1" value="45">
+                <input class="param-num" id="num-sec-rds" type="number" min="0.1" max="300" step="0.1" value="25">
                 <span class="param-unit">mΩ</span>
               </div>
             </div>
@@ -356,8 +356,8 @@
             <div class="param-label-line">
               <span class="param-label">tr / tf (ns)</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-sec-tr" type="number" min="2" max="100" step="1" value="14" style="width:52px">
-                <input class="param-num" id="num-sec-tf" type="number" min="2" max="100" step="1" value="12" style="width:52px">
+                <input class="param-num" id="num-sec-tr" type="number" min="2" max="100" step="1" value="13" style="width:52px">
+                <input class="param-num" id="num-sec-tf" type="number" min="2" max="100" step="1" value="11" style="width:52px">
               </div>
             </div>
           </div>
@@ -365,9 +365,9 @@
             <div class="param-label-line">
               <span class="param-label">Coss / Qrr</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-sec-coss" type="number" min="10" max="1000" step="5" value="115" style="width:56px">
+                <input class="param-num" id="num-sec-coss" type="number" min="10" max="10000" step="5" value="185" style="width:56px">
                 <span class="param-unit">pF</span>
-                <input class="param-num" id="num-sec-qrr" type="number" min="0" max="1500" step="5" value="75" style="width:56px">
+                <input class="param-num" id="num-sec-qrr" type="number" min="0" max="1500" step="5" value="95" style="width:56px">
                 <span class="param-unit">nC</span>
               </div>
             </div>
@@ -401,8 +401,8 @@
             <div class="param-label-line">
               <span class="param-label">Tr 原/副边绕组电阻</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-rtrp" type="number" min="1" max="200" step="1" value="22" style="width:54px">
-                <input class="param-num" id="num-rtrs" type="number" min="1" max="200" step="1" value="15" style="width:54px">
+                <input class="param-num" id="num-rtrp" type="number" min="0.1" max="200" step="0.1" value="0.8" style="width:54px">
+                <input class="param-num" id="num-rtrs" type="number" min="0.1" max="200" step="0.1" value="18" style="width:54px">
                 <span class="param-unit">mΩ</span>
               </div>
             </div>
@@ -411,8 +411,8 @@
             <div class="param-label-line">
               <span class="param-label">Lr 绕组电阻 / Cr ESR</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-rlr" type="number" min="1" max="200" step="1" value="20" style="width:54px">
-                <input class="param-num" id="num-esrcr" type="number" min="1" max="200" step="1" value="12" style="width:54px">
+                <input class="param-num" id="num-rlr" type="number" min="0.1" max="200" step="0.5" value="20" style="width:54px">
+                <input class="param-num" id="num-esrcr" type="number" min="0.1" max="200" step="0.5" value="12" style="width:54px">
                 <span class="param-unit">mΩ</span>
               </div>
             </div>
@@ -421,7 +421,7 @@
             <div class="param-label-line">
               <span class="param-label">Lf 滤波电感绕组电阻</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-rlf" type="number" min="1" max="200" step="1" value="25">
+                <input class="param-num" id="num-rlf" type="number" min="0.1" max="200" step="0.5" value="25">
                 <span class="param-unit">mΩ</span>
               </div>
             </div>
@@ -430,8 +430,8 @@
             <div class="param-label-line">
               <span class="param-label">Cf / Cdc 等效串联 ESR</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-esrcf" type="number" min="1" max="200" step="1" value="15" style="width:54px">
-                <input class="param-num" id="num-esrcdc" type="number" min="1" max="200" step="1" value="20" style="width:54px">
+                <input class="param-num" id="num-esrcf" type="number" min="0.1" max="200" step="0.5" value="15" style="width:54px">
+                <input class="param-num" id="num-esrcdc" type="number" min="0.1" max="200" step="0.5" value="1.0" style="width:54px">
                 <span class="param-unit">mΩ</span>
               </div>
             </div>

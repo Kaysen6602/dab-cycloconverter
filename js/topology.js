@@ -564,10 +564,16 @@
       var node = document.getElementById(id);
       if (node) node.textContent = text;
     };
+    var fmtInd = function (henries) {
+      var uH = henries * 1e6;
+      if (uH >= 999.5) return (uH / 1000).toFixed(2) + 'mH';
+      return uH < 100 ? uH.toFixed(1) + 'µH' : uH.toFixed(0) + 'µH';
+    };
+    var trStr = params.n < 0.99 ? ('1:' + (1 / params.n).toFixed(2)) : (params.n.toFixed(2) + ':1');
     setProbe('probe-vdc', params.vdc.toFixed(0) + ' V');
-    setProbe('probe-n-ratio', 'Tr (' + params.n.toFixed(2) + ':1)');
-    setProbe('probe-lmp', (cycle.lmPri * 1e6).toFixed(0) + 'µH');
-    setProbe('probe-lms', (cycle.lmSec * 1e6).toFixed(0) + 'µH');
+    setProbe('probe-n-ratio', 'Tr (' + trStr + ')');
+    setProbe('probe-lmp', fmtInd(cycle.lmPri));
+    setProbe('probe-lms', fmtInd(cycle.lmSec));
     setProbe('probe-vcr', 'vCr: ' + (cycle.vcr[sampleIdx] >= 0 ? '+' : '') + cycle.vcr[sampleIdx].toFixed(0) + ' V');
     setProbe('probe-vab', 'vab: ' + (cycle.vab[sampleIdx] >= 0 ? '+' : '') + cycle.vab[sampleIdx].toFixed(0) + ' V');
     setProbe('probe-ip', 'ip: ' + (cycle.ip[sampleIdx] >= 0 ? '+' : '') + cycle.ip[sampleIdx].toFixed(1) + ' A');
@@ -578,8 +584,8 @@
     setProbe('probe-im', (isDcToAc ? 'im,p: ' : 'im,s: ') + (imVal >= 0 ? '+' : '') + imVal.toFixed(2) + ' A');
     setProbe('probe-fr', 'fs=' + ((cycle.fsUsed || params.fs) / 1000).toFixed(1) + 'k / fr=' + (cycle.tank.fr / 1000).toFixed(1) + 'k (Fn=' + cycle.tank.fn.toFixed(2) + ')');
     setProbe('probe-lm-mode', isDcToAc
-      ? ('Lm在原边: Lm,p=' + (cycle.lmPri * 1e6).toFixed(0) + 'µH')
-      : ('Lm在副边: Lm,s=' + (cycle.lmSec * 1e6).toFixed(0) + 'µH'));
+      ? ('Lm在原边: Lm,p=' + fmtInd(cycle.lmPri))
+      : ('Lm在副边: Lm,s=' + fmtInd(cycle.lmSec)));
 
     setProbe('probe-vac', (cycle.mod.vac >= 0 ? '+' : '') + cycle.mod.vac.toFixed(1) + ' V');
     setProbe('probe-iac', (cycle.mod.iacInst >= 0 ? '+' : '') + cycle.mod.iacInst.toFixed(1) + ' A');

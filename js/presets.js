@@ -4,6 +4,38 @@
   var DABCyclo = global.DABCyclo = global.DABCyclo || {};
 
   var DEVICES = {
+    lv_100_1m2: {
+      id: 'lv_100_1m2',
+      name: 'IPT015N10N5×2 100V/1.2mΩ (低压并联)',
+      type: 'LV Si MOSFET ×2',
+      vdsMax: 100,
+      rds25: 0.0012,
+      alphaT: 0.0055,
+      tr: 15e-9,
+      tf: 14e-9,
+      coss: 1800e-12,
+      vf: 0.85,
+      rd: 0.003,
+      qrr: 80e-9,
+      qg: 120e-9,
+      vgs: 10
+    },
+    sic_650_25: {
+      id: 'sic_650_25',
+      name: 'C3M0025065D 650V/25mΩ SiC',
+      type: 'SiC MOSFET',
+      vdsMax: 650,
+      rds25: 0.025,
+      alphaT: 0.0055,
+      tr: 13e-9,
+      tf: 11e-9,
+      coss: 185e-12,
+      vf: 3.1,
+      rd: 0.025,
+      qrr: 95e-9,
+      qg: 76e-9,
+      vgs: 18
+    },
     sic_650_45: {
       id: 'sic_650_45',
       name: 'C3M0045065D 650V/45mΩ SiC',
@@ -97,22 +129,22 @@
 
   var DEFAULT_BASE_PARAMS = {
     dir: 1,                  // +1: DC->AC (Lm on primary), -1: AC->DC (Lm on secondary)
-    vdc: 400,                // V
-    vacRms: 220,             // V
+    vdc: 40,                 // V
+    vacRms: 230,             // V
     fg: 50,                  // Hz
-    pOut: 3300,              // W
+    pOut: 3680,              // W
     phiDeg: 0,               // deg power factor angle
     fs: 100e3,               // Hz
-    n: 1.25,                 // Np / Ns
-    lr: 40e-6,               // H (secondary-side resonant inductor)
-    cr: 100e-9,              // F (secondary-side resonant capacitor)
-    lm: 600e-6,              // H (primary-referred magnetizing inductance; Lm,s = Lm / n^2)
-    td: 200e-9,              // s
+    n: 1 / 7,                // Np / Ns = 1 : 7
+    lr: 30e-6,               // H (secondary-side resonant inductor)
+    cr: 1 / (Math.pow(2 * Math.PI * 80e3, 2) * 30e-6), // 131.93 nF -> fr = 80.0 kHz
+    lm: 1e-3 / 49,           // 20.41 uH (HV 1mH referred to LV primary side)
+    td: 150e-9,              // s
     modMode: 'SPS',          // SPS | EPS | DPS | TPS
     optMode: 'sps_track',    // manual | sps_track | max_eff | min_rms | max_zvs
     allowVarFs: false,       // joint variable switching frequency optimization
     fsMin: 82e3,             // Hz
-    fsMax: 160e3,            // Hz
+    fsMax: 300e3,            // Hz
     ctrlMode: 'auto',        // kept synced with optMode ('manual' vs auto)
     autoOptInner: true,
     dPhi: 0.25,
@@ -121,8 +153,8 @@
     commMode: 'adaptive',    // adaptive | four_step
     thetaDeg: 90,
     tj: 85,
-    priDevId: 'sic_650_45',
-    secDevId: 'sic_650_45',
+    priDevId: 'lv_100_1m2',
+    secDevId: 'sic_650_25',
     priDev: null,
     secDev: null,
     mag: null
@@ -130,12 +162,42 @@
 
   var OPERATING_PRESETS = [
     {
+      id: 'lv_40v_3k68',
+      label: '3.68 kW 40V→230V (1:7)',
+      desc: 'DC→AC · 40V→230V · Lr=30µH, fr=80kHz · 1:7 · 原边Lm,p=20.4µH (折自高压1mH)',
+      overrides: {
+        dir: 1, vdc: 40, vacRms: 230, fg: 50, pOut: 3680, phiDeg: 0,
+        fs: 100e3, fsMin: 82e3, fsMax: 300e3, n: 1 / 7,
+        lr: 30e-6, cr: 1 / (Math.pow(2 * Math.PI * 80e3, 2) * 30e-6),
+        lm: 1e-3 / 49, td: 150e-9,
+        modMode: 'SPS', optMode: 'sps_track', allowVarFs: false, ctrlMode: 'auto', autoOptInner: true,
+        d1: 0, d2: 0, commMode: 'adaptive', thetaDeg: 90, tj: 85,
+        priDevId: 'lv_100_1m2', secDevId: 'sic_650_25',
+        magOverrides: { rTrp: 0.0008, rTrs: 0.018, np: 3, esrCdc: 0.001 }
+      }
+    },
+    {
+      id: 'lv_40v_rect',
+      label: '3.68 kW 整流 230V→40V',
+      desc: 'AC→DC · 230V→40V · Lr=30µH, fr=80kHz · 副边高压侧显示Lm,s=1.00mH',
+      overrides: {
+        dir: -1, vdc: 40, vacRms: 230, fg: 50, pOut: 3680, phiDeg: 0,
+        fs: 100e3, fsMin: 82e3, fsMax: 300e3, n: 1 / 7,
+        lr: 30e-6, cr: 1 / (Math.pow(2 * Math.PI * 80e3, 2) * 30e-6),
+        lm: 1e-3 / 49, td: 150e-9,
+        modMode: 'SPS', optMode: 'sps_track', allowVarFs: false, ctrlMode: 'auto', autoOptInner: true,
+        d1: 0, d2: 0, commMode: 'adaptive', thetaDeg: 90, tj: 85,
+        priDevId: 'lv_100_1m2', secDevId: 'sic_650_25',
+        magOverrides: { rTrp: 0.0008, rTrs: 0.018, np: 3, esrCdc: 0.001 }
+      }
+    },
+    {
       id: 'obc_3k3',
-      label: '3.3 kW 车载OBC/逆变',
+      label: '3.3 kW 400V→220V OBC',
       desc: 'DC→AC · 400V→220V · fs=100kHz, fr=79.6kHz (Fn=1.26) · 原边Lm,p',
       overrides: {
         dir: 1, vdc: 400, vacRms: 220, fg: 50, pOut: 3300, phiDeg: 0,
-        fs: 100e3, fsMin: 82e3, fsMax: 160e3, n: 1.25, lr: 40e-6, cr: 100e-9, lm: 600e-6, td: 200e-9,
+        fs: 100e3, fsMin: 82e3, fsMax: 300e3, n: 1.25, lr: 40e-6, cr: 100e-9, lm: 600e-6, td: 200e-9,
         modMode: 'SPS', optMode: 'sps_track', allowVarFs: false, ctrlMode: 'auto', autoOptInner: true,
         d1: 0, d2: 0, commMode: 'adaptive', thetaDeg: 90, tj: 85,
         priDevId: 'sic_650_45', secDevId: 'sic_650_45'
@@ -215,6 +277,14 @@
     p.priDev = cloneObj(DEVICES[p.priDevId] || DEVICES.sic_650_45);
     p.secDev = cloneObj(DEVICES[p.secDevId] || DEVICES.sic_650_45);
     p.mag = cloneObj(DEFAULT_MAGNETICS);
+    if (ov.magOverrides) {
+      for (var mk in ov.magOverrides) {
+        if (Object.prototype.hasOwnProperty.call(ov.magOverrides, mk)) {
+          p.mag[mk] = ov.magOverrides[mk];
+        }
+      }
+    }
+    delete p.magOverrides;
     return p;
   }
 
