@@ -238,7 +238,6 @@
       plotSeries(ctx, plotX, topY, plotW, subH, cycle.vcr, vLim[0], vLim[1], C.dPhi, 1.9, true, cycles);
     }
     drawCursorLine(ctx, plotX, topY, plotW, subH, tauCursor * 0.5, C, 1.0);
-    drawCursorLine(ctx, plotX, topY, plotW, subH, (tauCursor + 1) * 0.5, C, 0.42);
 
     // Bottom subplot: Resonant & Bridge Currents (2Ts)
     drawGridBox(ctx, plotX, botY, plotW, subH, C, iLim[0], iLim[1], '副边谐振电流 ir (绿) · 原边 ip (粉) · 励磁 im (蓝) (2Ts)');
@@ -252,10 +251,9 @@
     plotSeries(ctx, plotX, botY, plotW, subH, cycle.ip, iLim[0], iLim[1], C.isRef, 1.8, true, cycles);
     plotSeries(ctx, plotX, botY, plotW, subH, cycle.ir, iLim[0], iLim[1], C.il, 2.3, false, cycles);
     drawCursorLine(ctx, plotX, botY, plotW, subH, tauCursor * 0.5, C, 1.0);
-    drawCursorLine(ctx, plotX, botY, plotW, subH, (tauCursor + 1) * 0.5, C, 0.42);
 
     // Cursor value badges
-    var sIdx = Math.min(Math.max(Math.floor(tauCursor * N), 0), N - 1);
+    var sIdx = Math.min(Math.max(Math.floor((tauCursor % 1) * N), 0), N - 1);
     ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'top';
@@ -430,10 +428,9 @@
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // 1.0 Ts cycle divider & synchronized cursors
+    // 1.0 Ts cycle divider & synchronized 2-cycle cursor
     drawCycleDivider(ctx, plotX, topPad, plotW, availH, C);
     drawCursorLine(ctx, plotX, topPad, plotW, availH, tauCursor * 0.5, C, 1.0);
-    drawCursorLine(ctx, plotX, topPad, plotW, availH, (tauCursor + 1) * 0.5, C, 0.42);
 
     // Bottom X-axis labels (0.0Ts .. 2.0Ts)
     ctx.fillStyle = C.text;

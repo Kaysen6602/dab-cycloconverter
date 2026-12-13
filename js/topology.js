@@ -12,7 +12,7 @@
 
   var svgEl = null;
   var onSelectSwitchCb = null;
-  var selectedSwitch = 'S1';
+  var selectedSwitch = null;
   var dashOffset = 0;
 
   function el(tag, attrs, parent) {
@@ -452,12 +452,14 @@
   }
 
   function setSelectedSwitch(sw) {
-    selectedSwitch = sw;
+    selectedSwitch = sw || null;
     if (!svgEl) return;
     var boxes = svgEl.querySelectorAll('.mos-hitbox');
     for (var i = 0; i < boxes.length; i++) boxes[i].classList.remove('selected');
-    var target = document.getElementById('mos-box-' + sw);
-    if (target) target.classList.add('selected');
+    if (selectedSwitch) {
+      var target = document.getElementById('mos-box-' + selectedSwitch);
+      if (target) target.classList.add('selected');
+    }
   }
 
   // axis:

@@ -747,6 +747,7 @@ html, body {
   fill: rgba(56, 189, 248, 0.11);
   stroke: #38bdf8;
   stroke-width: 1.8;
+  stroke-dasharray: 4 2;
 }
 
 .mos-channel, .mos-diode {

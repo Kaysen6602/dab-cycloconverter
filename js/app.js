@@ -327,7 +327,7 @@
     var line = state.lineResult;
     if (!cyc || !line) return;
 
-    var sampleIdx = Math.min(Math.max(Math.floor(state.tauCursor * cyc.N), 0), cyc.N - 1);
+    var sampleIdx = Math.min(Math.max(Math.floor((state.tauCursor % 1) * cyc.N), 0), cyc.N - 1);
 
     // Update KPI cards
     var lr = line.summary;
@@ -384,8 +384,8 @@
       }
     }
 
-    // Tau readout
-    var tUs = (state.tauCursor * (1e6 / p.fs)).toFixed(2);
+    // Tau readout (0 .. 2Ts)
+    var tUs = (state.tauCursor * (1e6 / (cyc.fsUsed || p.fs))).toFixed(2);
     $('lbl-tau-readout').textContent = state.tauCursor.toFixed(3) + ' Ts (' + tUs + ' µs)';
     $('rng-tau').value = state.tauCursor;
 
@@ -409,11 +409,13 @@
     var strip = $('mode-strip');
     if (!strip) return;
     strip.innerHTML = '';
+    var tauMod = state.tauCursor % 1;
+    var cycOffset = state.tauCursor >= 1 ? 1 : 0;
     for (var i = 0; i < modes.length; i++) {
       (function (m) {
         var isActive = (m.startTau <= m.endTau)
-          ? (state.tauCursor >= m.startTau && state.tauCursor < m.endTau)
-          : (state.tauCursor >= m.startTau || state.tauCursor < m.endTau);
+          ? (tauMod >= m.startTau && tauMod < m.endTau)
+          : (tauMod >= m.startTau || tauMod < m.endTau);
         var btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'mode-chip' + (m.isDeadTime ? ' deadtime' : '') + (isActive ? ' active' : '');
@@ -421,7 +423,7 @@
           ' <span class="mono" style="opacity:0.7">(' + (m.durationFrac * 100).toFixed(1) + '%)</span>';
         btn.title = '导通器件: ' + (m.activeDevices.join(', ') || '无');
         btn.addEventListener('click', function () {
-          state.tauCursor = m.midTau;
+          state.tauCursor = cycOffset + m.midTau;
           renderAll(false);
         });
         strip.appendChild(btn);
@@ -440,9 +442,9 @@
         showIm: $('chk-show-im') ? $('chk-show-im').checked : true,
         showIdc: $('chk-show-idc') ? $('chk-show-idc').checked : false
       });
-      Waveforms.renderStateMatrix($('canvas-mos-states'), cyc, state.tauCursor, state.selectedSwitch);
+      Waveforms.renderStateMatrix($('canvas-mos-states'), cyc, state.tauCursor, null);
     } else if (state.activeWaveTab === 'device') {
-      Waveforms.renderDeviceInspector($('canvas-dev-inspector'), cyc, p, state.selectedSwitch, state.tauCursor);
+      Waveforms.renderDeviceInspector($('canvas-dev-inspector'), cyc, p, state.selectedSwitch, state.tauCursor % 1);
       renderInspectorSummary();
     } else if (state.activeWaveTab === 'line') {
       Waveforms.renderLineCycle($('canvas-line-cycle'), state.lineResult, p.thetaDeg);
@@ -469,7 +471,7 @@
 
   function selectSwitch(sw) {
     state.selectedSwitch = sw;
-    Topology.setSelectedSwitch(sw);
+    Topology.setSelectedSwitch(state.activeWaveTab === 'device' ? sw : null);
     var pills = document.querySelectorAll('#sw-pill-bar .sw-pill');
     for (var i = 0; i < pills.length; i++) {
       pills[i].classList.toggle('active', pills[i].getAttribute('data-sw') === sw);
@@ -486,6 +488,7 @@
     $('wave-pane-hf').classList.toggle('hidden', tabName !== 'hf');
     $('wave-pane-device').classList.toggle('hidden', tabName !== 'device');
     $('wave-pane-line').classList.toggle('hidden', tabName !== 'line');
+    Topology.setSelectedSwitch(tabName === 'device' ? state.selectedSwitch : null);
     renderWaveTab();
   }
 
@@ -499,7 +502,7 @@
     state.lastFrameTs = ts;
 
     if (state.playingHf) {
-      state.tauCursor = (state.tauCursor + dt * 0.18) % 1;
+      state.tauCursor = (state.tauCursor + dt * 0.28) % 2;
       renderAll(true);
     }
     if (state.playingLf) {
@@ -515,7 +518,7 @@
   function togglePlayHf() {
     state.playingHf = !state.playingHf;
     $('btn-play-hf').classList.toggle('running', state.playingHf);
-    $('btn-play-hf').textContent = state.playingHf ? '❚❚ 暂停高频慢放' : '▶ 高频慢放 (Ts)';
+    $('btn-play-hf').textContent = state.playingHf ? '❚❚ 暂停高频慢放' : '▶ 高频慢放 (2Ts)';
     if (state.playingHf) global.requestAnimationFrame(animationLoop);
   }
 
@@ -794,17 +797,17 @@
     $('btn-play-hf').addEventListener('click', togglePlayHf);
     $('btn-play-lf').addEventListener('click', togglePlayLf);
 
-    // Canvas Scrubbers (HF oscilloscope & 12-MOS PWM span 2 switching cycles)
+    // Canvas Scrubbers (HF oscilloscope & 12-MOS PWM span 0..2Ts)
     Waveforms.attachScrubber($('canvas-hf-scope'), function (frac) {
-      state.tauCursor = (frac * 2) % 1;
+      state.tauCursor = Math.min(Math.max(frac * 2, 0), 1.998);
       renderAll(false);
     });
     Waveforms.attachScrubber($('canvas-mos-states'), function (frac) {
-      state.tauCursor = (frac * 2) % 1;
+      state.tauCursor = Math.min(Math.max(frac * 2, 0), 1.998);
       renderAll(false);
     });
     Waveforms.attachScrubber($('canvas-dev-inspector'), function (frac) {
-      state.tauCursor = frac;
+      state.tauCursor = Math.min(Math.max(frac, 0), 0.999);
       renderAll(false);
     });
     Waveforms.attachScrubber($('canvas-line-cycle'), function (frac) {
@@ -881,8 +884,9 @@
     populateDeviceSelects();
     populateSwitchPills();
     Topology.init('topology-container', function (sw) {
-      selectSwitch(sw);
+      state.selectedSwitch = sw;
       setWaveTab('device');
+      selectSwitch(sw);
     });
     syncInputsFromParams();
     wireEvents();
