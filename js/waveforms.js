@@ -3,7 +3,7 @@
 
   var DABCyclo = global.DABCyclo = global.DABCyclo || {};
 
-  var PLOT_PAD = { left: 66, right: 20, top: 20, bottom: 26 };
+  var PLOT_PAD = { left: 66, right: 20, top: 28, bottom: 26 };
   var HF_PAD = { left: 56, right: 56, top: 28, bottom: 26 };
 
   function getThemeColors() {
@@ -546,8 +546,55 @@
     }
   }
 
+  function drawHoverCrosshair(ctx, hx, topY, botY, subH, C) {
+    ctx.save();
+    ctx.strokeStyle = C.textStrong;
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(hx, topY);
+    ctx.lineTo(hx, topY + subH);
+    ctx.moveTo(hx, botY);
+    ctx.lineTo(hx, botY + subH);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawHoverDot(ctx, hx, boxY, subH, val, lim, col, bgCol) {
+    var py = boxY + subH * (1 - (val - lim[0]) / (lim[1] - lim[0]));
+    if (py < boxY || py > boxY + subH) return;
+    ctx.beginPath();
+    ctx.arc(hx, py, 3.2, 0, Math.PI * 2);
+    ctx.fillStyle = col;
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = bgCol;
+    ctx.stroke();
+  }
+
+  function drawRightSegments(ctx, rightX, yPos, segs) {
+    var rx = rightX;
+    ctx.textAlign = 'right';
+    for (var si = segs.length - 1; si >= 0; si--) {
+      ctx.fillStyle = segs[si].color;
+      ctx.fillText(segs[si].text, rx, yPos);
+      rx -= ctx.measureText(segs[si].text).width + 8;
+    }
+  }
+
+  function sampleLinear(arr, frac) {
+    var N = arr.length;
+    if (!N) return 0;
+    var pos = frac * N - 0.5;
+    if (pos <= 0) return arr[0];
+    if (pos >= N - 1) return arr[N - 1];
+    var i0 = Math.floor(pos);
+    var f = pos - i0;
+    return arr[i0] * (1 - f) + arr[i0 + 1] * f;
+  }
+
   // 3. Single-Device Inspector Canvas (vGS, vDS, iCh, iDiode)
-  function renderDeviceInspector(canvas, cycle, params, switchName, tauCursor) {
+  function renderDeviceInspector(canvas, cycle, params, switchName, tauCursor, hoverTau) {
     var setup = setupCanvas(canvas);
     if (!setup || !cycle) return;
     var ctx = setup.ctx, W = setup.w, H = setup.h;
@@ -562,7 +609,7 @@
     var N = cycle.N;
     var plotX = PLOT_PAD.left;
     var plotW = W - PLOT_PAD.left - PLOT_PAD.right;
-    var gap = 22;
+    var gap = 30;
     var subH = Math.floor((H - PLOT_PAD.top - PLOT_PAD.bottom - gap) / 2);
     var topY = PLOT_PAD.top;
     var botY = topY + subH + gap;
@@ -587,7 +634,7 @@
     var iLim = niceRange(iMin, iMax, 0.2);
 
     // Top: Vds + scaled Vgs pulse
-    drawGridBox(ctx, plotX, topY, plotW, subH, C, vTopLim[0], vTopLim[1], switchName + ' 漏源电压 Vds (V) 与驱动脉冲 g');
+    drawGridBox(ctx, plotX, topY, plotW, subH, C, vTopLim[0], vTopLim[1], '');
     plotSeries(ctx, plotX, topY, plotW, subH, d.vds, vTopLim[0], vTopLim[1], C.vds, 2.2, false);
     // Draw Vgs scaled to 35% of top box height
     var vgsScaled = new Float64Array(N);
@@ -596,7 +643,7 @@
     drawCursorLine(ctx, plotX, topY, plotW, subH, tauCursor, C);
 
     // Bottom: Channel current (iCh) vs Body Diode current (-iDiode highlighted in orange)
-    drawGridBox(ctx, plotX, botY, plotW, subH, C, iLim[0], iLim[1], switchName + ' 沟道电流 Ich (绿) vs 体二极管电流 Idiode (橙)');
+    drawGridBox(ctx, plotX, botY, plotW, subH, C, iLim[0], iLim[1], '');
     // Highlight diode conduction regions with orange shading
     var spanI = iLim[1] - iLim[0];
     var zeroY = botY + subH * (iLim[1] / spanI);
@@ -615,22 +662,40 @@
     plotSeries(ctx, plotX, botY, plotW, subH, idiPlot, iLim[0], iLim[1], C.idiode, 2.0, false);
     drawCursorLine(ctx, plotX, botY, plotW, subH, tauCursor, C);
 
-    // Live cursor values
-    var sIdx = Math.min(Math.max(Math.floor(tauCursor * N), 0), N - 1);
-    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-    ctx.textAlign = 'right';
+    var hasHover = typeof hoverTau === 'number' && isFinite(hoverTau);
+    if (hasHover) {
+      var hx = plotX + hoverTau * plotW;
+      var hIdx = Math.min(Math.max(Math.floor(hoverTau * N), 0), N - 1);
+      drawHoverCrosshair(ctx, hx, topY, botY, subH, C);
+      drawHoverDot(ctx, hx, topY, subH, d.vds[hIdx], vTopLim, C.vds, C.bg);
+      drawHoverDot(ctx, hx, topY, subH, vgsScaled[hIdx], vTopLim, C.vgs, C.bg);
+      drawHoverDot(ctx, hx, botY, subH, d.iCh[hIdx], iLim, C.ich, C.bg);
+      drawHoverDot(ctx, hx, botY, subH, idiPlot[hIdx], iLim, C.idiode, C.bg);
+    }
+
+    // Outside-top titles & real-time values (above each subplot box)
+    var dispTau = hasHover ? hoverTau : tauCursor;
+    var sIdx = Math.min(Math.max(Math.floor(dispTau * N), 0), N - 1);
+    ctx.font = '600 10.5px system-ui, -apple-system, sans-serif';
     ctx.textBaseline = 'top';
-    ctx.fillStyle = C.vds;
-    ctx.fillText('Vds=' + d.vds[sIdx].toFixed(1) + 'V', plotX + plotW - 95, topY + 6);
-    ctx.fillStyle = C.vgs;
-    ctx.fillText('g=' + d.gate[sIdx], plotX + plotW - 8, topY + 6);
-    ctx.fillStyle = C.ich;
-    ctx.fillText('Ich=' + d.iCh[sIdx].toFixed(2) + 'A', plotX + plotW - 115, botY + 6);
-    ctx.fillStyle = C.idiode;
-    ctx.fillText('Idiode=' + d.iDiode[sIdx].toFixed(2) + 'A', plotX + plotW - 8, botY + 6);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = C.textStrong;
+    ctx.fillText(switchName + ' 漏源电压 Vds(V) 与驱动脉冲 g', plotX, topY - 17);
+    ctx.fillText(switchName + ' 沟道电流 Ich(绿) / 体二极管 -Idiode(橙)', plotX, botY - 17);
+
+    ctx.font = '600 10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    drawRightSegments(ctx, plotX + plotW, topY - 17, [
+      { text: 'Vds=' + d.vds[sIdx].toFixed(1) + 'V', color: C.vds },
+      { text: 'g=' + d.gate[sIdx], color: C.vgs }
+    ]);
+    drawRightSegments(ctx, plotX + plotW, botY - 17, [
+      { text: 'Ich=' + d.iCh[sIdx].toFixed(2) + 'A', color: C.ich },
+      { text: 'Idiode=' + d.iDiode[sIdx].toFixed(2) + 'A', color: C.idiode }
+    ]);
 
     var TsUs = 1e6 / (cycle.fsUsed || params.fs);
     ctx.fillStyle = C.text;
+    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.textAlign = 'center';
     for (var k = 0; k <= 10; k += 2) {
       ctx.fillText((TsUs * k / 10).toFixed(2) + ' µs', plotX + (plotW * k) / 10, botY + subH + 6);
@@ -638,7 +703,7 @@
   }
 
   // 4. 50/60 Hz Line-Cycle Macro Canvas
-  function renderLineCycle(canvas, lineResult, thetaDeg) {
+  function renderLineCycle(canvas, lineResult, thetaDeg, hoverDeg) {
     var setup = setupCanvas(canvas);
     if (!setup || !lineResult) return;
     var ctx = setup.ctx, W = setup.w, H = setup.h;
@@ -651,12 +716,12 @@
 
     var plotX = PLOT_PAD.left;
     var plotW = W - PLOT_PAD.left - PLOT_PAD.right;
-    var gap = 22;
+    var gap = 30;
     var subH = Math.floor((H - PLOT_PAD.top - PLOT_PAD.bottom - gap) / 2);
     var topY = PLOT_PAD.top;
     var botY = topY + subH + gap;
 
-    // Top: vac (left axis) & iac * 10 scaled for visibility
+    // Top: vac (left axis) & iac * scale for visibility
     var vacMax = 10, iacMax = 1, pMax = 100, lossMax = 10;
     for (var i = 0; i < prof.angles.length; i++) {
       if (Math.abs(prof.vac[i]) > vacMax) vacMax = Math.abs(prof.vac[i]);
@@ -669,13 +734,13 @@
     var iacScaled = new Float64Array(prof.iac.length);
     for (i = 0; i < prof.iac.length; i++) iacScaled[i] = prof.iac[i] * scaleI;
 
-    drawGridBox(ctx, plotX, topY, plotW, subH, C, vLim[0], vLim[1], '工频网压 vac (蓝, V) 与网侧电流 iac (绿, 比例缩放)');
+    drawGridBox(ctx, plotX, topY, plotW, subH, C, vLim[0], vLim[1], '');
     plotSeries(ctx, plotX, topY, plotW, subH, prof.vac, vLim[0], vLim[1], C.vac, 2.2, false);
     plotSeries(ctx, plotX, topY, plotW, subH, iacScaled, vLim[0], vLim[1], C.iac, 2.0, false);
 
-    // Bottom: D_phi, D1, D2 trajectories & instantaneous loss scaled
+    // Bottom: D_phi, D1, D2 trajectories & instantaneous power/loss scaled
     var dLim = [-0.55, 0.90];
-    drawGridBox(ctx, plotX, botY, plotW, subH, C, dLim[0], dLim[1], '移相角 Dφ(紫) / D1(青) / D2(绿) 与损耗 Ploss(红)');
+    drawGridBox(ctx, plotX, botY, plotW, subH, C, dLim[0], dLim[1], '');
     var pScaled = new Float64Array(prof.pActual.length);
     var lossScaled = new Float64Array(prof.pLoss.length);
     for (i = 0; i < prof.pActual.length; i++) {
@@ -693,6 +758,41 @@
     drawCursorLine(ctx, plotX, topY, plotW, subH, frac, C);
     drawCursorLine(ctx, plotX, botY, plotW, subH, frac, C);
 
+    var hasHover = typeof hoverDeg === 'number' && isFinite(hoverDeg);
+    var vacVal, iacVal, d1Val, d2Val, dPhiVal, pLossVal, fsVal, dispDeg;
+    if (hasHover) {
+      var normDeg = ((hoverDeg % 360) + 360) % 360;
+      var hFrac = normDeg / 360;
+      var hx = plotX + hFrac * plotW;
+      dispDeg = normDeg;
+      vacVal = sampleLinear(prof.vac, hFrac);
+      iacVal = sampleLinear(prof.iac, hFrac);
+      d1Val = sampleLinear(prof.d1, hFrac);
+      d2Val = sampleLinear(prof.d2, hFrac);
+      dPhiVal = sampleLinear(prof.dPhi, hFrac);
+      pLossVal = sampleLinear(prof.pLoss, hFrac);
+      fsVal = prof.fsArr ? sampleLinear(prof.fsArr, hFrac) : null;
+
+      drawHoverCrosshair(ctx, hx, topY, botY, subH, C);
+      drawHoverDot(ctx, hx, topY, subH, vacVal, vLim, C.vac, C.bg);
+      drawHoverDot(ctx, hx, topY, subH, iacVal * scaleI, vLim, C.iac, C.bg);
+      drawHoverDot(ctx, hx, botY, subH, sampleLinear(pScaled, hFrac), dLim, C.pInst, C.bg);
+      drawHoverDot(ctx, hx, botY, subH, sampleLinear(lossScaled, hFrac), dLim, C.pLoss, C.bg);
+      drawHoverDot(ctx, hx, botY, subH, d1Val, dLim, C.vgs, C.bg);
+      drawHoverDot(ctx, hx, botY, subH, d2Val, dLim, C.il, C.bg);
+      drawHoverDot(ctx, hx, botY, subH, dPhiVal, dLim, C.dPhi, C.bg);
+    } else {
+      var nearIdx = Math.min(Math.max(Math.round((thetaDeg - 5) / 10), 0), prof.angles.length - 1);
+      dispDeg = thetaDeg;
+      vacVal = prof.vac[nearIdx];
+      iacVal = prof.iac[nearIdx];
+      d1Val = prof.d1[nearIdx];
+      d2Val = prof.d2[nearIdx];
+      dPhiVal = prof.dPhi[nearIdx];
+      pLossVal = prof.pLoss[nearIdx];
+      fsVal = prof.fsArr ? prof.fsArr[nearIdx] : null;
+    }
+
     // X-axis labels (0°..360°)
     ctx.fillStyle = C.text;
     ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
@@ -702,21 +802,27 @@
       ctx.fillText(deg + '°', plotX + (plotW * deg) / 360, botY + subH + 6);
     }
 
-    // Legend tags
-    var nearIdx = Math.min(Math.max(Math.round((thetaDeg - 5) / 10), 0), prof.angles.length - 1);
-    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-    ctx.textAlign = 'right';
-    ctx.fillStyle = C.vac;
-    ctx.fillText('vac=' + prof.vac[nearIdx].toFixed(1) + 'V', plotX + plotW - 105, topY + 6);
-    ctx.fillStyle = C.iac;
-    ctx.fillText('iac=' + prof.iac[nearIdx].toFixed(1) + 'A', plotX + plotW - 8, topY + 6);
-    var fsTag = prof.fsArr ? (' fs=' + (prof.fsArr[nearIdx] / 1000).toFixed(0) + 'k') : '';
-    ctx.fillStyle = C.vgs;
-    ctx.fillText('D1=' + prof.d1[nearIdx].toFixed(2) + ' D2=' + prof.d2[nearIdx].toFixed(2) + fsTag, plotX + plotW - 185, botY + 6);
-    ctx.fillStyle = C.dPhi;
-    ctx.fillText('Dφ=' + prof.dPhi[nearIdx].toFixed(3), plotX + plotW - 105, botY + 6);
-    ctx.fillStyle = C.pLoss;
-    ctx.fillText('Ploss=' + prof.pLoss[nearIdx].toFixed(1) + 'W', plotX + plotW - 8, botY + 6);
+    // Outside-top titles & real-time values (above each subplot box)
+    ctx.font = '600 10.5px system-ui, -apple-system, sans-serif';
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = C.textStrong;
+    ctx.fillText('工频网压 vac(蓝,V) 与电流 iac(绿,缩放)', plotX, topY - 17);
+    ctx.fillText('移相 Dφ(紫)/D1(青)/D2(绿) · P(橙) · Ploss(红)', plotX, botY - 17);
+
+    ctx.font = '600 10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    drawRightSegments(ctx, plotX + plotW, topY - 17, [
+      { text: 'θg=' + dispDeg.toFixed(1) + '°', color: C.text },
+      { text: 'vac=' + vacVal.toFixed(1) + 'V', color: C.vac },
+      { text: 'iac=' + iacVal.toFixed(1) + 'A', color: C.iac }
+    ]);
+
+    var fsTag = fsVal !== null ? (' fs=' + (fsVal / 1000).toFixed(0) + 'k') : '';
+    drawRightSegments(ctx, plotX + plotW, botY - 17, [
+      { text: 'D1=' + d1Val.toFixed(2) + ' D2=' + d2Val.toFixed(2) + fsTag, color: C.vgs },
+      { text: 'Dφ=' + dPhiVal.toFixed(3), color: C.dPhi },
+      { text: 'Ploss=' + pLossVal.toFixed(1) + 'W', color: C.pLoss }
+    ]);
   }
 
   // Attach click & drag scrubbing to a canvas returning normalized x in [0, 1]
@@ -776,10 +882,78 @@
     return html;
   }
 
+  function formatDevTooltipHtml(cycle, params, switchName, hoverTau) {
+    if (!cycle || !cycle.dev[switchName]) return '';
+    var C = getThemeColors();
+    var d = cycle.dev[switchName];
+    var N = cycle.N;
+    var idx = Math.min(Math.max(Math.floor(hoverTau * N), 0), N - 1);
+    var TsUs = 1e6 / (cycle.fsUsed || params.fs);
+    var tUs = (hoverTau * TsUs).toFixed(2);
+    var stateNames = {
+      0: '关断阻断',
+      1: '正向导通',
+      2: '反向同步导通',
+      3: '体二极管续流',
+      4: '零流常通'
+    };
+    var stLabel = stateNames[d.state[idx]] || '关断';
+    var row = function (color, label, val) {
+      return '<div class="scope-tip-row"><span><i class="scope-tip-dot" style="background:' + color + '"></i>' + label + '</span><strong>' + val + '</strong></div>';
+    };
+
+    var html = '<div class="scope-tip-head">' + switchName + ' · τ = ' + hoverTau.toFixed(3) + ' Ts (' + tUs + ' µs)</div>';
+    html += '<div class="scope-tip-group">工作状态: ' + stLabel + '</div>';
+    html += row(C.vds, '漏源电压 Vds', d.vds[idx].toFixed(1) + ' V');
+    html += row(C.vgs, '门极驱动 g', d.gate[idx] ? '1 (开通)' : '0 (关断)');
+    html += row(C.ich, '沟道电流 Ich', d.iCh[idx].toFixed(2) + ' A');
+    html += row(C.idiode, '体二极管 Idiode', d.iDiode[idx].toFixed(2) + ' A');
+    html += row(C.textStrong, '漏极总电流 Id', d.iDrain[idx].toFixed(2) + ' A');
+    return html;
+  }
+
+  function formatLineTooltipHtml(lineResult, hoverDeg) {
+    if (!lineResult || !lineResult.profile) return '';
+    var C = getThemeColors();
+    var prof = lineResult.profile;
+    var normDeg = ((hoverDeg % 360) + 360) % 360;
+    var hFrac = normDeg / 360;
+    var vacVal = sampleLinear(prof.vac, hFrac);
+    var iacVal = sampleLinear(prof.iac, hFrac);
+    var pVal = sampleLinear(prof.pActual, hFrac);
+    var lossVal = sampleLinear(prof.pLoss, hFrac);
+    var dPhiVal = sampleLinear(prof.dPhi, hFrac);
+    var d1Val = sampleLinear(prof.d1, hFrac);
+    var d2Val = sampleLinear(prof.d2, hFrac);
+    var zvsPri = sampleLinear(prof.zvsPri, hFrac) * 100;
+    var zvsSec = sampleLinear(prof.zvsSec, hFrac) * 100;
+    var fsVal = prof.fsArr ? sampleLinear(prof.fsArr, hFrac) : null;
+
+    var row = function (color, label, val) {
+      return '<div class="scope-tip-row"><span><i class="scope-tip-dot" style="background:' + color + '"></i>' + label + '</span><strong>' + val + '</strong></div>';
+    };
+
+    var html = '<div class="scope-tip-head">θg = ' + normDeg.toFixed(1) + '° (' + (vacVal >= 0 ? '正半周' : '负半周') + ')</div>';
+    html += '<div class="scope-tip-group">交流端口与功率</div>';
+    html += row(C.vac, '网压 vac', vacVal.toFixed(1) + ' V');
+    html += row(C.iac, '网侧电流 iac', iacVal.toFixed(2) + ' A');
+    html += row(C.pInst, '瞬时功率 P', pVal.toFixed(0) + ' W');
+    html += row(C.pLoss, '瞬时损耗 Ploss', lossVal.toFixed(1) + ' W');
+    html += '<div class="scope-tip-group">调制与软开关</div>';
+    html += row(C.dPhi, '外移相 Dφ', (dPhiVal >= 0 ? '+' : '') + dPhiVal.toFixed(3));
+    html += row(C.vgs, '内移相 D1 / D2', d1Val.toFixed(2) + ' / ' + d2Val.toFixed(2));
+    if (fsVal !== null) html += row(C.il, '开关频率 fs', (fsVal / 1000).toFixed(1) + ' kHz');
+    html += row(C.il, '原/副边 ZVS', zvsPri.toFixed(0) + '% / ' + zvsSec.toFixed(0) + '%');
+    return html;
+  }
+
   DABCyclo.Waveforms = {
+    PLOT_PAD: PLOT_PAD,
     HF_PAD: HF_PAD,
     renderHfOscilloscope: renderHfOscilloscope,
     formatHfTooltipHtml: formatHfTooltipHtml,
+    formatDevTooltipHtml: formatDevTooltipHtml,
+    formatLineTooltipHtml: formatLineTooltipHtml,
     renderStateMatrix: renderStateMatrix,
     renderDeviceInspector: renderDeviceInspector,
     renderLineCycle: renderLineCycle,

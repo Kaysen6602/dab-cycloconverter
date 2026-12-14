@@ -1297,16 +1297,20 @@ html, body {
   vertical-align: middle;
 }
 
+.scope-wrap {
+  position: relative;
+}
+
 .canvas-inspector {
   width: 100%;
-  height: 340px;
+  height: 360px;
   display: block;
   cursor: crosshair;
 }
 
 .canvas-line {
   width: 100%;
-  height: 350px;
+  height: 370px;
   display: block;
   cursor: crosshair;
 }

@@ -22,7 +22,9 @@
     playingLf: false,
     lastFrameTs: 0,
     topoHeight: 380,
-    hfHoverTau: null
+    hfHoverTau: null,
+    devHoverTau: null,
+    lineHoverDeg: null
   };
 
   function $(id) {
@@ -472,10 +474,10 @@
       Waveforms.renderHfOscilloscope($('canvas-hf-scope'), cyc, p, state.tauCursor, getHfScopeOptions());
       Waveforms.renderStateMatrix($('canvas-mos-states'), cyc, state.tauCursor, null);
     } else if (state.activeWaveTab === 'device') {
-      Waveforms.renderDeviceInspector($('canvas-dev-inspector'), cyc, p, state.selectedSwitch, state.tauCursor % 1);
+      Waveforms.renderDeviceInspector($('canvas-dev-inspector'), cyc, p, state.selectedSwitch, state.tauCursor % 1, state.devHoverTau);
       renderInspectorSummary();
     } else if (state.activeWaveTab === 'line') {
-      Waveforms.renderLineCycle($('canvas-line-cycle'), state.lineResult, p.thetaDeg);
+      Waveforms.renderLineCycle($('canvas-line-cycle'), state.lineResult, p.thetaDeg, state.lineHoverDeg);
     }
   }
 
@@ -1036,6 +1038,107 @@
       if ($('rng-theta')) $('rng-theta').value = deg;
       recomputeAngleOnly();
     });
+
+    // Mouse hover crosshair & floating tooltip on Single-Device Inspector
+    (function () {
+      var devCanvas = $('canvas-dev-inspector');
+      var devPane = $('dev-scope-pane');
+      var devTip = $('dev-scope-tooltip');
+      if (!devCanvas || !devPane || !devTip) return;
+
+      function hideDevHover() {
+        devTip.classList.add('hidden');
+        if (state.devHoverTau !== null) {
+          state.devHoverTau = null;
+          if (state.activeWaveTab === 'device' && state.cycle) {
+            Waveforms.renderDeviceInspector(devCanvas, state.cycle, state.params, state.selectedSwitch, state.tauCursor % 1, null);
+          }
+        }
+      }
+
+      devCanvas.addEventListener('mousemove', function (e) {
+        if (!state.cycle || state.activeWaveTab !== 'device') return;
+        var rect = devCanvas.getBoundingClientRect();
+        var pad = Waveforms.PLOT_PAD;
+        var plotW = rect.width - pad.left - pad.right;
+        var localX = e.clientX - rect.left;
+        var localY = e.clientY - rect.top;
+        if (plotW <= 10 || localX < pad.left || localX > rect.width - pad.right ||
+            localY < pad.top || localY > rect.height - pad.bottom) {
+          hideDevHover();
+          return;
+        }
+        var hoverTau = Math.min(Math.max((localX - pad.left) / plotW, 0), 0.999);
+        state.devHoverTau = hoverTau;
+        Waveforms.renderDeviceInspector(devCanvas, state.cycle, state.params, state.selectedSwitch, state.tauCursor % 1, hoverTau);
+
+        devTip.innerHTML = Waveforms.formatDevTooltipHtml(state.cycle, state.params, state.selectedSwitch, hoverTau);
+        devTip.classList.remove('hidden');
+
+        var paneRect = devPane.getBoundingClientRect();
+        var tipW = devTip.offsetWidth || 205;
+        var tipH = devTip.offsetHeight || 150;
+        var tx = e.clientX - paneRect.left + 14;
+        var ty = e.clientY - paneRect.top + 12;
+        if (tx + tipW > paneRect.width - 6) tx = e.clientX - paneRect.left - tipW - 14;
+        if (ty + tipH > paneRect.height - 4) ty = e.clientY - paneRect.top - tipH - 12;
+        devTip.style.left = Math.max(6, tx) + 'px';
+        devTip.style.top = Math.max(6, ty) + 'px';
+      });
+
+      devCanvas.addEventListener('mouseleave', hideDevHover);
+    })();
+
+    // Mouse hover crosshair & floating tooltip on Line-Cycle Macro
+    (function () {
+      var lineCanvas = $('canvas-line-cycle');
+      var linePane = $('line-scope-pane');
+      var lineTip = $('line-scope-tooltip');
+      if (!lineCanvas || !linePane || !lineTip) return;
+
+      function hideLineHover() {
+        lineTip.classList.add('hidden');
+        if (state.lineHoverDeg !== null) {
+          state.lineHoverDeg = null;
+          if (state.activeWaveTab === 'line' && state.lineResult) {
+            Waveforms.renderLineCycle(lineCanvas, state.lineResult, state.params.thetaDeg, null);
+          }
+        }
+      }
+
+      lineCanvas.addEventListener('mousemove', function (e) {
+        if (!state.lineResult || state.activeWaveTab !== 'line') return;
+        var rect = lineCanvas.getBoundingClientRect();
+        var pad = Waveforms.PLOT_PAD;
+        var plotW = rect.width - pad.left - pad.right;
+        var localX = e.clientX - rect.left;
+        var localY = e.clientY - rect.top;
+        if (plotW <= 10 || localX < pad.left || localX > rect.width - pad.right ||
+            localY < pad.top || localY > rect.height - pad.bottom) {
+          hideLineHover();
+          return;
+        }
+        var frac = Math.min(Math.max((localX - pad.left) / plotW, 0), 1);
+        var hoverDeg = frac * 360;
+        state.lineHoverDeg = hoverDeg;
+        Waveforms.renderLineCycle(lineCanvas, state.lineResult, state.params.thetaDeg, hoverDeg);
+
+        lineTip.innerHTML = Waveforms.formatLineTooltipHtml(state.lineResult, hoverDeg);
+        lineTip.classList.remove('hidden');
+
+        var paneRect = linePane.getBoundingClientRect();
+        var tipW = lineTip.offsetWidth || 210;
+        var tipH = lineTip.offsetHeight || 185;
+        var tx = e.clientX - paneRect.left + 14;
+        var ty = e.clientY - paneRect.top + 12;
+        if (tx + tipW > paneRect.width - 6) tx = e.clientX - paneRect.left - tipW - 14;
+        if (ty + tipH > paneRect.height - 4) ty = e.clientY - paneRect.top - tipH - 12;
+        lineTip.style.left = Math.max(6, tx) + 'px';
+        lineTip.style.top = Math.max(6, ty) + 'px';
+      });
+
+      lineCanvas.addEventListener('mouseleave', hideLineHover);
+    })();
 
     // Checkboxes on HF scope
     $('chk-show-vcr').addEventListener('change', function () { renderWaveTab(); });

@@ -622,8 +622,11 @@
         <!-- Tab 2: Single Device Inspector -->
         <div id="wave-pane-device" class="hidden">
           <div class="sw-pill-bar" id="sw-pill-bar"></div>
-          <div class="canvas-box">
-            <canvas id="canvas-dev-inspector" class="canvas-inspector"></canvas>
+          <div class="scope-wrap" id="dev-scope-pane">
+            <div class="canvas-box">
+              <canvas id="canvas-dev-inspector" class="canvas-inspector"></canvas>
+            </div>
+            <div id="dev-scope-tooltip" class="scope-tooltip hidden"></div>
           </div>
           <div class="inspector-summary" id="inspector-summary"></div>
         </div>
@@ -631,10 +634,13 @@
         <!-- Tab 3: Line Cycle Macro -->
         <div id="wave-pane-line" class="hidden">
           <div style="margin-bottom:8px; font-size:12px; color:var(--text-muted);">
-            提示：在工频全周期曲线上点击或拖动红色游标，可直接跳转到对应电网相角 θg，观察极性自适应翻面与相位追踪。
+            提示：鼠标悬停在曲线上可查看实时工况，点击或拖动红色游标可直接跳转到对应电网相角 θg，观察极性自适应翻面与相位追踪。
           </div>
-          <div class="canvas-box">
-            <canvas id="canvas-line-cycle" class="canvas-line"></canvas>
+          <div class="scope-wrap" id="line-scope-pane">
+            <div class="canvas-box">
+              <canvas id="canvas-line-cycle" class="canvas-line"></canvas>
+            </div>
+            <div id="line-scope-tooltip" class="scope-tooltip hidden"></div>
           </div>
         </div>
       </section>
