@@ -76,15 +76,20 @@
   }
 
   function populateDeviceSelects() {
-    var ids = Object.keys(Presets.DEVICES);
-    ['sel-pri-dev', 'sel-sec-dev'].forEach(function (selId) {
-      var sel = $(selId);
+    [
+      { side: 'pri', selId: 'sel-pri-dev' },
+      { side: 'sec', selId: 'sel-sec-dev' }
+    ].forEach(function (cfg) {
+      var sel = $(cfg.selId);
       if (!sel) return;
+      var devMap = Presets.getDevices(cfg.side);
+      var ids = Object.keys(devMap);
       sel.innerHTML = '';
       ids.forEach(function (id) {
         var opt = document.createElement('option');
         opt.value = id;
-        opt.textContent = Presets.DEVICES[id].name;
+        var isCust = Presets.isCustomDevice(cfg.side, id);
+        opt.textContent = (isCust ? '[自建] ' : '') + devMap[id].name;
         sel.appendChild(opt);
       });
     });
@@ -194,8 +199,8 @@
     // Devices & Custom delete button visibility
     if ($('sel-pri-dev')) $('sel-pri-dev').value = p.priDevId;
     if ($('sel-sec-dev')) $('sel-sec-dev').value = p.secDevId;
-    if ($('btn-del-pri-dev')) $('btn-del-pri-dev').classList.toggle('hidden', !Presets.isCustomDevice(p.priDevId));
-    if ($('btn-del-sec-dev')) $('btn-del-sec-dev').classList.toggle('hidden', !Presets.isCustomDevice(p.secDevId));
+    if ($('btn-del-pri-dev')) $('btn-del-pri-dev').classList.toggle('hidden', !Presets.isCustomDevice('pri', p.priDevId));
+    if ($('btn-del-sec-dev')) $('btn-del-sec-dev').classList.toggle('hidden', !Presets.isCustomDevice('sec', p.secDevId));
     syncDeviceFields();
 
     // Magnetics & Output 2-Stage LC Filter
@@ -1055,18 +1060,18 @@
       recomputeAngleOnly();
     }, 1);
 
-    // Device Library Selectors, Save/Delete Custom & Datasheet Drag-and-Drop
+    // Device Library Selectors, Save/Delete Custom & Datasheet Drag-and-Drop (Strictly separated pri vs sec)
     $('sel-pri-dev').addEventListener('change', function () {
       state.params.priDevId = this.value;
-      state.params.priDev = Presets.cloneObj(Presets.DEVICES[this.value]);
-      if ($('btn-del-pri-dev')) $('btn-del-pri-dev').classList.toggle('hidden', !Presets.isCustomDevice(this.value));
+      state.params.priDev = Presets.getDevice('pri', this.value);
+      if ($('btn-del-pri-dev')) $('btn-del-pri-dev').classList.toggle('hidden', !Presets.isCustomDevice('pri', this.value));
       syncDeviceFields();
       recomputeAll();
     });
     $('sel-sec-dev').addEventListener('change', function () {
       state.params.secDevId = this.value;
-      state.params.secDev = Presets.cloneObj(Presets.DEVICES[this.value]);
-      if ($('btn-del-sec-dev')) $('btn-del-sec-dev').classList.toggle('hidden', !Presets.isCustomDevice(this.value));
+      state.params.secDev = Presets.getDevice('sec', this.value);
+      if ($('btn-del-sec-dev')) $('btn-del-sec-dev').classList.toggle('hidden', !Presets.isCustomDevice('sec', this.value));
       syncDeviceFields();
       recomputeAll();
     });
@@ -1078,7 +1083,9 @@
       mosImportCtx = { side: side, fileName: fileName || '', res: res };
       var d = res.device;
       var hits = res.fieldHits || {};
-      if ($('mi-title')) $('mi-title').textContent = (side === 'pri' ? '原边' : '副边') + ' MOS 规格书解析与核对' + (fileName ? (' — ' + fileName) : '');
+      var sideTag = side === 'pri' ? '原边备用库' : '副边备用库';
+      var engTag = res.engineUsed ? (' · ' + res.engineUsed) : '';
+      if ($('mi-title')) $('mi-title').textContent = sideTag + ' MOS 解析核对' + (fileName ? (' — ' + fileName) : '') + engTag;
       if ($('mi-name')) $('mi-name').value = d.name || '';
       if ($('mi-type')) $('mi-type').value = d.type || 'SiC MOSFET';
       if ($('mi-vds')) $('mi-vds').value = d.vdsMax.toFixed(0);
@@ -1144,7 +1151,7 @@
         base.qg = Math.max((parseFloat($('mi-qg').value) || 50) * 1e-9, 5e-10);
         base.vf = Math.max(parseFloat($('mi-vf').value) || 2.0, 0.2);
 
-        var saved = Presets.saveCustomDevice(base);
+        var saved = Presets.saveCustomDevice(side, base);
         populateDeviceSelects();
         state.params[idKey] = saved.id;
         state.params[devKey] = Presets.cloneObj(saved);
@@ -1153,7 +1160,7 @@
         if ($('mos-import-modal')) $('mos-import-modal').classList.add('hidden');
         if (statusEl) {
           statusEl.className = 'drop-status ok';
-          statusEl.textContent = '已导入并保存为备用 MOS: ' + saved.name;
+          statusEl.textContent = '已保存至' + (side === 'pri' ? '原边' : '副边') + '独立备用库: ' + saved.name;
         }
       });
     }
@@ -1170,14 +1177,14 @@
         if (!file || !Datasheets) return;
         if (statusEl) {
           statusEl.className = 'drop-status';
-          statusEl.textContent = '正在解析规格书: ' + file.name + ' ...';
+          statusEl.textContent = '正在调用 PDF.js 解析规格书: ' + file.name + ' ...';
         }
         Datasheets.parseFile(file).then(function (res) {
           openMosImportModal(side, file.name, res);
           if (statusEl) {
             var got = res.extracted.length ? res.extracted.join(' · ') : '未提取到足够数值，可在弹窗粘贴表格重新解析';
             statusEl.className = res.extracted.length >= 2 ? 'drop-status ok' : 'drop-status warn';
-            statusEl.textContent = '解析完成 (请核对弹窗确认保存): ' + got;
+            statusEl.textContent = '[' + (res.engineUsed || '解析完成') + '] ' + got;
           }
         }).catch(function (err) {
           if (statusEl) {
@@ -1211,19 +1218,20 @@
       if (saveBtn) {
         saveBtn.addEventListener('click', function () {
           var cur = Presets.cloneObj(state.params[devKey]);
+          var sideLabel = side === 'pri' ? '原边' : '副边';
           var defName = (cur.name || 'Custom').replace(/\s*\(自定义\)$/, '') + ' (自定义)';
-          var userLabel = global.prompt('输入备用 MOSFET 名称（将保存到本地下拉库）:', defName);
+          var userLabel = global.prompt('输入' + sideLabel + '备用 MOSFET 名称（仅保存至' + sideLabel + '下拉库）:', defName);
           if (!userLabel) return;
-          cur.id = 'custom_' + Date.now();
+          cur.id = 'custom_' + side + '_' + Date.now();
           cur.name = userLabel.trim();
-          var saved = Presets.saveCustomDevice(cur);
+          var saved = Presets.saveCustomDevice(side, cur);
           populateDeviceSelects();
           state.params[idKey] = saved.id;
           state.params[devKey] = Presets.cloneObj(saved);
           syncInputsFromParams();
           if (statusEl) {
             statusEl.className = 'drop-status ok';
-            statusEl.textContent = '已保存为备用型号: ' + saved.name;
+            statusEl.textContent = '已保存至' + sideLabel + '独立备用库: ' + saved.name;
           }
         });
       }
@@ -1232,17 +1240,17 @@
       if (delBtn) {
         delBtn.addEventListener('click', function () {
           var curId = state.params[idKey];
-          if (!Presets.isCustomDevice(curId)) return;
-          Presets.deleteCustomDevice(curId);
+          if (!Presets.isCustomDevice(side, curId)) return;
+          Presets.deleteCustomDevice(side, curId);
           populateDeviceSelects();
           var fallbackId = side === 'pri' ? 'lv_100_1m2' : 'sic_650_25';
           state.params[idKey] = fallbackId;
-          state.params[devKey] = Presets.cloneObj(Presets.DEVICES[fallbackId]);
+          state.params[devKey] = Presets.getDevice(side, fallbackId);
           syncInputsFromParams();
           recomputeAll();
           if (statusEl) {
             statusEl.className = 'drop-status';
-            statusEl.textContent = '已从备用库删除，切换回默认型号。';
+            statusEl.textContent = '已从' + (side === 'pri' ? '原边' : '副边') + '备用库删除，切换回默认型号。';
           }
         });
       }

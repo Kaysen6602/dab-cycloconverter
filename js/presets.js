@@ -3,7 +3,7 @@
 
   var DABCyclo = global.DABCyclo = global.DABCyclo || {};
 
-  var DEVICES = {
+  var PRI_BUILTIN_DEVICES = {
     lv_100_1m2: {
       id: 'lv_100_1m2',
       name: 'IPT015N10N5×2 100V/1.2mΩ (低压并联)',
@@ -20,6 +20,73 @@
       qg: 120e-9,
       vgs: 10
     },
+    lv_100_1m5: {
+      id: 'lv_100_1m5',
+      name: 'IPT015N10N5 100V/1.5mΩ (Infineon)',
+      type: 'LV Si MOSFET',
+      vdsMax: 100,
+      rds25: 0.0015,
+      alphaT: 0.0055,
+      tr: 15e-9,
+      tf: 14e-9,
+      coss: 1800e-12,
+      vf: 0.85,
+      rd: 0.003,
+      qrr: 80e-9,
+      qg: 120e-9,
+      vgs: 10
+    },
+    lv_80_1m0: {
+      id: 'lv_80_1m0',
+      name: 'IPT010N08NM5 80V/1.0mΩ (OptiMOS 5)',
+      type: 'LV Si MOSFET',
+      vdsMax: 80,
+      rds25: 0.0010,
+      alphaT: 0.0055,
+      tr: 14e-9,
+      tf: 12e-9,
+      coss: 2100e-12,
+      vf: 0.82,
+      rd: 0.0025,
+      qrr: 72e-9,
+      qg: 135e-9,
+      vgs: 10
+    },
+    lv_150_3m9: {
+      id: 'lv_150_3m9',
+      name: 'IPT039N15N5 150V/3.9mΩ (OptiMOS 5)',
+      type: 'LV Si MOSFET',
+      vdsMax: 150,
+      rds25: 0.0039,
+      alphaT: 0.0060,
+      tr: 18e-9,
+      tf: 15e-9,
+      coss: 920e-12,
+      vf: 0.90,
+      rd: 0.005,
+      qrr: 110e-9,
+      qg: 85e-9,
+      vgs: 10
+    },
+    lv_gan_100_1m8: {
+      id: 'lv_gan_100_1m8',
+      name: 'EPC2302 100V/1.8mΩ (eGaN FET)',
+      type: 'GaN HEMT',
+      vdsMax: 100,
+      rds25: 0.0018,
+      alphaT: 0.0065,
+      tr: 4e-9,
+      tf: 3.5e-9,
+      coss: 760e-12,
+      vf: 1.9,
+      rd: 0.004,
+      qrr: 0,
+      qg: 23e-9,
+      vgs: 5
+    }
+  };
+
+  var SEC_BUILTIN_DEVICES = {
     sic_650_25: {
       id: 'sic_650_25',
       name: 'C3M0025065D 650V/25mΩ SiC',
@@ -102,60 +169,97 @@
     }
   };
 
-  var CUSTOM_DEV_STORAGE_KEY = 'dab_custom_mosfets_v1';
-  var BUILTIN_DEVICE_IDS = Object.keys(DEVICES);
+  var PRI_STORAGE_KEY = 'dab_custom_mos_pri_v1';
+  var SEC_STORAGE_KEY = 'dab_custom_mos_sec_v1';
+  var PRI_CUSTOM_DEVICES = {};
+  var SEC_CUSTOM_DEVICES = {};
 
-  function loadCustomDevices() {
+  function getBuiltinMap(side) {
+    return side === 'sec' ? SEC_BUILTIN_DEVICES : PRI_BUILTIN_DEVICES;
+  }
+
+  function getCustomMap(side) {
+    return side === 'sec' ? SEC_CUSTOM_DEVICES : PRI_CUSTOM_DEVICES;
+  }
+
+  function getStorageKey(side) {
+    return side === 'sec' ? SEC_STORAGE_KEY : PRI_STORAGE_KEY;
+  }
+
+  function loadSideCustomDevices(side) {
+    var map = getCustomMap(side);
     try {
-      var raw = global.localStorage && global.localStorage.getItem(CUSTOM_DEV_STORAGE_KEY);
+      var raw = global.localStorage && global.localStorage.getItem(getStorageKey(side));
       if (!raw) return;
       var list = JSON.parse(raw);
       if (Array.isArray(list)) {
         for (var i = 0; i < list.length; i++) {
           var d = list[i];
           if (d && d.id && typeof d.rds25 === 'number') {
-            DEVICES[d.id] = d;
+            map[d.id] = d;
           }
         }
       }
     } catch (e) { /* ignore storage errors */ }
   }
 
-  function persistCustomDevices() {
+  function persistSideCustomDevices(side) {
+    var map = getCustomMap(side);
     try {
       if (!global.localStorage) return;
       var out = [];
-      var keys = Object.keys(DEVICES);
-      for (var i = 0; i < keys.length; i++) {
-        if (BUILTIN_DEVICE_IDS.indexOf(keys[i]) < 0) {
-          out.push(DEVICES[keys[i]]);
-        }
-      }
-      global.localStorage.setItem(CUSTOM_DEV_STORAGE_KEY, JSON.stringify(out));
+      var keys = Object.keys(map);
+      for (var i = 0; i < keys.length; i++) out.push(map[keys[i]]);
+      global.localStorage.setItem(getStorageKey(side), JSON.stringify(out));
     } catch (e) { /* ignore storage errors */ }
   }
 
-  function saveCustomDevice(dev) {
+  function getDevices(side) {
+    var builtins = getBuiltinMap(side);
+    var customs = getCustomMap(side);
+    var merged = {};
+    var k;
+    for (k in builtins) {
+      if (Object.prototype.hasOwnProperty.call(builtins, k)) merged[k] = builtins[k];
+    }
+    for (k in customs) {
+      if (Object.prototype.hasOwnProperty.call(customs, k)) merged[k] = customs[k];
+    }
+    return merged;
+  }
+
+  function getDevice(side, id) {
+    var map = getDevices(side);
+    if (map[id]) return cloneObj(map[id]);
+    var keys = Object.keys(map);
+    return keys.length ? cloneObj(map[keys[0]]) : null;
+  }
+
+  function saveCustomDevice(side, dev) {
     if (!dev || !dev.id) return null;
+    var s = side === 'sec' ? 'sec' : 'pri';
     var copy = cloneObj(dev);
-    DEVICES[copy.id] = copy;
-    persistCustomDevices();
+    getCustomMap(s)[copy.id] = copy;
+    persistSideCustomDevices(s);
     return copy;
   }
 
-  function deleteCustomDevice(id) {
-    if (!id || BUILTIN_DEVICE_IDS.indexOf(id) >= 0) return false;
-    if (!DEVICES[id]) return false;
-    delete DEVICES[id];
-    persistCustomDevices();
+  function deleteCustomDevice(side, id) {
+    var s = side === 'sec' ? 'sec' : 'pri';
+    var customs = getCustomMap(s);
+    if (!id || getBuiltinMap(s)[id] || !customs[id]) return false;
+    delete customs[id];
+    persistSideCustomDevices(s);
     return true;
   }
 
-  function isCustomDevice(id) {
-    return !!id && BUILTIN_DEVICE_IDS.indexOf(id) < 0 && !!DEVICES[id];
+  function isCustomDevice(side, id) {
+    var s = side === 'sec' ? 'sec' : 'pri';
+    return !!id && !getBuiltinMap(s)[id] && !!getCustomMap(s)[id];
   }
 
-  loadCustomDevices();
+  loadSideCustomDevices('pri');
+  loadSideCustomDevices('sec');
 
   var CORE_CAT_LABELS = {
     ferrite: '铁氧体 (Ferrite)',
@@ -468,8 +572,8 @@
         p[k] = ov[k];
       }
     }
-    p.priDev = cloneObj(DEVICES[p.priDevId] || DEVICES.sic_650_45);
-    p.secDev = cloneObj(DEVICES[p.secDevId] || DEVICES.sic_650_45);
+    p.priDev = getDevice('pri', p.priDevId);
+    p.secDev = getDevice('sec', p.secDevId);
     p.mag = cloneObj(DEFAULT_MAGNETICS);
     if (ov.magOverrides) {
       for (var mk in ov.magOverrides) {
@@ -483,13 +587,15 @@
   }
 
   DABCyclo.Presets = {
-    DEVICES: DEVICES,
-    BUILTIN_DEVICE_IDS: BUILTIN_DEVICE_IDS,
+    PRI_BUILTIN_DEVICES: PRI_BUILTIN_DEVICES,
+    SEC_BUILTIN_DEVICES: SEC_BUILTIN_DEVICES,
     DEFAULT_MAGNETICS: DEFAULT_MAGNETICS,
     OPERATING_PRESETS: OPERATING_PRESETS,
     CORE_CAT_LABELS: CORE_CAT_LABELS,
     cloneObj: cloneObj,
     createParams: createParams,
+    getDevices: getDevices,
+    getDevice: getDevice,
     saveCustomDevice: saveCustomDevice,
     deleteCustomDevice: deleteCustomDevice,
     isCustomDevice: isCustomDevice,
