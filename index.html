@@ -442,6 +442,48 @@
 
     <!-- Main Workbench -->
     <main class="main-content">
+      <!-- Frozen Operating Point Debugger -->
+      <section class="op-debug-bar" id="op-debug-bar">
+        <div class="op-field">
+          <label for="sel-op-point">工作点</label>
+          <select id="sel-op-point" class="op-select">
+            <option value="pos_rated">正半周 (3.68 kW · +325.3 V)</option>
+            <option value="neg_rated">负半周 (3.68 kW · -325.3 V)</option>
+            <option value="light_load">轻载 (500 W · +162.6 V)</option>
+            <option value="custom">自定义瞬时点</option>
+          </select>
+        </div>
+        <div class="op-field">
+          <label for="sel-power-dir">功率方向</label>
+          <select id="sel-power-dir" class="op-select">
+            <option value="1">正向 (DC → AC)</option>
+            <option value="-1">反向 (AC → DC)</option>
+          </select>
+        </div>
+        <div class="op-field">
+          <label for="op-vdc">原边电压 Vdc</label>
+          <div class="op-input-unit">
+            <input type="number" id="op-vdc" class="op-num" step="1" min="8" max="1500" value="40">
+            <span>V</span>
+          </div>
+        </div>
+        <div class="op-field">
+          <label for="op-vac-inst">副边瞬时电压 vac</label>
+          <div class="op-input-unit">
+            <input type="number" id="op-vac-inst" class="op-num" step="1" min="-1500" max="1500" value="325.3">
+            <span>V</span>
+          </div>
+        </div>
+        <div class="op-field">
+          <label for="op-pload">负载功率 P</label>
+          <div class="op-input-unit">
+            <input type="number" id="op-pload" class="op-num" step="10" min="0" max="20000" value="3680">
+            <span>W</span>
+          </div>
+        </div>
+        <button type="button" class="btn-primary" id="btn-apply-op">更新工作点</button>
+      </section>
+
       <!-- 6 KPI Cards -->
       <section class="kpi-strip">
         <div class="kpi-card">
@@ -540,9 +582,19 @@
             </label>
             <span style="font-size:11.5px; color:var(--text-dim); margin-left:auto;">提示：在示波器或下方 12 管状态栏中点击/拖动可直接控制拓扑游标 τ*</span>
           </div>
-          <div class="canvas-box">
-            <canvas id="canvas-hf-scope" class="canvas-hf"></canvas>
-            <canvas id="canvas-mos-states" class="canvas-states"></canvas>
+          <div class="wave-split-grid">
+            <div class="wave-split-pane">
+              <div class="wave-split-title">关键电压电流高频波形 (2Ts)</div>
+              <div class="canvas-box">
+                <canvas id="canvas-hf-scope" class="canvas-hf"></canvas>
+              </div>
+            </div>
+            <div class="wave-split-pane">
+              <div class="wave-split-title">12 管 PWM 驱动信号与状态时序 (2Ts)</div>
+              <div class="canvas-box">
+                <canvas id="canvas-mos-states" class="canvas-states"></canvas>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -572,8 +624,8 @@
           <h2 class="card-title">器件损耗分解与软开关 (ZVS) 边界定量计算</h2>
           <div class="card-controls">
             <div class="seg-control">
-              <button class="seg-btn active" id="loss-mode-avg" type="button">工频周期平均 (50/60Hz Avg)</button>
-              <button class="seg-btn" id="loss-mode-inst" type="button">当前相角瞬时 (θg Instant)</button>
+              <button class="seg-btn" id="loss-mode-avg" type="button">工频周期平均 (50/60Hz Avg)</button>
+              <button class="seg-btn active" id="loss-mode-inst" type="button">当前定格瞬时 (Instant)</button>
             </div>
           </div>
         </div>

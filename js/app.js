@@ -17,7 +17,7 @@
     tauCursor: 0.12,
     selectedSwitch: 'S1',
     activeWaveTab: 'hf',   // hf | device | line
-    lossMode: 'avg',       // avg | inst
+    lossMode: 'inst',      // avg | inst
     playingHf: false,
     playingLf: false,
     lastFrameTs: 0
@@ -149,9 +149,24 @@
     if ($('num-fs-min')) $('num-fs-min').value = ((p.fsMin || 82e3) / 1000).toFixed(0);
     if ($('num-fs-max')) $('num-fs-max').value = ((p.fsMax || 300e3) / 1000).toFixed(0);
 
-    // Direction buttons
+    // Direction buttons & Debugger bar
     $('dir-inv').classList.toggle('active', p.dir >= 0);
     $('dir-rect').classList.toggle('active', p.dir < 0);
+    if ($('sel-power-dir')) $('sel-power-dir').value = p.dir >= 0 ? '1' : '-1';
+    if ($('sel-op-point')) $('sel-op-point').value = p.opPointPreset || 'custom';
+    if ($('op-vdc')) $('op-vdc').value = p.vdc.toFixed(1).replace(/\.0$/, '');
+    if ($('op-vac-inst')) {
+      var vInst = p.useFrozenPoint && typeof p.vacInst === 'number'
+        ? p.vacInst
+        : (Math.SQRT2 * p.vacRms * Math.sin(p.thetaDeg * Math.PI / 180));
+      $('op-vac-inst').value = vInst.toFixed(1);
+    }
+    if ($('op-pload')) {
+      var pVal = p.useFrozenPoint && typeof p.pInst === 'number'
+        ? p.pInst
+        : Math.abs(p.pOut * (1 - Math.cos(2 * p.thetaDeg * Math.PI / 180)));
+      $('op-pload').value = pVal.toFixed(0);
+    }
 
     // Modulation mode buttons
     var modBtns = document.querySelectorAll('#mod-mode-group .seg-btn');
@@ -259,10 +274,16 @@
   }
 
   function recomputeAngleOnly() {
-    state.cycle = Physics.solveSwitchingCycle(state.params, state.params.thetaDeg, 800);
+    var thetaArg = state.params.useFrozenPoint ? null : state.params.thetaDeg;
+    state.cycle = Physics.solveSwitchingCycle(state.params, thetaArg, 800);
     state.instLoss = Physics.computeCycleLosses(state.cycle, state.params);
 
     var m = state.cycle.mod;
+    if ($('op-vdc')) $('op-vdc').value = state.params.vdc.toFixed(1).replace(/\.0$/, '');
+    if ($('op-vac-inst')) $('op-vac-inst').value = m.vac.toFixed(1);
+    if ($('op-pload')) $('op-pload').value = Math.abs(m.pTarget).toFixed(0);
+    if ($('sel-power-dir')) $('sel-power-dir').value = state.params.dir >= 0 ? '1' : '-1';
+    if ($('sel-op-point')) $('sel-op-point').value = state.params.useFrozenPoint ? (state.params.opPointPreset || 'custom') : 'custom';
     if (state.params.optMode !== 'manual') {
       if ($('num-dphi')) $('num-dphi').value = m.dPhi.toFixed(3);
       if ($('rng-dphi')) $('rng-dphi').value = m.dPhi.toFixed(3);
@@ -506,6 +527,8 @@
       renderAll(true);
     }
     if (state.playingLf) {
+      state.params.useFrozenPoint = false;
+      state.params.opPointPreset = 'custom';
       state.params.thetaDeg = ((state.params.thetaDeg + dt * 36) % 359) + 1;
       if ($('num-theta')) $('num-theta').value = state.params.thetaDeg.toFixed(0);
       if ($('rng-theta')) $('rng-theta').value = state.params.thetaDeg.toFixed(0);
@@ -594,7 +617,79 @@
     // Port & Topology parameter bindings
     bindPair('num-vdc', 'rng-vdc', null, function (v) { state.params.vdc = Math.max(8, v); scheduleRecompute(); }, 1);
     bindPair('num-vac', 'rng-vac', null, function (v) { state.params.vacRms = Math.max(10, v); syncIacFromPout(); scheduleRecompute(); }, 1);
-    bindPair('num-pout', 'rng-pout', null, function (v) { state.params.pOut = Math.max(10, v); syncIacFromPout(); scheduleRecompute(); }, 1);
+    bindPair('num-pout', 'rng-pout', null, function (v) { state.params.pOut = Math.max(10, v); state.params.pInst = state.params.pOut; syncIacFromPout(); scheduleRecompute(); }, 1);
+
+    // Frozen Operating Point Debugger bindings
+    function applyFrozenOpInputs(presetOverride) {
+      var vdcVal = parseFloat($('op-vdc') ? $('op-vdc').value : state.params.vdc);
+      var vacVal = parseFloat($('op-vac-inst') ? $('op-vac-inst').value : state.params.vacInst);
+      var pVal = parseFloat($('op-pload') ? $('op-pload').value : state.params.pInst);
+      var dirVal = $('sel-power-dir') ? parseInt($('sel-power-dir').value, 10) : state.params.dir;
+      if (isFinite(vdcVal)) state.params.vdc = Math.max(8, vdcVal);
+      if (isFinite(vacVal)) state.params.vacInst = vacVal;
+      if (isFinite(pVal)) {
+        state.params.pInst = Math.max(0, pVal);
+        state.params.pOut = Math.max(10, state.params.pInst);
+      }
+      state.params.dir = dirVal >= 0 ? 1 : -1;
+      state.params.useFrozenPoint = true;
+      if (presetOverride) state.params.opPointPreset = presetOverride;
+      syncInputsFromParams();
+      recomputeAll();
+    }
+
+    if ($('sel-op-point')) {
+      $('sel-op-point').addEventListener('change', function () {
+        var mode = this.value;
+        state.params.opPointPreset = mode;
+        state.params.useFrozenPoint = true;
+        if (mode === 'pos_rated') {
+          state.params.vdc = 40;
+          state.params.vacInst = 230 * Math.SQRT2;
+          state.params.pInst = 3680;
+          state.params.pOut = 3680;
+          state.params.thetaDeg = 90;
+        } else if (mode === 'neg_rated') {
+          state.params.vdc = 40;
+          state.params.vacInst = -230 * Math.SQRT2;
+          state.params.pInst = 3680;
+          state.params.pOut = 3680;
+          state.params.thetaDeg = 270;
+        } else if (mode === 'light_load') {
+          state.params.vdc = 40;
+          state.params.vacInst = 230 * Math.SQRT2 * 0.5;
+          state.params.pInst = 500;
+          state.params.pOut = 500;
+          state.params.thetaDeg = 30;
+        } else {
+          applyFrozenOpInputs('custom');
+          return;
+        }
+        syncInputsFromParams();
+        recomputeAll();
+      });
+    }
+
+    if ($('sel-power-dir')) {
+      $('sel-power-dir').addEventListener('change', function () {
+        state.params.dir = parseInt(this.value, 10) >= 0 ? 1 : -1;
+        syncInputsFromParams();
+        recomputeAll();
+      });
+    }
+
+    if ($('btn-apply-op')) {
+      $('btn-apply-op').addEventListener('click', function () {
+        applyFrozenOpInputs('custom');
+      });
+    }
+    ['op-vdc', 'op-vac-inst', 'op-pload'].forEach(function (id) {
+      var el = $(id);
+      if (!el) return;
+      el.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') applyFrozenOpInputs('custom');
+      });
+    });
     bindPair('num-iac', 'rng-iac', null, function (v) { syncPoutFromIac(v); scheduleRecompute(); }, 1);
     bindPair('num-phig', 'rng-phig', null, function (v) { state.params.phiDeg = v; syncIacFromPout(); scheduleRecompute(); }, 1);
 
@@ -735,6 +830,8 @@
 
     // Theta_g angle (fast angle-only update)
     bindPair('num-theta', 'rng-theta', null, function (v) {
+      state.params.useFrozenPoint = false;
+      state.params.opPointPreset = 'custom';
       state.params.thetaDeg = Math.min(Math.max(v, 1), 359);
       recomputeAngleOnly();
     }, 1);
@@ -812,6 +909,8 @@
     });
     Waveforms.attachScrubber($('canvas-line-cycle'), function (frac) {
       var deg = Math.min(Math.max(Math.round(frac * 360), 1), 359);
+      state.params.useFrozenPoint = false;
+      state.params.opPointPreset = 'custom';
       state.params.thetaDeg = deg;
       if ($('num-theta')) $('num-theta').value = deg;
       if ($('rng-theta')) $('rng-theta').value = deg;

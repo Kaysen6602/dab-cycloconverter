@@ -245,6 +245,31 @@
   }
 
   function getAngleBase(params, thetaDeg) {
+    if (thetaDeg === null || thetaDeg === undefined) {
+      var vacF = (typeof params.vacInst === 'number') ? params.vacInst : (Math.SQRT2 * params.vacRms);
+      var vacAbsF = Math.abs(vacF);
+      var vacSafeF = Math.max(vacAbsF, 0.5);
+      var signVacF = vacF >= 0 ? 1 : -1;
+      var pMagF = (typeof params.pInst === 'number') ? Math.max(0, params.pInst) : params.pOut;
+      var pTargetF = params.dir * pMagF;
+      var iacInstF = vacAbsF > 0.2 ? (pTargetF / vacF) : 0;
+      var MF = (params.n * vacSafeF) / Math.max(params.vdc, 1);
+      var ratioSin = clamp(vacF / Math.max(Math.SQRT2 * params.vacRms, 1), -1, 1);
+      var eqTheta = Math.asin(ratioSin) * 180 / Math.PI;
+      if (eqTheta < 0) eqTheta += 360;
+      return {
+        thetaDeg: eqTheta,
+        isFrozen: true,
+        vac: vacF,
+        vacAbs: vacAbsF,
+        vacSafe: vacSafeF,
+        signVac: signVacF,
+        pTarget: pTargetF,
+        iacInst: iacInstF,
+        M: MF
+      };
+    }
+
     var rad = thetaDeg * Math.PI / 180;
     var vac = Math.SQRT2 * params.vacRms * Math.sin(rad);
     var vacAbs = Math.abs(vac);
@@ -261,6 +286,7 @@
 
     return {
       thetaDeg: thetaDeg,
+      isFrozen: false,
       vac: vac,
       vacAbs: vacAbs,
       vacSafe: vacSafe,
@@ -1306,7 +1332,7 @@
       clone.modMode = specs[i].modMode;
       clone.ctrlMode = 'auto';
       var lr = solveLineCycle(clone);
-      var cyc = solveSwitchingCycle(clone, clone.thetaDeg, 200);
+      var cyc = solveSwitchingCycle(clone, clone.useFrozenPoint ? null : clone.thetaDeg, 200);
       results.push({
         optMode: specs[i].optMode,
         modMode: specs[i].modMode,

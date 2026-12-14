@@ -133,6 +133,10 @@
     vacRms: 230,             // V
     fg: 50,                  // Hz
     pOut: 3680,              // W
+    useFrozenPoint: true,    // freeze instantaneous AC point by default
+    vacInst: 230 * Math.SQRT2, // V instantaneous AC voltage
+    pInst: 3680,             // W instantaneous load power magnitude
+    opPointPreset: 'pos_rated', // pos_rated | neg_rated | light_load | custom
     phiDeg: 0,               // deg power factor angle
     fs: 100e3,               // Hz
     n: 1 / 7,                // Np / Ns = 1 : 7
@@ -163,10 +167,12 @@
   var OPERATING_PRESETS = [
     {
       id: 'lv_40v_3k68',
-      label: '3.68 kW 40V→230V (1:7)',
-      desc: 'DC→AC · 40V→230V · Lr=30µH, fr=80kHz · 1:7 · 原边Lm,p=20.4µH (折自高压1mH)',
+      label: '3.68 kW 40V↔230V (1:7 谐振)',
+      desc: '3.68 kW · 40V↔230V · Lr=30µH, fr=80kHz · 1:7 · 高压1mH折算原边20.4µH',
       overrides: {
-        dir: 1, vdc: 40, vacRms: 230, fg: 50, pOut: 3680, phiDeg: 0,
+        dir: 1, vdc: 40, vacRms: 230, fg: 50, pOut: 3680,
+        useFrozenPoint: true, vacInst: 230 * Math.SQRT2, pInst: 3680, opPointPreset: 'pos_rated',
+        phiDeg: 0,
         fs: 100e3, fsMin: 82e3, fsMax: 300e3, n: 1 / 7,
         lr: 30e-6, cr: 1 / (Math.pow(2 * Math.PI * 80e3, 2) * 30e-6),
         lm: 1e-3 / 49, td: 150e-9,
@@ -174,81 +180,6 @@
         d1: 0, d2: 0, commMode: 'adaptive', thetaDeg: 90, tj: 85,
         priDevId: 'lv_100_1m2', secDevId: 'sic_650_25',
         magOverrides: { rTrp: 0.0008, rTrs: 0.018, np: 3, esrCdc: 0.001 }
-      }
-    },
-    {
-      id: 'lv_40v_rect',
-      label: '3.68 kW 整流 230V→40V',
-      desc: 'AC→DC · 230V→40V · Lr=30µH, fr=80kHz · 副边高压侧显示Lm,s=1.00mH',
-      overrides: {
-        dir: -1, vdc: 40, vacRms: 230, fg: 50, pOut: 3680, phiDeg: 0,
-        fs: 100e3, fsMin: 82e3, fsMax: 300e3, n: 1 / 7,
-        lr: 30e-6, cr: 1 / (Math.pow(2 * Math.PI * 80e3, 2) * 30e-6),
-        lm: 1e-3 / 49, td: 150e-9,
-        modMode: 'SPS', optMode: 'sps_track', allowVarFs: false, ctrlMode: 'auto', autoOptInner: true,
-        d1: 0, d2: 0, commMode: 'adaptive', thetaDeg: 90, tj: 85,
-        priDevId: 'lv_100_1m2', secDevId: 'sic_650_25',
-        magOverrides: { rTrp: 0.0008, rTrs: 0.018, np: 3, esrCdc: 0.001 }
-      }
-    },
-    {
-      id: 'obc_3k3',
-      label: '3.3 kW 400V→220V OBC',
-      desc: 'DC→AC · 400V→220V · fs=100kHz, fr=79.6kHz (Fn=1.26) · 原边Lm,p',
-      overrides: {
-        dir: 1, vdc: 400, vacRms: 220, fg: 50, pOut: 3300, phiDeg: 0,
-        fs: 100e3, fsMin: 82e3, fsMax: 300e3, n: 1.25, lr: 40e-6, cr: 100e-9, lm: 600e-6, td: 200e-9,
-        modMode: 'SPS', optMode: 'sps_track', allowVarFs: false, ctrlMode: 'auto', autoOptInner: true,
-        d1: 0, d2: 0, commMode: 'adaptive', thetaDeg: 90, tj: 85,
-        priDevId: 'sic_650_45', secDevId: 'sic_650_45'
-      }
-    },
-    {
-      id: 'proto_1k',
-      label: '1 kW 实验样机 (EPS)',
-      desc: 'DC→AC · 200V→110V · fs=50kHz, fr=42.1kHz (Fn=1.19) · EPS',
-      overrides: {
-        dir: 1, vdc: 200, vacRms: 110, fg: 50, pOut: 1000, phiDeg: 0,
-        fs: 50e3, fsMin: 44e3, fsMax: 90e3, n: 1.25, lr: 65e-6, cr: 220e-9, lm: 800e-6, td: 250e-9,
-        modMode: 'EPS', optMode: 'sps_track', allowVarFs: false, ctrlMode: 'auto', autoOptInner: true,
-        d1: 0.2, d2: 0, commMode: 'adaptive', thetaDeg: 90, tj: 75,
-        priDevId: 'sic_650_45', secDevId: 'sic_650_45'
-      }
-    },
-    {
-      id: 'grid_6k6',
-      label: '6.6 kW 高功率并网',
-      desc: 'DC→AC · 600V→230V · fs=80kHz, fr=66.5kHz (Fn=1.20) · 1200V SiC',
-      overrides: {
-        dir: 1, vdc: 600, vacRms: 230, fg: 50, pOut: 6600, phiDeg: 0,
-        fs: 80e3, fsMin: 70e3, fsMax: 140e3, n: 1.80, lr: 26e-6, cr: 220e-9, lm: 900e-6, td: 200e-9,
-        modMode: 'SPS', optMode: 'sps_track', allowVarFs: false, ctrlMode: 'auto', autoOptInner: true,
-        d1: 0, d2: 0, commMode: 'adaptive', thetaDeg: 90, tj: 95,
-        priDevId: 'sic_1200_32', secDevId: 'sic_650_45'
-      }
-    },
-    {
-      id: 'rect_3k3',
-      label: '3.3 kW 整流充电 (AC→DC)',
-      desc: 'AC→DC · 220V→400V · fs=100kHz, fr=79.6kHz · 副边显示Lm,s',
-      overrides: {
-        dir: -1, vdc: 400, vacRms: 220, fg: 50, pOut: 3300, phiDeg: 0,
-        fs: 100e3, fsMin: 82e3, fsMax: 160e3, n: 1.25, lr: 40e-6, cr: 100e-9, lm: 600e-6, td: 200e-9,
-        modMode: 'SPS', optMode: 'sps_track', allowVarFs: false, ctrlMode: 'auto', autoOptInner: true,
-        d1: 0, d2: 0, commMode: 'adaptive', thetaDeg: 90, tj: 85,
-        priDevId: 'sic_650_45', secDevId: 'sic_650_45'
-      }
-    },
-    {
-      id: 'light_hard',
-      label: '轻载硬开关观察',
-      desc: '450W 轻载 · θg=35° · 观察硬开通与体二极管续流路径',
-      overrides: {
-        dir: 1, vdc: 400, vacRms: 220, fg: 50, pOut: 450, phiDeg: 0,
-        fs: 100e3, fsMin: 82e3, fsMax: 160e3, n: 1.25, lr: 40e-6, cr: 100e-9, lm: 600e-6, td: 200e-9,
-        modMode: 'SPS', optMode: 'sps_track', allowVarFs: false, ctrlMode: 'auto', autoOptInner: true,
-        d1: 0, d2: 0, commMode: 'adaptive', thetaDeg: 35, tj: 65,
-        priDevId: 'sic_650_45', secDevId: 'sic_650_45'
       }
     }
   ];

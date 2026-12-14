@@ -64,8 +64,8 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 18px;
+  gap: 10px;
+  padding: 6px 16px;
   background: var(--bg-panel);
   border-bottom: 1px solid var(--border);
   box-shadow: var(--shadow);
@@ -173,9 +173,9 @@ html, body {
 /* Main Workspace Shell */
 .workspace-layout {
   display: grid;
-  grid-template-columns: 356px minmax(0, 1fr);
-  gap: 14px;
-  padding: 14px 16px 24px;
+  grid-template-columns: 344px minmax(0, 1fr);
+  gap: 10px;
+  padding: 8px 14px 20px;
   align-items: start;
 }
 
@@ -192,8 +192,8 @@ html, body {
   border-radius: 10px;
   box-shadow: var(--shadow);
   position: sticky;
-  top: 66px;
-  max-height: calc(100vh - 82px);
+  top: 54px;
+  max-height: calc(100vh - 64px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -458,15 +458,92 @@ html, body {
 .main-content {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 8px;
   min-width: 0;
+}
+
+/* Frozen Operating Point Debugger Bar */
+.op-debug-bar {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 7px 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  box-shadow: var(--shadow);
+}
+
+.op-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.op-field label {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.op-select,
+.op-num {
+  height: 28px;
+  background: var(--bg-inset);
+  color: var(--text-main);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-family: var(--font-mono);
+}
+
+.op-select {
+  font-family: var(--font-sans);
+  min-width: 126px;
+}
+
+.op-num {
+  width: 84px;
+  text-align: right;
+}
+
+.op-input-unit {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.op-input-unit span {
+  font-size: 11px;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+}
+
+.btn-primary {
+  height: 28px;
+  padding: 0 14px;
+  border-radius: 6px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #06121f;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  margin-left: auto;
+  transition: filter 0.15s ease;
+}
+
+.btn-primary:hover {
+  filter: brightness(1.1);
 }
 
 /* KPI Strip */
 .kpi-strip {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 
 @media (max-width: 1380px) {
@@ -484,28 +561,28 @@ html, body {
 .kpi-card {
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-radius: 9px;
-  padding: 10px 12px;
+  border-radius: 8px;
+  padding: 6px 10px;
   box-shadow: var(--shadow);
 }
 
 .kpi-label {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-muted);
-  margin-bottom: 3px;
+  margin-bottom: 1px;
 }
 
 .kpi-value {
   font-family: var(--font-mono);
-  font-size: 18px;
+  font-size: 15.5px;
   font-weight: 700;
   color: var(--text-main);
 }
 
 .kpi-sub {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-dim);
-  margin-top: 2px;
+  margin-top: 1px;
   font-family: var(--font-mono);
 }
 
@@ -513,9 +590,9 @@ html, body {
 .card {
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 9px;
   box-shadow: var(--shadow);
-  padding: 12px 14px;
+  padding: 8px 12px;
   position: relative;
 }
 
@@ -523,9 +600,9 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 10px;
+  margin-bottom: 6px;
 }
 
 .card-title {
@@ -556,8 +633,10 @@ html, body {
 
 .topology-svg {
   width: 100%;
+  max-height: 245px;
   height: auto;
   display: block;
+  margin: 0 auto;
 }
 
 .topo-zone {
@@ -1012,6 +1091,30 @@ html, body {
   color: #fff;
 }
 
+.wave-split-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  align-items: start;
+}
+
+@media (max-width: 1100px) {
+  .wave-split-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.wave-split-pane {
+  min-width: 0;
+}
+
+.wave-split-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
 .canvas-box {
   width: 100%;
   border-radius: 8px;
@@ -1022,17 +1125,16 @@ html, body {
 
 .canvas-hf {
   width: 100%;
-  height: 310px;
+  height: 295px;
   display: block;
   cursor: crosshair;
 }
 
 .canvas-states {
   width: 100%;
-  height: 350px;
+  height: 295px;
   display: block;
   cursor: crosshair;
-  border-top: 1px solid var(--border);
 }
 
 .canvas-inspector {

@@ -230,7 +230,7 @@
     var iLim = niceRange(iMin, iMax, 0.20);
 
     // Top subplot: Voltages (2Ts)
-    drawGridBox(ctx, plotX, topY, plotW, subH, C, vLim[0], vLim[1], '原副边方波电压 vab / n·vcd 与谐振电容电压 vCr (V · 2Ts)');
+    drawGridBox(ctx, plotX, topY, plotW, subH, C, vLim[0], vLim[1], 'vab / n·vcd / vCr (V · 2Ts)');
     drawCycleDivider(ctx, plotX, topY, plotW, subH, C);
     plotSeries(ctx, plotX, topY, plotW, subH, cycle.vab, vLim[0], vLim[1], C.vab, 2.0, false, cycles);
     plotSeries(ctx, plotX, topY, plotW, subH, nvcd, vLim[0], vLim[1], C.vcd, 1.9, false, cycles);
@@ -240,7 +240,7 @@
     drawCursorLine(ctx, plotX, topY, plotW, subH, tauCursor * 0.5, C, 1.0);
 
     // Bottom subplot: Resonant & Bridge Currents (2Ts)
-    drawGridBox(ctx, plotX, botY, plotW, subH, C, iLim[0], iLim[1], '副边谐振电流 ir (绿) · 原边 ip (粉) · 励磁 im (蓝) (2Ts)');
+    drawGridBox(ctx, plotX, botY, plotW, subH, C, iLim[0], iLim[1], '电流 ir(绿) · ip(粉) · im(蓝) (A · 2Ts)');
     drawCycleDivider(ctx, plotX, botY, plotW, subH, C);
     if (showIdc) {
       plotSeries(ctx, plotX, botY, plotW, subH, cycle.idc, iLim[0], iLim[1], C.idc, 1.3, false, cycles);
@@ -259,18 +259,18 @@
     ctx.textBaseline = 'top';
 
     ctx.fillStyle = C.vab;
-    ctx.fillText('vab=' + cycle.vab[sIdx].toFixed(0) + 'V', plotX + plotW - 190, topY + 6);
+    ctx.fillText('vab=' + cycle.vab[sIdx].toFixed(0) + 'V', plotX + plotW - 148, topY + 6);
     ctx.fillStyle = C.vcd;
-    ctx.fillText('n·vcd=' + nvcd[sIdx].toFixed(0) + 'V', plotX + plotW - 92, topY + 6);
+    ctx.fillText('n·vcd=' + nvcd[sIdx].toFixed(0) + 'V', plotX + plotW - 72, topY + 6);
     ctx.fillStyle = C.dPhi;
-    ctx.fillText('vCr=' + cycle.vcr[sIdx].toFixed(0) + 'V', plotX + plotW - 8, topY + 6);
+    ctx.fillText('vCr=' + cycle.vcr[sIdx].toFixed(0) + 'V', plotX + plotW - 6, topY + 6);
 
     ctx.fillStyle = C.il;
-    ctx.fillText('ir=' + cycle.ir[sIdx].toFixed(1) + 'A', plotX + plotW - 190, botY + 6);
+    ctx.fillText('ir=' + cycle.ir[sIdx].toFixed(1) + 'A', plotX + plotW - 148, botY + 6);
     ctx.fillStyle = C.isRef;
-    ctx.fillText('ip=' + cycle.ip[sIdx].toFixed(1) + 'A', plotX + plotW - 105, botY + 6);
+    ctx.fillText('ip=' + cycle.ip[sIdx].toFixed(1) + 'A', plotX + plotW - 82, botY + 6);
     ctx.fillStyle = C.vgs;
-    ctx.fillText((isDcToAc ? 'im,p=' : 'im,s=') + imArr[sIdx].toFixed(2) + 'A', plotX + plotW - 8, botY + 6);
+    ctx.fillText((isDcToAc ? 'im,p=' : 'im,s=') + imArr[sIdx].toFixed(2) + 'A', plotX + plotW - 6, botY + 6);
 
     // X-axis labels (0.0Ts .. 2.0Ts)
     var TsUs = (1e6 / (cycle.fsUsed || params.fs));
