@@ -20,7 +20,8 @@
     lossMode: 'inst',      // avg | inst
     playingHf: false,
     playingLf: false,
-    lastFrameTs: 0
+    lastFrameTs: 0,
+    topoHeight: 380
   };
 
   function $(id) {
@@ -576,6 +577,40 @@
     URL.revokeObjectURL(url);
   }
 
+  function applyTopoHeight(px, persist) {
+    var h = Math.min(Math.max(Math.round(px || 380), 240), 700);
+    state.topoHeight = h;
+
+    var viewport = $('topo-viewport');
+    var container = $('topology-container');
+    var svg = document.getElementById('dab-cyclo-svg');
+    if (viewport) viewport.style.height = h + 'px';
+    if ($('rng-topo-height')) $('rng-topo-height').value = String(h);
+    if ($('lbl-topo-height')) $('lbl-topo-height').textContent = h + 'px';
+
+    if (viewport && container && svg) {
+      var natW = h * (1240 / 474);
+      if (viewport.clientWidth > 0 && natW > viewport.clientWidth + 16) {
+        var wPx = Math.round(natW) + 'px';
+        svg.style.width = wPx;
+        svg.style.height = h + 'px';
+        container.style.width = wPx;
+        container.style.justifyContent = 'flex-start';
+      } else {
+        svg.style.width = '100%';
+        svg.style.height = '100%';
+        container.style.width = '100%';
+        container.style.justifyContent = 'center';
+      }
+    }
+
+    if (persist) {
+      try {
+        global.localStorage.setItem('dab_topo_height', String(h));
+      } catch (e) { /* ignore storage errors */ }
+    }
+  }
+
   function wireEvents() {
     // Sidebar tabs
     var sideBtns = document.querySelectorAll('[data-side-tab]');
@@ -971,13 +1006,65 @@
       }
     });
 
+    // Topology viewport resize slider, reset button & drag handle
+    if ($('rng-topo-height')) {
+      $('rng-topo-height').addEventListener('input', function () {
+        applyTopoHeight(parseFloat(this.value), true);
+      });
+    }
+    if ($('btn-topo-reset')) {
+      $('btn-topo-reset').addEventListener('click', function () {
+        applyTopoHeight(380, true);
+      });
+    }
+    if ($('topo-resize-handle')) {
+      var dragHandle = $('topo-resize-handle');
+      var draggingTopo = false;
+      var dragStartY = 0;
+      var dragStartH = 380;
+
+      dragHandle.addEventListener('pointerdown', function (e) {
+        draggingTopo = true;
+        dragStartY = e.clientY;
+        dragStartH = state.topoHeight;
+        dragHandle.classList.add('dragging');
+        if (dragHandle.setPointerCapture) dragHandle.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      });
+      dragHandle.addEventListener('pointermove', function (e) {
+        if (!draggingTopo) return;
+        applyTopoHeight(dragStartH + (e.clientY - dragStartY), false);
+      });
+      var endTopoDrag = function (e) {
+        if (!draggingTopo) return;
+        draggingTopo = false;
+        dragHandle.classList.remove('dragging');
+        if (dragHandle.releasePointerCapture && e && e.pointerId !== undefined) {
+          try { dragHandle.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+        }
+        applyTopoHeight(state.topoHeight, true);
+      };
+      dragHandle.addEventListener('pointerup', endTopoDrag);
+      dragHandle.addEventListener('pointercancel', endTopoDrag);
+      dragHandle.addEventListener('dblclick', function () {
+        applyTopoHeight(380, true);
+      });
+    }
+
     // Responsive redraw on resize
     window.addEventListener('resize', function () {
+      applyTopoHeight(state.topoHeight, false);
       renderAll(false);
     });
   }
 
   function bootstrap() {
+    try {
+      var savedH = parseFloat(global.localStorage.getItem('dab_topo_height'));
+      if (isFinite(savedH) && savedH >= 240 && savedH <= 700) {
+        state.topoHeight = Math.round(savedH);
+      }
+    } catch (e) { /* ignore */ }
     state.params = Presets.createParams(state.activePresetId);
     populatePresets();
     populateDeviceSelects();
@@ -987,6 +1074,7 @@
       setWaveTab('device');
       selectSwitch(sw);
     });
+    applyTopoHeight(state.topoHeight, false);
     syncInputsFromParams();
     wireEvents();
     recomputeAll();

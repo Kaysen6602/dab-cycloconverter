@@ -523,6 +523,12 @@
         <div class="card-header">
           <h2 class="card-title">主拓扑与实时器件开关 / 体二极管导通状态</h2>
           <div class="card-controls">
+            <div class="topo-size-ctrl" title="调节主拓扑显示高度（也可按住拓扑框底边上下拖动）">
+              <span>拓扑尺寸</span>
+              <input type="range" id="rng-topo-height" min="240" max="700" step="10" value="380">
+              <span class="mono" id="lbl-topo-height">380px</span>
+              <button type="button" class="btn-mini" id="btn-topo-reset">还原</button>
+            </div>
             <div class="legend-strip">
               <span><i class="leg-dot" style="background:#10b981"></i>MOS正向导通</span>
               <span><i class="leg-dot" style="background:#06b6d4"></i>MOS反向同步</span>
@@ -534,8 +540,14 @@
         </div>
 
         <div class="topo-wrap">
-          <div id="topology-container"></div>
+          <div class="topo-viewport" id="topo-viewport">
+            <div id="topology-container"></div>
+          </div>
           <div id="topo-tooltip" class="topo-tooltip hidden"></div>
+          <div class="topo-resize-handle" id="topo-resize-handle" title="按住上下拖动自由调节主拓扑框大小">
+            <span class="topo-resize-grip"></span>
+            <span class="topo-resize-hint">按住上下拖动调节主拓扑大小（双击还原）</span>
+          </div>
         </div>
 
         <div class="topo-footer">
