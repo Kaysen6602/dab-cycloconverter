@@ -4,7 +4,7 @@
   var DABCyclo = global.DABCyclo = global.DABCyclo || {};
 
   var PLOT_PAD = { left: 66, right: 20, top: 20, bottom: 26 };
-  var HF_PAD = { left: 56, right: 56, top: 20, bottom: 26 };
+  var HF_PAD = { left: 56, right: 56, top: 28, bottom: 26 };
 
   function getThemeColors() {
     var isLight = document.documentElement.getAttribute('data-theme') === 'light';
@@ -203,7 +203,7 @@
 
     var plotX = HF_PAD.left;
     var plotW = W - HF_PAD.left - HF_PAD.right;
-    var gap = 22;
+    var gap = 30;
     var subH = Math.floor((H - HF_PAD.top - HF_PAD.bottom - gap) / 2);
     var topY = HF_PAD.top;
     var botY = topY + subH + gap;
@@ -260,15 +260,6 @@
     drawRightAxisTicks(ctx, plotX, topY, plotW, subH, vSecLim[0], vSecLim[1], C.vcd);
     drawCycleDivider(ctx, plotX, topY, plotW, subH, C);
 
-    ctx.font = '600 10.5px system-ui, -apple-system, sans-serif';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = C.vab;
-    ctx.textAlign = 'left';
-    ctx.fillText('左轴:原边 vab(V)', plotX, topY - 14);
-    ctx.fillStyle = C.vcd;
-    ctx.textAlign = 'right';
-    ctx.fillText('右轴:副边 vcd / vCr(V)', plotX + plotW, topY - 14);
-
     plotSeries(ctx, plotX, topY, plotW, subH, cycle.vab, vPriLim[0], vPriLim[1], C.vab, 2.0, false, cycles);
     plotSeries(ctx, plotX, topY, plotW, subH, cycle.vcd, vSecLim[0], vSecLim[1], C.vcd, 1.9, false, cycles);
     if (showVcr) {
@@ -280,15 +271,6 @@
     drawGridBox(ctx, plotX, botY, plotW, subH, C, iPriLim[0], iPriLim[1], '', C.isRef);
     drawRightAxisTicks(ctx, plotX, botY, plotW, subH, iSecLim[0], iSecLim[1], C.il);
     drawCycleDivider(ctx, plotX, botY, plotW, subH, C);
-
-    ctx.font = '600 10.5px system-ui, -apple-system, sans-serif';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = C.isRef;
-    ctx.textAlign = 'left';
-    ctx.fillText(isDcToAc ? '左轴:原边 ip / im,p(A)' : '左轴:原边 ip(A)', plotX, botY - 14);
-    ctx.fillStyle = C.il;
-    ctx.textAlign = 'right';
-    ctx.fillText(isDcToAc ? '右轴:副边 ir(A)' : '右轴:副边 ir / im,s(A)', plotX + plotW, botY - 14);
 
     if (showIdc) {
       plotSeries(ctx, plotX, botY, plotW, subH, cycle.idc, iPriLim[0], iPriLim[1], C.idc, 1.3, false, cycles);
@@ -304,50 +286,95 @@
     plotSeries(ctx, plotX, botY, plotW, subH, cycle.ir, iSecLim[0], iSecLim[1], C.il, 2.3, false, cycles);
     drawCursorLine(ctx, plotX, botY, plotW, subH, tauCursor * 0.5, C, 1.0);
 
-    // Cursor value badges (Left-aligned for Primary, Right-aligned for Secondary)
-    var sIdx = Math.min(Math.max(Math.floor((tauCursor % 1) * N), 0), N - 1);
-    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    // Hover crosshair & marker dots when mouse hovers over oscilloscope
+    var hoverTau = (options && typeof options.hoverTau === 'number' && isFinite(options.hoverTau)) ? options.hoverTau : null;
+    if (hoverTau !== null) {
+      var hx = plotX + (hoverTau * 0.5) * plotW;
+      var hIdx = Math.min(Math.max(Math.floor((hoverTau % 1) * N), 0), N - 1);
+      ctx.save();
+      ctx.strokeStyle = C.textStrong;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(hx, topY);
+      ctx.lineTo(hx, topY + subH);
+      ctx.moveTo(hx, botY);
+      ctx.lineTo(hx, botY + subH);
+      ctx.stroke();
+      ctx.restore();
+
+      var drawDot = function (boxY, val, lim, col) {
+        var py = boxY + subH * (1 - (val - lim[0]) / (lim[1] - lim[0]));
+        if (py < boxY || py > boxY + subH) return;
+        ctx.beginPath();
+        ctx.arc(hx, py, 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = col;
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = C.bg;
+        ctx.stroke();
+      };
+      drawDot(topY, cycle.vab[hIdx], vPriLim, C.vab);
+      drawDot(topY, cycle.vcd[hIdx], vSecLim, C.vcd);
+      if (showVcr) drawDot(topY, cycle.vcr[hIdx], vSecLim, C.dPhi);
+      drawDot(botY, cycle.ip[hIdx], iPriLim, C.isRef);
+      drawDot(botY, cycle.ir[hIdx], iSecLim, C.il);
+      if (showIm) {
+        if (isDcToAc) drawDot(botY, cycle.imp[hIdx], iPriLim, C.vgs);
+        else drawDot(botY, cycle.ims[hIdx], iSecLim, C.vgs);
+      }
+      if (showIdc) drawDot(botY, cycle.idc[hIdx], iPriLim, C.idc);
+    }
+
+    // Outside-top real-time values (above each box so waveforms never cover them)
+    var dispTau = hoverTau !== null ? hoverTau : tauCursor;
+    var sIdx = Math.min(Math.max(Math.floor((dispTau % 1) * N), 0), N - 1);
+    ctx.font = '600 10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.textBaseline = 'top';
 
+    // Above voltage box (y = topY - 17): Left=Primary, Right=Secondary
     ctx.textAlign = 'left';
     ctx.fillStyle = C.vab;
-    ctx.fillText('vab=' + cycle.vab[sIdx].toFixed(0) + 'V', plotX + 6, topY + 5);
+    ctx.fillText('左(原边): vab=' + cycle.vab[sIdx].toFixed(0) + 'V', plotX, topY - 17);
 
-    ctx.textAlign = 'right';
-    var vcrTxt = showVcr ? ('vCr=' + cycle.vcr[sIdx].toFixed(0) + 'V') : '';
-    var vcdTxt = 'vcd=' + cycle.vcd[sIdx].toFixed(0) + 'V';
-    var vRightX = plotX + plotW - 6;
-    if (vcrTxt) {
-      ctx.fillStyle = C.dPhi;
-      ctx.fillText(vcrTxt, vRightX, topY + 5);
-      vRightX -= ctx.measureText(vcrTxt).width + 10;
-    }
-    ctx.fillStyle = C.vcd;
-    ctx.fillText(vcdTxt, vRightX, topY + 5);
+    var drawRightSegments = function (yPos, segs) {
+      var rx = plotX + plotW;
+      ctx.textAlign = 'right';
+      for (var si = segs.length - 1; si >= 0; si--) {
+        ctx.fillStyle = segs[si].color;
+        ctx.fillText(segs[si].text, rx, yPos);
+        rx -= ctx.measureText(segs[si].text).width + 8;
+      }
+    };
+    var drawLeftSegments = function (yPos, segs) {
+      var lx = plotX;
+      ctx.textAlign = 'left';
+      for (var si = 0; si < segs.length; si++) {
+        ctx.fillStyle = segs[si].color;
+        ctx.fillText(segs[si].text, lx, yPos);
+        lx += ctx.measureText(segs[si].text).width + 8;
+      }
+    };
 
-    var ipTxt = 'ip=' + cycle.ip[sIdx].toFixed(1) + 'A';
-    var impTxt = (showIm && isDcToAc) ? ('im,p=' + cycle.imp[sIdx].toFixed(2) + 'A') : '';
-    var iLeftX = plotX + 6;
-    ctx.textAlign = 'left';
-    ctx.fillStyle = C.isRef;
-    ctx.fillText(ipTxt, iLeftX, botY + 5);
-    if (impTxt) {
-      iLeftX += ctx.measureText(ipTxt).width + 10;
-      ctx.fillStyle = C.vgs;
-      ctx.fillText(impTxt, iLeftX, botY + 5);
-    }
+    var vRightSegs = [
+      { text: '右(副边): vcd=' + cycle.vcd[sIdx].toFixed(0) + 'V', color: C.vcd }
+    ];
+    if (showVcr) vRightSegs.push({ text: 'vCr=' + cycle.vcr[sIdx].toFixed(0) + 'V', color: C.dPhi });
+    drawRightSegments(topY - 17, vRightSegs);
 
-    var irTxt = 'ir=' + cycle.ir[sIdx].toFixed(1) + 'A';
-    var imsTxt = (showIm && !isDcToAc) ? ('im,s=' + cycle.ims[sIdx].toFixed(2) + 'A') : '';
-    var iRightX = plotX + plotW - 6;
-    ctx.textAlign = 'right';
-    if (imsTxt) {
-      ctx.fillStyle = C.vgs;
-      ctx.fillText(imsTxt, iRightX, botY + 5);
-      iRightX -= ctx.measureText(imsTxt).width + 10;
-    }
-    ctx.fillStyle = C.il;
-    ctx.fillText(irTxt, iRightX, botY + 5);
+    // Above current box (y = botY - 17): Left=Primary, Right=Secondary
+    var iLeftSegs = [
+      { text: '左(原边): ip=' + cycle.ip[sIdx].toFixed(1) + 'A', color: C.isRef }
+    ];
+    if (showIm && isDcToAc) iLeftSegs.push({ text: 'im,p=' + cycle.imp[sIdx].toFixed(2) + 'A', color: C.vgs });
+    if (showIdc) iLeftSegs.push({ text: 'idc=' + cycle.idc[sIdx].toFixed(1) + 'A', color: C.idc });
+    drawLeftSegments(botY - 17, iLeftSegs);
+
+    var iRightSegs = [
+      { text: '右(副边): ir=' + cycle.ir[sIdx].toFixed(1) + 'A', color: C.il }
+    ];
+    if (showIm && !isDcToAc) iRightSegs.push({ text: 'im,s=' + cycle.ims[sIdx].toFixed(2) + 'A', color: C.vgs });
+    drawRightSegments(botY - 17, iRightSegs);
 
     // X-axis labels (0.0Ts .. 2.0Ts)
     var TsUs = (1e6 / (cycle.fsUsed || params.fs));
@@ -718,9 +745,41 @@
     });
   }
 
+  function formatHfTooltipHtml(cycle, params, hoverTau, options) {
+    if (!cycle) return '';
+    var C = getThemeColors();
+    var N = cycle.N;
+    var idx = Math.min(Math.max(Math.floor((hoverTau % 1) * N), 0), N - 1);
+    var isDcToAc = params.dir >= 0;
+    var showVcr = !options || options.showVcr !== false;
+    var showIm = !options || options.showIm !== false;
+    var showIdc = options && options.showIdc;
+    var TsUs = 1e6 / (cycle.fsUsed || params.fs);
+    var tUs = (hoverTau * TsUs).toFixed(2);
+
+    var row = function (color, label, val) {
+      return '<div class="scope-tip-row"><span><i class="scope-tip-dot" style="background:' + color + '"></i>' + label + '</span><strong>' + val + '</strong></div>';
+    };
+
+    var html = '<div class="scope-tip-head">τ = ' + hoverTau.toFixed(3) + ' Ts (' + tUs + ' µs)</div>';
+    html += '<div class="scope-tip-group">原边 (左轴)</div>';
+    html += row(C.vab, '原边方波 vab', cycle.vab[idx].toFixed(1) + ' V');
+    html += row(C.isRef, '原边电流 ip', cycle.ip[idx].toFixed(2) + ' A');
+    if (showIm && isDcToAc) html += row(C.vgs, '原边励磁 im,p', cycle.imp[idx].toFixed(2) + ' A');
+    if (showIdc) html += row(C.idc, '直流电流 idc', cycle.idc[idx].toFixed(2) + ' A');
+
+    html += '<div class="scope-tip-group">副边 (右轴)</div>';
+    html += row(C.vcd, '副边方波 vcd', cycle.vcd[idx].toFixed(1) + ' V');
+    if (showVcr) html += row(C.dPhi, '谐振电容 vCr', cycle.vcr[idx].toFixed(1) + ' V');
+    html += row(C.il, '谐振电流 ir', cycle.ir[idx].toFixed(2) + ' A');
+    if (showIm && !isDcToAc) html += row(C.vgs, '副边励磁 im,s', cycle.ims[idx].toFixed(2) + ' A');
+    return html;
+  }
+
   DABCyclo.Waveforms = {
     HF_PAD: HF_PAD,
     renderHfOscilloscope: renderHfOscilloscope,
+    formatHfTooltipHtml: formatHfTooltipHtml,
     renderStateMatrix: renderStateMatrix,
     renderDeviceInspector: renderDeviceInspector,
     renderLineCycle: renderLineCycle,

@@ -21,7 +21,8 @@
     playingHf: false,
     playingLf: false,
     lastFrameTs: 0,
-    topoHeight: 380
+    topoHeight: 380,
+    hfHoverTau: null
   };
 
   function $(id) {
@@ -453,17 +454,22 @@
     }
   }
 
+  function getHfScopeOptions() {
+    return {
+      showVcr: $('chk-show-vcr') ? $('chk-show-vcr').checked : true,
+      showIm: $('chk-show-im') ? $('chk-show-im').checked : true,
+      showIdc: $('chk-show-idc') ? $('chk-show-idc').checked : false,
+      hoverTau: state.hfHoverTau
+    };
+  }
+
   function renderWaveTab() {
     var p = state.params;
     var cyc = state.cycle;
     if (!cyc) return;
 
     if (state.activeWaveTab === 'hf') {
-      Waveforms.renderHfOscilloscope($('canvas-hf-scope'), cyc, p, state.tauCursor, {
-        showVcr: $('chk-show-vcr') ? $('chk-show-vcr').checked : true,
-        showIm: $('chk-show-im') ? $('chk-show-im').checked : true,
-        showIdc: $('chk-show-idc') ? $('chk-show-idc').checked : false
-      });
+      Waveforms.renderHfOscilloscope($('canvas-hf-scope'), cyc, p, state.tauCursor, getHfScopeOptions());
       Waveforms.renderStateMatrix($('canvas-mos-states'), cyc, state.tauCursor, null);
     } else if (state.activeWaveTab === 'device') {
       Waveforms.renderDeviceInspector($('canvas-dev-inspector'), cyc, p, state.selectedSwitch, state.tauCursor % 1);
@@ -563,18 +569,16 @@
 
   function stepLf(dir) {
     if (state.playingLf) togglePlayLf();
-    var fsUsed = (state.cycle && state.cycle.fsUsed) ? state.cycle.fsUsed : state.params.fs;
-    var dTheta = 360 * (state.params.fg || 50) / Math.max(fsUsed, 1000);
+    var stepDeg = 10;
     var baseTheta = state.params.useFrozenPoint && state.cycle ? state.cycle.mod.thetaDeg : state.params.thetaDeg;
-    var nextDeg = (baseTheta + dir * dTheta) % 360;
-    if (nextDeg <= 0) nextDeg += 360;
-    if (nextDeg < 0.01) nextDeg = 0.01;
-    if (nextDeg > 359.99) nextDeg = 359.99;
+    var nextDeg = (((baseTheta + dir * stepDeg) % 360) + 360) % 360;
+    nextDeg = Math.round(nextDeg * 100) / 100;
     state.params.useFrozenPoint = false;
     state.params.opPointPreset = 'custom';
     state.params.thetaDeg = nextDeg;
-    if ($('num-theta')) $('num-theta').value = nextDeg.toFixed(2);
-    if ($('rng-theta')) $('rng-theta').value = nextDeg.toFixed(2);
+    var thetaStr = Math.abs(nextDeg - Math.round(nextDeg)) > 1e-3 ? nextDeg.toFixed(1) : String(Math.round(nextDeg));
+    if ($('num-theta')) $('num-theta').value = thetaStr;
+    if ($('rng-theta')) $('rng-theta').value = thetaStr;
     recomputeAngleOnly();
   }
 
@@ -963,6 +967,58 @@
       state.tauCursor = Math.min(Math.max(frac * 2, 0), 1.998);
       renderAll(false);
     }, Waveforms.HF_PAD);
+
+    // Mouse hover crosshair & floating real-time tooltip on HF oscilloscope
+    (function () {
+      var hfCanvas = $('canvas-hf-scope');
+      var hfPane = $('hf-scope-pane');
+      var hfTip = $('hf-scope-tooltip');
+      if (!hfCanvas || !hfPane || !hfTip) return;
+
+      function hideHfHover() {
+        hfTip.classList.add('hidden');
+        if (state.hfHoverTau !== null) {
+          state.hfHoverTau = null;
+          if (state.activeWaveTab === 'hf' && state.cycle) {
+            Waveforms.renderHfOscilloscope(hfCanvas, state.cycle, state.params, state.tauCursor, getHfScopeOptions());
+          }
+        }
+      }
+
+      hfCanvas.addEventListener('mousemove', function (e) {
+        if (!state.cycle || state.activeWaveTab !== 'hf') return;
+        var rect = hfCanvas.getBoundingClientRect();
+        var pad = Waveforms.HF_PAD;
+        var plotW = rect.width - pad.left - pad.right;
+        var localX = e.clientX - rect.left;
+        var localY = e.clientY - rect.top;
+        if (plotW <= 10 || localX < pad.left || localX > rect.width - pad.right ||
+            localY < pad.top || localY > rect.height - pad.bottom) {
+          hideHfHover();
+          return;
+        }
+        var frac = (localX - pad.left) / plotW;
+        var hoverTau = Math.min(Math.max(frac * 2, 0), 1.999);
+        state.hfHoverTau = hoverTau;
+        var opts = getHfScopeOptions();
+        Waveforms.renderHfOscilloscope(hfCanvas, state.cycle, state.params, state.tauCursor, opts);
+
+        hfTip.innerHTML = Waveforms.formatHfTooltipHtml(state.cycle, state.params, hoverTau, opts);
+        hfTip.classList.remove('hidden');
+
+        var paneRect = hfPane.getBoundingClientRect();
+        var tipW = hfTip.offsetWidth || 205;
+        var tipH = hfTip.offsetHeight || 165;
+        var tx = e.clientX - paneRect.left + 14;
+        var ty = e.clientY - paneRect.top + 12;
+        if (tx + tipW > paneRect.width - 6) tx = e.clientX - paneRect.left - tipW - 14;
+        if (ty + tipH > paneRect.height - 4) ty = e.clientY - paneRect.top - tipH - 12;
+        hfTip.style.left = Math.max(6, tx) + 'px';
+        hfTip.style.top = Math.max(6, ty) + 'px';
+      });
+
+      hfCanvas.addEventListener('mouseleave', hideHfHover);
+    })();
     Waveforms.attachScrubber($('canvas-mos-states'), function (frac) {
       state.tauCursor = Math.min(Math.max(frac * 2, 0), 1.998);
       renderAll(false);

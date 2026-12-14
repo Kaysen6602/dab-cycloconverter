@@ -1212,6 +1212,7 @@ html, body {
 
 .wave-split-pane {
   min-width: 0;
+  position: relative;
 }
 
 .wave-split-title {
@@ -1231,16 +1232,69 @@ html, body {
 
 .canvas-hf {
   width: 100%;
-  height: 295px;
+  height: 320px;
   display: block;
   cursor: crosshair;
 }
 
 .canvas-states {
   width: 100%;
-  height: 295px;
+  height: 320px;
   display: block;
   cursor: crosshair;
+}
+
+.scope-tooltip {
+  position: absolute;
+  z-index: 35;
+  min-width: 196px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 7px 10px;
+  box-shadow: var(--shadow);
+  pointer-events: none;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.scope-tip-head {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--text-main);
+  padding-bottom: 4px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.scope-tip-group {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-dim);
+  margin-top: 3px;
+  margin-bottom: 1px;
+}
+
+.scope-tip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--text-muted);
+}
+
+.scope-tip-row strong {
+  font-family: var(--font-mono);
+  color: var(--text-main);
+}
+
+.scope-tip-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  margin-right: 5px;
+  vertical-align: middle;
 }
 
 .canvas-inspector {
