@@ -4,6 +4,7 @@
   var DABCyclo = global.DABCyclo = global.DABCyclo || {};
 
   var PLOT_PAD = { left: 66, right: 20, top: 20, bottom: 26 };
+  var HF_PAD = { left: 56, right: 56, top: 20, bottom: 26 };
 
   function getThemeColors() {
     var isLight = document.documentElement.getAttribute('data-theme') === 'light';
@@ -67,7 +68,12 @@
     return [-lim, lim];
   }
 
-  function drawGridBox(ctx, x, y, w, h, C, yMin, yMax, unitLabel) {
+  function fmtAxisVal(val) {
+    var a = Math.abs(val);
+    return a >= 100 ? val.toFixed(0) : (a >= 10 ? val.toFixed(1) : val.toFixed(2));
+  }
+
+  function drawGridBox(ctx, x, y, w, h, C, yMin, yMax, unitLabel, leftTickColor) {
     ctx.fillStyle = C.bg;
     ctx.fillRect(x, y, w, h);
 
@@ -90,12 +96,11 @@
       ctx.stroke();
 
       var val = yMax - ((yMax - yMin) * j) / 4;
-      ctx.fillStyle = C.text;
+      ctx.fillStyle = leftTickColor || C.text;
       ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      var lbl = Math.abs(val) >= 100 ? val.toFixed(0) : (Math.abs(val) >= 10 ? val.toFixed(1) : val.toFixed(2));
-      ctx.fillText(lbl, x - 8, gy);
+      ctx.fillText(fmtAxisVal(val), x - 6, gy);
     }
 
     // Zero line highlight
@@ -119,6 +124,18 @@
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       ctx.fillText(unitLabel, x + 8, y + 6);
+    }
+  }
+
+  function drawRightAxisTicks(ctx, x, y, w, h, yMin, yMax, color) {
+    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = color;
+    for (var j = 0; j <= 4; j++) {
+      var gy = y + (h * j) / 4;
+      var val = yMax - ((yMax - yMin) * j) / 4;
+      ctx.fillText(fmtAxisVal(val), x + w + 6, gy);
     }
   }
 
@@ -173,7 +190,7 @@
     ctx.restore();
   }
 
-  // 1. HF Oscilloscope Canvas (2 Switching Cycles: 0 .. 2Ts)
+  // 1. HF Oscilloscope Canvas (2 Switching Cycles: 0 .. 2Ts, Dual Y-Axes: Left=Primary, Right=Secondary)
   function renderHfOscilloscope(canvas, cycle, params, tauCursor, options) {
     var setup = setupCanvas(canvas);
     if (!setup || !cycle) return;
@@ -184,93 +201,153 @@
     ctx.fillStyle = C.bg;
     ctx.fillRect(0, 0, W, H);
 
-    var plotX = PLOT_PAD.left;
-    var plotW = W - PLOT_PAD.left - PLOT_PAD.right;
+    var plotX = HF_PAD.left;
+    var plotW = W - HF_PAD.left - HF_PAD.right;
     var gap = 22;
-    var subH = Math.floor((H - PLOT_PAD.top - PLOT_PAD.bottom - gap) / 2);
-    var topY = PLOT_PAD.top;
+    var subH = Math.floor((H - HF_PAD.top - HF_PAD.bottom - gap) / 2);
+    var topY = HF_PAD.top;
     var botY = topY + subH + gap;
 
     var N = cycle.N;
     var cycles = 2;
-    var nvcd = new Float64Array(N);
     var isDcToAc = params.dir >= 0;
-    var imArr = isDcToAc ? cycle.imp : cycle.ims;
     var showVcr = !options || options.showVcr !== false;
     var showIm = !options || options.showIm !== false;
     var showIdc = options && options.showIdc;
-    var vMin = 1e9, vMax = -1e9, iMin = 1e9, iMax = -1e9;
+
+    var vPriMin = 1e9, vPriMax = -1e9;
+    var vSecMin = 1e9, vSecMax = -1e9;
+    var iPriMin = 1e9, iPriMax = -1e9;
+    var iSecMin = 1e9, iSecMax = -1e9;
 
     for (var j = 0; j < N; j++) {
-      var v1 = cycle.vab[j];
-      var v2 = params.n * cycle.vcd[j];
-      nvcd[j] = v2;
-      if (v1 < vMin) vMin = v1; if (v1 > vMax) vMax = v1;
-      if (v2 < vMin) vMin = v2; if (v2 > vMax) vMax = v2;
+      var vp = cycle.vab[j];
+      if (vp < vPriMin) vPriMin = vp; if (vp > vPriMax) vPriMax = vp;
+
+      var vs = cycle.vcd[j];
+      if (vs < vSecMin) vSecMin = vs; if (vs > vSecMax) vSecMax = vs;
       if (showVcr) {
         var vc = cycle.vcr[j];
-        if (vc < vMin) vMin = vc; if (vc > vMax) vMax = vc;
+        if (vc < vSecMin) vSecMin = vc; if (vc > vSecMax) vSecMax = vc;
       }
 
-      var i1 = cycle.ir[j];
-      var i2 = cycle.ip[j];
-      if (i1 < iMin) iMin = i1; if (i1 > iMax) iMax = i1;
-      if (i2 < iMin) iMin = i2; if (i2 > iMax) iMax = i2;
-      if (showIm) {
-        var imv = imArr[j];
-        if (imv < iMin) iMin = imv; if (imv > iMax) iMax = imv;
+      var ipVal = cycle.ip[j];
+      if (ipVal < iPriMin) iPriMin = ipVal; if (ipVal > iPriMax) iPriMax = ipVal;
+      if (showIm && isDcToAc) {
+        var impVal = cycle.imp[j];
+        if (impVal < iPriMin) iPriMin = impVal; if (impVal > iPriMax) iPriMax = impVal;
       }
       if (showIdc) {
-        var idc = cycle.idc[j];
-        if (idc < iMin) iMin = idc; if (idc > iMax) iMax = idc;
+        var idcVal = cycle.idc[j];
+        if (idcVal < iPriMin) iPriMin = idcVal; if (idcVal > iPriMax) iPriMax = idcVal;
+      }
+
+      var irVal = cycle.ir[j];
+      if (irVal < iSecMin) iSecMin = irVal; if (irVal > iSecMax) iSecMax = irVal;
+      if (showIm && !isDcToAc) {
+        var imsVal = cycle.ims[j];
+        if (imsVal < iSecMin) iSecMin = imsVal; if (imsVal > iSecMax) iSecMax = imsVal;
       }
     }
 
-    var vLim = niceRange(vMin, vMax, 0.18);
-    var iLim = niceRange(iMin, iMax, 0.20);
+    var vPriLim = niceRange(vPriMin, vPriMax, 0.22);
+    var vSecLim = niceRange(vSecMin, vSecMax, 0.20);
+    var iPriLim = niceRange(iPriMin, iPriMax, 0.20);
+    var iSecLim = niceRange(iSecMin, iSecMax, 0.20);
 
-    // Top subplot: Voltages (2Ts)
-    drawGridBox(ctx, plotX, topY, plotW, subH, C, vLim[0], vLim[1], 'vab / n·vcd / vCr (V · 2Ts)');
+    // Top subplot: Voltages (Left = Primary vab, Right = Secondary vcd & vCr)
+    drawGridBox(ctx, plotX, topY, plotW, subH, C, vPriLim[0], vPriLim[1], '', C.vab);
+    drawRightAxisTicks(ctx, plotX, topY, plotW, subH, vSecLim[0], vSecLim[1], C.vcd);
     drawCycleDivider(ctx, plotX, topY, plotW, subH, C);
-    plotSeries(ctx, plotX, topY, plotW, subH, cycle.vab, vLim[0], vLim[1], C.vab, 2.0, false, cycles);
-    plotSeries(ctx, plotX, topY, plotW, subH, nvcd, vLim[0], vLim[1], C.vcd, 1.9, false, cycles);
+
+    ctx.font = '600 10.5px system-ui, -apple-system, sans-serif';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = C.vab;
+    ctx.textAlign = 'left';
+    ctx.fillText('左轴:原边 vab(V)', plotX, topY - 14);
+    ctx.fillStyle = C.vcd;
+    ctx.textAlign = 'right';
+    ctx.fillText('右轴:副边 vcd / vCr(V)', plotX + plotW, topY - 14);
+
+    plotSeries(ctx, plotX, topY, plotW, subH, cycle.vab, vPriLim[0], vPriLim[1], C.vab, 2.0, false, cycles);
+    plotSeries(ctx, plotX, topY, plotW, subH, cycle.vcd, vSecLim[0], vSecLim[1], C.vcd, 1.9, false, cycles);
     if (showVcr) {
-      plotSeries(ctx, plotX, topY, plotW, subH, cycle.vcr, vLim[0], vLim[1], C.dPhi, 1.9, true, cycles);
+      plotSeries(ctx, plotX, topY, plotW, subH, cycle.vcr, vSecLim[0], vSecLim[1], C.dPhi, 1.9, true, cycles);
     }
     drawCursorLine(ctx, plotX, topY, plotW, subH, tauCursor * 0.5, C, 1.0);
 
-    // Bottom subplot: Resonant & Bridge Currents (2Ts)
-    drawGridBox(ctx, plotX, botY, plotW, subH, C, iLim[0], iLim[1], '电流 ir(绿) · ip(粉) · im(蓝) (A · 2Ts)');
+    // Bottom subplot: Currents (Left = Primary ip / imp / idc, Right = Secondary ir / ims)
+    drawGridBox(ctx, plotX, botY, plotW, subH, C, iPriLim[0], iPriLim[1], '', C.isRef);
+    drawRightAxisTicks(ctx, plotX, botY, plotW, subH, iSecLim[0], iSecLim[1], C.il);
     drawCycleDivider(ctx, plotX, botY, plotW, subH, C);
+
+    ctx.font = '600 10.5px system-ui, -apple-system, sans-serif';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = C.isRef;
+    ctx.textAlign = 'left';
+    ctx.fillText(isDcToAc ? '左轴:原边 ip / im,p(A)' : '左轴:原边 ip(A)', plotX, botY - 14);
+    ctx.fillStyle = C.il;
+    ctx.textAlign = 'right';
+    ctx.fillText(isDcToAc ? '右轴:副边 ir(A)' : '右轴:副边 ir / im,s(A)', plotX + plotW, botY - 14);
+
     if (showIdc) {
-      plotSeries(ctx, plotX, botY, plotW, subH, cycle.idc, iLim[0], iLim[1], C.idc, 1.3, false, cycles);
+      plotSeries(ctx, plotX, botY, plotW, subH, cycle.idc, iPriLim[0], iPriLim[1], C.idc, 1.3, false, cycles);
     }
     if (showIm) {
-      plotSeries(ctx, plotX, botY, plotW, subH, imArr, iLim[0], iLim[1], C.vgs, 1.5, true, cycles);
+      if (isDcToAc) {
+        plotSeries(ctx, plotX, botY, plotW, subH, cycle.imp, iPriLim[0], iPriLim[1], C.vgs, 1.5, true, cycles);
+      } else {
+        plotSeries(ctx, plotX, botY, plotW, subH, cycle.ims, iSecLim[0], iSecLim[1], C.vgs, 1.5, true, cycles);
+      }
     }
-    plotSeries(ctx, plotX, botY, plotW, subH, cycle.ip, iLim[0], iLim[1], C.isRef, 1.8, true, cycles);
-    plotSeries(ctx, plotX, botY, plotW, subH, cycle.ir, iLim[0], iLim[1], C.il, 2.3, false, cycles);
+    plotSeries(ctx, plotX, botY, plotW, subH, cycle.ip, iPriLim[0], iPriLim[1], C.isRef, 1.8, true, cycles);
+    plotSeries(ctx, plotX, botY, plotW, subH, cycle.ir, iSecLim[0], iSecLim[1], C.il, 2.3, false, cycles);
     drawCursorLine(ctx, plotX, botY, plotW, subH, tauCursor * 0.5, C, 1.0);
 
-    // Cursor value badges
+    // Cursor value badges (Left-aligned for Primary, Right-aligned for Secondary)
     var sIdx = Math.min(Math.max(Math.floor((tauCursor % 1) * N), 0), N - 1);
     ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-    ctx.textAlign = 'right';
     ctx.textBaseline = 'top';
 
+    ctx.textAlign = 'left';
     ctx.fillStyle = C.vab;
-    ctx.fillText('vab=' + cycle.vab[sIdx].toFixed(0) + 'V', plotX + plotW - 148, topY + 6);
-    ctx.fillStyle = C.vcd;
-    ctx.fillText('n·vcd=' + nvcd[sIdx].toFixed(0) + 'V', plotX + plotW - 72, topY + 6);
-    ctx.fillStyle = C.dPhi;
-    ctx.fillText('vCr=' + cycle.vcr[sIdx].toFixed(0) + 'V', plotX + plotW - 6, topY + 6);
+    ctx.fillText('vab=' + cycle.vab[sIdx].toFixed(0) + 'V', plotX + 6, topY + 5);
 
-    ctx.fillStyle = C.il;
-    ctx.fillText('ir=' + cycle.ir[sIdx].toFixed(1) + 'A', plotX + plotW - 148, botY + 6);
+    ctx.textAlign = 'right';
+    var vcrTxt = showVcr ? ('vCr=' + cycle.vcr[sIdx].toFixed(0) + 'V') : '';
+    var vcdTxt = 'vcd=' + cycle.vcd[sIdx].toFixed(0) + 'V';
+    var vRightX = plotX + plotW - 6;
+    if (vcrTxt) {
+      ctx.fillStyle = C.dPhi;
+      ctx.fillText(vcrTxt, vRightX, topY + 5);
+      vRightX -= ctx.measureText(vcrTxt).width + 10;
+    }
+    ctx.fillStyle = C.vcd;
+    ctx.fillText(vcdTxt, vRightX, topY + 5);
+
+    var ipTxt = 'ip=' + cycle.ip[sIdx].toFixed(1) + 'A';
+    var impTxt = (showIm && isDcToAc) ? ('im,p=' + cycle.imp[sIdx].toFixed(2) + 'A') : '';
+    var iLeftX = plotX + 6;
+    ctx.textAlign = 'left';
     ctx.fillStyle = C.isRef;
-    ctx.fillText('ip=' + cycle.ip[sIdx].toFixed(1) + 'A', plotX + plotW - 82, botY + 6);
-    ctx.fillStyle = C.vgs;
-    ctx.fillText((isDcToAc ? 'im,p=' : 'im,s=') + imArr[sIdx].toFixed(2) + 'A', plotX + plotW - 6, botY + 6);
+    ctx.fillText(ipTxt, iLeftX, botY + 5);
+    if (impTxt) {
+      iLeftX += ctx.measureText(ipTxt).width + 10;
+      ctx.fillStyle = C.vgs;
+      ctx.fillText(impTxt, iLeftX, botY + 5);
+    }
+
+    var irTxt = 'ir=' + cycle.ir[sIdx].toFixed(1) + 'A';
+    var imsTxt = (showIm && !isDcToAc) ? ('im,s=' + cycle.ims[sIdx].toFixed(2) + 'A') : '';
+    var iRightX = plotX + plotW - 6;
+    ctx.textAlign = 'right';
+    if (imsTxt) {
+      ctx.fillStyle = C.vgs;
+      ctx.fillText(imsTxt, iRightX, botY + 5);
+      iRightX -= ctx.measureText(imsTxt).width + 10;
+    }
+    ctx.fillStyle = C.il;
+    ctx.fillText(irTxt, iRightX, botY + 5);
 
     // X-axis labels (0.0Ts .. 2.0Ts)
     var TsUs = (1e6 / (cycle.fsUsed || params.fs));
@@ -616,13 +693,14 @@
   }
 
   // Attach click & drag scrubbing to a canvas returning normalized x in [0, 1]
-  function attachScrubber(canvas, onChangeFrac) {
+  function attachScrubber(canvas, onChangeFrac, padOverride) {
     if (!canvas) return;
     var dragging = false;
+    var pad = padOverride || PLOT_PAD;
     function updateFromEvent(evt) {
       var rect = canvas.getBoundingClientRect();
-      var plotX = PLOT_PAD.left;
-      var plotW = Math.max(rect.width - PLOT_PAD.left - PLOT_PAD.right, 10);
+      var plotX = pad.left;
+      var plotW = Math.max(rect.width - pad.left - pad.right, 10);
       var frac = (evt.clientX - rect.left - plotX) / plotW;
       if (frac < 0) frac = 0;
       if (frac > 1) frac = 1;
@@ -641,6 +719,7 @@
   }
 
   DABCyclo.Waveforms = {
+    HF_PAD: HF_PAD,
     renderHfOscilloscope: renderHfOscilloscope,
     renderStateMatrix: renderStateMatrix,
     renderDeviceInspector: renderDeviceInspector,

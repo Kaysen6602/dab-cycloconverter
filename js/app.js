@@ -143,7 +143,7 @@
     setPair('num-dphi', 'rng-dphi', p.dPhi, 3);
     setPair('num-d1', 'rng-d1', p.d1, 2);
     setPair('num-d2', 'rng-d2', p.d2, 2);
-    setPair('num-theta', 'rng-theta', p.thetaDeg, 0);
+    setPair('num-theta', 'rng-theta', p.thetaDeg, Math.abs(p.thetaDeg - Math.round(p.thetaDeg)) > 1e-3 ? 2 : 0);
     setPair('num-tj', 'rng-tj', p.tj, 0);
 
     if ($('chk-var-fs')) $('chk-var-fs').checked = !!p.allowVarFs;
@@ -553,6 +553,31 @@
     if (state.playingLf) global.requestAnimationFrame(animationLoop);
   }
 
+  function stepHf(dir) {
+    if (state.playingHf) togglePlayHf();
+    var nextTau = Math.round(((state.tauCursor + dir * 0.02 + 2) % 2) * 1000) / 1000;
+    if (nextTau >= 1.999) nextTau = 1.998;
+    state.tauCursor = nextTau;
+    renderAll(false);
+  }
+
+  function stepLf(dir) {
+    if (state.playingLf) togglePlayLf();
+    var fsUsed = (state.cycle && state.cycle.fsUsed) ? state.cycle.fsUsed : state.params.fs;
+    var dTheta = 360 * (state.params.fg || 50) / Math.max(fsUsed, 1000);
+    var baseTheta = state.params.useFrozenPoint && state.cycle ? state.cycle.mod.thetaDeg : state.params.thetaDeg;
+    var nextDeg = (baseTheta + dir * dTheta) % 360;
+    if (nextDeg <= 0) nextDeg += 360;
+    if (nextDeg < 0.01) nextDeg = 0.01;
+    if (nextDeg > 359.99) nextDeg = 359.99;
+    state.params.useFrozenPoint = false;
+    state.params.opPointPreset = 'custom';
+    state.params.thetaDeg = nextDeg;
+    if ($('num-theta')) $('num-theta').value = nextDeg.toFixed(2);
+    if ($('rng-theta')) $('rng-theta').value = nextDeg.toFixed(2);
+    recomputeAngleOnly();
+  }
+
   function exportReportJson() {
     var payload = {
       exportedAt: new Date().toISOString(),
@@ -867,7 +892,7 @@
     bindPair('num-theta', 'rng-theta', null, function (v) {
       state.params.useFrozenPoint = false;
       state.params.opPointPreset = 'custom';
-      state.params.thetaDeg = Math.min(Math.max(v, 1), 359);
+      state.params.thetaDeg = Math.min(Math.max(v, 0.01), 359.99);
       recomputeAngleOnly();
     }, 1);
 
@@ -928,12 +953,16 @@
     });
     $('btn-play-hf').addEventListener('click', togglePlayHf);
     $('btn-play-lf').addEventListener('click', togglePlayLf);
+    if ($('btn-hf-prev')) $('btn-hf-prev').addEventListener('click', function () { stepHf(-1); });
+    if ($('btn-hf-next')) $('btn-hf-next').addEventListener('click', function () { stepHf(1); });
+    if ($('btn-lf-prev')) $('btn-lf-prev').addEventListener('click', function () { stepLf(-1); });
+    if ($('btn-lf-next')) $('btn-lf-next').addEventListener('click', function () { stepLf(1); });
 
     // Canvas Scrubbers (HF oscilloscope & 12-MOS PWM span 0..2Ts)
     Waveforms.attachScrubber($('canvas-hf-scope'), function (frac) {
       state.tauCursor = Math.min(Math.max(frac * 2, 0), 1.998);
       renderAll(false);
-    });
+    }, Waveforms.HF_PAD);
     Waveforms.attachScrubber($('canvas-mos-states'), function (frac) {
       state.tauCursor = Math.min(Math.max(frac * 2, 0), 1.998);
       renderAll(false);

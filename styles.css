@@ -1095,6 +1095,30 @@ html, body {
   color: #fff;
 }
 
+.play-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.step-btn {
+  padding: 4px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-panel);
+  color: var(--text-main);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.step-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .scrubber-slider {
   flex: 1;
   min-width: 160px;

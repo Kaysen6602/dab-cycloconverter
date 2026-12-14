@@ -282,11 +282,11 @@
             <div class="param-label-line">
               <span class="param-label">工频相角 θg</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-theta" type="number" min="0" max="360" step="1" value="90">
+                <input class="param-num" id="num-theta" type="number" min="0" max="360" step="0.01" value="90">
                 <span class="param-unit">°</span>
               </div>
             </div>
-            <input class="param-slider" id="rng-theta" type="range" min="1" max="359" step="1" value="90">
+            <input class="param-slider" id="rng-theta" type="range" min="0" max="360" step="0.01" value="90">
           </div>
         </div>
       </div>
@@ -552,8 +552,16 @@
 
         <div class="topo-footer">
           <div class="scrubber-bar">
-            <button class="play-btn" id="btn-play-hf" type="button">▶ 高频慢放 (2Ts)</button>
-            <button class="play-btn" id="btn-play-lf" type="button">▶ 工频扫描 (θg)</button>
+            <div class="play-group">
+              <button class="play-btn" id="btn-play-hf" type="button">▶ 高频慢放 (2Ts)</button>
+              <button class="step-btn" id="btn-hf-prev" type="button" title="开关周期内左移一拍 (-0.02 Ts)">◀ 上一拍</button>
+              <button class="step-btn" id="btn-hf-next" type="button" title="开关周期内右移一拍 (+0.02 Ts)">下一拍 ▶</button>
+            </div>
+            <div class="play-group">
+              <button class="play-btn" id="btn-play-lf" type="button">▶ 工频扫描 (θg)</button>
+              <button class="step-btn" id="btn-lf-prev" type="button" title="工频内上一个开关周期 (-1 Ts)">◀ 上一拍</button>
+              <button class="step-btn" id="btn-lf-next" type="button" title="工频内下一个开关周期 (+1 Ts)">下一拍 ▶</button>
+            </div>
             <span class="mono" style="font-size:12px; color:var(--text-muted)">τ = t / Ts:</span>
             <input class="scrubber-slider" id="rng-tau" type="range" min="0" max="1.998" step="0.004" value="0.12">
             <span class="mono" id="lbl-tau-readout" style="font-size:12px; min-width:138px; text-align:right">0.120 Ts (1.20 µs)</span>

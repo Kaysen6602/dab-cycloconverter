@@ -591,7 +591,7 @@
 
     setProbe('probe-vac', (cycle.mod.vac >= 0 ? '+' : '') + cycle.mod.vac.toFixed(1) + ' V');
     setProbe('probe-iac', (cycle.mod.iacInst >= 0 ? '+' : '') + cycle.mod.iacInst.toFixed(1) + ' A');
-    setProbe('probe-theta', cycle.mod.isFrozen ? '定格瞬时点' : ('θg = ' + params.thetaDeg.toFixed(0) + '°'));
+    setProbe('probe-theta', cycle.mod.isFrozen ? '定格瞬时点' : ('θg = ' + params.thetaDeg.toFixed(2) + '°'));
 
     var polPill = document.getElementById('topo-polarity-pill');
     var polTxt = document.getElementById('topo-polarity-text');
