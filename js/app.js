@@ -211,6 +211,8 @@
     setVal('num-stein-k', m.steinK, 1);
     setVal('num-stein-a', m.steinAlpha, 2);
     setVal('num-stein-b', m.steinBeta, 2);
+    setVal('num-tr-bsat', m.trBsat || 0.41, 2);
+    syncCoreDropdowns('tr');
 
     if ($('sel-trp-wire')) $('sel-trp-wire').value = m.trpWireType || 'flat';
     setVal('num-trp-scu', m.trpScu, 1);
@@ -233,6 +235,8 @@
     setVal('num-lr-k', m.lrSteinK, 1);
     setVal('num-lr-a', m.lrSteinAlpha, 2);
     setVal('num-lr-b', m.lrSteinBeta, 2);
+    setVal('num-lr-bsat', m.lrBsat || 1.25, 2);
+    syncCoreDropdowns('lr');
 
     if ($('sel-lr-wire')) $('sel-lr-wire').value = m.lrWireType || 'litz';
     setVal('num-lr-scu', m.lrScu, 1);
@@ -258,6 +262,83 @@
     setVal('num-esr-cf2', (m.esrCf2 || 0.010) * 1e3, 1);
 
     updateControlStates();
+  }
+
+  function syncCoreDropdowns(prefix) {
+    var m = state.params && state.params.mag;
+    if (!m) return;
+    var catKey = prefix + 'CoreCat';
+    var venKey = prefix + 'CoreVendor';
+    var grdKey = prefix + 'CoreGrade';
+    var selCat = $('sel-' + prefix + '-core-cat');
+    var selVen = $('sel-' + prefix + '-core-vendor');
+    var selGrd = $('sel-' + prefix + '-core-grade');
+    var delBtn = $('btn-del-' + prefix + '-core');
+    if (!selCat || !selVen || !selGrd) return;
+
+    var cats = Presets.getCoreCategories();
+    selCat.innerHTML = '';
+    cats.forEach(function (c) {
+      var o = document.createElement('option');
+      o.value = c.id;
+      o.textContent = c.label;
+      selCat.appendChild(o);
+    });
+    if (!m[catKey]) m[catKey] = prefix === 'tr' ? 'ferrite' : 'powder';
+    selCat.value = m[catKey];
+
+    var vendors = Presets.getCoreVendors(m[catKey]);
+    selVen.innerHTML = '';
+    vendors.forEach(function (v) {
+      var o = document.createElement('option');
+      o.value = v;
+      o.textContent = v;
+      selVen.appendChild(o);
+    });
+    if (vendors.indexOf(m[venKey]) < 0 && vendors.length) m[venKey] = vendors[0];
+    selVen.value = m[venKey] || '';
+
+    var grades = Presets.getCoreGrades(m[catKey], m[venKey]);
+    selGrd.innerHTML = '';
+    grades.forEach(function (g) {
+      var o = document.createElement('option');
+      o.value = g.grade;
+      o.textContent = g.grade + (g.builtin ? '' : ' (自建)');
+      selGrd.appendChild(o);
+    });
+    var found = Presets.findCoreMaterial(m[catKey], m[venKey], m[grdKey]);
+    if (!found && grades.length) {
+      m[grdKey] = grades[0].grade;
+      found = grades[0];
+    }
+    selGrd.value = m[grdKey] || '';
+    if (delBtn) delBtn.classList.toggle('hidden', !found || !!found.builtin);
+  }
+
+  function applyCoreMaterialSelection(prefix, triggerCalc) {
+    var m = state.params.mag;
+    var mat = Presets.findCoreMaterial(m[prefix + 'CoreCat'], m[prefix + 'CoreVendor'], m[prefix + 'CoreGrade']);
+    if (!mat) return;
+    if (prefix === 'tr') {
+      m.steinK = mat.k;
+      m.steinAlpha = mat.alpha;
+      m.steinBeta = mat.beta;
+      m.trBsat = mat.bsat;
+      if ($('num-stein-k')) $('num-stein-k').value = mat.k.toFixed(1);
+      if ($('num-stein-a')) $('num-stein-a').value = mat.alpha.toFixed(2);
+      if ($('num-stein-b')) $('num-stein-b').value = mat.beta.toFixed(2);
+      if ($('num-tr-bsat')) $('num-tr-bsat').value = mat.bsat.toFixed(2);
+    } else {
+      m.lrSteinK = mat.k;
+      m.lrSteinAlpha = mat.alpha;
+      m.lrSteinBeta = mat.beta;
+      m.lrBsat = mat.bsat;
+      if ($('num-lr-k')) $('num-lr-k').value = mat.k.toFixed(1);
+      if ($('num-lr-a')) $('num-lr-a').value = mat.alpha.toFixed(2);
+      if ($('num-lr-b')) $('num-lr-b').value = mat.beta.toFixed(2);
+      if ($('num-lr-bsat')) $('num-lr-bsat').value = mat.bsat.toFixed(2);
+    }
+    if (triggerCalc) recomputeAll();
   }
 
   function syncDeviceFields() {
@@ -990,6 +1071,93 @@
       recomputeAll();
     });
 
+    // MOSFET Datasheet Import Review Modal & Dropzone
+    var mosImportCtx = { side: 'pri', fileName: '', res: null };
+
+    function openMosImportModal(side, fileName, res) {
+      mosImportCtx = { side: side, fileName: fileName || '', res: res };
+      var d = res.device;
+      var hits = res.fieldHits || {};
+      if ($('mi-title')) $('mi-title').textContent = (side === 'pri' ? '原边' : '副边') + ' MOS 规格书解析与核对' + (fileName ? (' — ' + fileName) : '');
+      if ($('mi-name')) $('mi-name').value = d.name || '';
+      if ($('mi-type')) $('mi-type').value = d.type || 'SiC MOSFET';
+      if ($('mi-vds')) $('mi-vds').value = d.vdsMax.toFixed(0);
+      if ($('mi-rds')) $('mi-rds').value = (d.rds25 * 1e3).toFixed(2).replace(/\.00$/, '');
+      if ($('mi-vgs')) $('mi-vgs').value = d.vgs.toFixed(1);
+      if ($('mi-tr')) $('mi-tr').value = (d.tr * 1e9).toFixed(1).replace(/\.0$/, '');
+      if ($('mi-tf')) $('mi-tf').value = (d.tf * 1e9).toFixed(1).replace(/\.0$/, '');
+      if ($('mi-coss')) $('mi-coss').value = (d.coss * 1e12).toFixed(0);
+      if ($('mi-qrr')) $('mi-qrr').value = (d.qrr * 1e9).toFixed(0);
+      if ($('mi-qg')) $('mi-qg').value = (d.qg * 1e9).toFixed(1);
+      if ($('mi-vf')) $('mi-vf').value = d.vf.toFixed(2);
+      if ($('mi-raw-text')) $('mi-raw-text').value = res.rawPreview || '';
+
+      if ($('mi-badges')) {
+        var specs = [
+          ['Vds', hits.vdsMax], ['Rds(on)', hits.rds25], ['tr', hits.tr], ['tf', hits.tf],
+          ['Coss', hits.coss], ['Qrr', hits.qrr], ['Qg', hits.qg], ['Vf', hits.vf]
+        ];
+        $('mi-badges').innerHTML = specs.map(function (s) {
+          return '<span class="mi-hit-tag ' + (s[1] ? 'ok' : 'warn') + '">' + (s[1] ? '✓ ' : '• 默认 ') + s[0] + '</span>';
+        }).join('');
+      }
+      if ($('mos-import-modal')) $('mos-import-modal').classList.remove('hidden');
+    }
+
+    if ($('btn-mi-close')) {
+      $('btn-mi-close').addEventListener('click', function () {
+        if ($('mos-import-modal')) $('mos-import-modal').classList.add('hidden');
+      });
+    }
+    if ($('mos-import-modal')) {
+      $('mos-import-modal').addEventListener('click', function (e) {
+        if (e.target === $('mos-import-modal')) $('mos-import-modal').classList.add('hidden');
+      });
+    }
+    if ($('btn-mi-reparse')) {
+      $('btn-mi-reparse').addEventListener('click', function () {
+        var raw = $('mi-raw-text') ? $('mi-raw-text').value : '';
+        if (!raw.trim() || !Datasheets) return;
+        var res = Datasheets.parseText(raw, mosImportCtx.fileName);
+        openMosImportModal(mosImportCtx.side, mosImportCtx.fileName, res);
+      });
+    }
+    if ($('btn-mi-save')) {
+      $('btn-mi-save').addEventListener('click', function () {
+        var side = mosImportCtx.side;
+        var devKey = side === 'pri' ? 'priDev' : 'secDev';
+        var idKey = side === 'pri' ? 'priDevId' : 'secDevId';
+        var statusEl = $('status-' + side + '-drop');
+        var base = mosImportCtx.res ? Presets.cloneObj(mosImportCtx.res.device) : Presets.cloneObj(state.params[devKey]);
+
+        var rdsVal = parseFloat($('mi-rds').value);
+        base.name = ($('mi-name').value || '').trim() || '自定义 MOSFET';
+        base.type = $('mi-type').value || 'SiC MOSFET';
+        base.vdsMax = Math.max(parseFloat($('mi-vds').value) || 650, 10);
+        base.rds25 = Math.max((isFinite(rdsVal) ? rdsVal : 25) * 1e-3, 1e-4);
+        base.rd = Math.max(base.rds25, 0.002);
+        base.vgs = Math.max(parseFloat($('mi-vgs').value) || 15, 4);
+        base.tr = Math.max((parseFloat($('mi-tr').value) || 14) * 1e-9, 1e-9);
+        base.tf = Math.max((parseFloat($('mi-tf').value) || 12) * 1e-9, 1e-9);
+        base.coss = Math.max((parseFloat($('mi-coss').value) || 160) * 1e-12, 1e-12);
+        base.qrr = Math.max((parseFloat($('mi-qrr').value) || 0) * 1e-9, 0);
+        base.qg = Math.max((parseFloat($('mi-qg').value) || 50) * 1e-9, 5e-10);
+        base.vf = Math.max(parseFloat($('mi-vf').value) || 2.0, 0.2);
+
+        var saved = Presets.saveCustomDevice(base);
+        populateDeviceSelects();
+        state.params[idKey] = saved.id;
+        state.params[devKey] = Presets.cloneObj(saved);
+        syncInputsFromParams();
+        recomputeAll();
+        if ($('mos-import-modal')) $('mos-import-modal').classList.add('hidden');
+        if (statusEl) {
+          statusEl.className = 'drop-status ok';
+          statusEl.textContent = '已导入并保存为备用 MOS: ' + saved.name;
+        }
+      });
+    }
+
     function setupMosDropzone(side) {
       var dropEl = $('drop-' + side + '-mos');
       var fileEl = $('file-' + side + '-mos');
@@ -1005,17 +1173,11 @@
           statusEl.textContent = '正在解析规格书: ' + file.name + ' ...';
         }
         Datasheets.parseFile(file).then(function (res) {
-          var saved = Presets.saveCustomDevice(res.device);
-          populateDeviceSelects();
-          state.params[idKey] = saved.id;
-          state.params[devKey] = Presets.cloneObj(saved);
-          syncInputsFromParams();
-          recomputeAll();
+          openMosImportModal(side, file.name, res);
           if (statusEl) {
-            var got = res.extracted.length ? res.extracted.join(' · ') : '已按默认基准建立';
-            var warnStr = res.warnings.length ? (' (未识别使用默认值: ' + res.warnings.join(', ') + ')') : '';
+            var got = res.extracted.length ? res.extracted.join(' · ') : '未提取到足够数值，可在弹窗粘贴表格重新解析';
             statusEl.className = res.extracted.length >= 2 ? 'drop-status ok' : 'drop-status warn';
-            statusEl.textContent = '已保存至备用下拉库: ' + got + warnStr;
+            statusEl.textContent = '解析完成 (请核对弹窗确认保存): ' + got;
           }
         }).catch(function (err) {
           if (statusEl) {
@@ -1127,6 +1289,124 @@
 
     bindPair('num-tj', 'rng-tj', null, function (v) { state.params.tj = v; scheduleRecompute(); }, 1);
 
+    // Cascading Core Material Selectors & Custom Core Modal
+    var coreModalTarget = 'tr';
+    function setupCoreCascade(prefix) {
+      var catKey = prefix + 'CoreCat';
+      var venKey = prefix + 'CoreVendor';
+      var grdKey = prefix + 'CoreGrade';
+      var selCat = $('sel-' + prefix + '-core-cat');
+      var selVen = $('sel-' + prefix + '-core-vendor');
+      var selGrd = $('sel-' + prefix + '-core-grade');
+      if (selCat) {
+        selCat.addEventListener('change', function () {
+          state.params.mag[catKey] = this.value;
+          var vs = Presets.getCoreVendors(this.value);
+          state.params.mag[venKey] = vs[0] || '';
+          var gs = Presets.getCoreGrades(this.value, state.params.mag[venKey]);
+          state.params.mag[grdKey] = gs[0] ? gs[0].grade : '';
+          syncCoreDropdowns(prefix);
+          applyCoreMaterialSelection(prefix, true);
+        });
+      }
+      if (selVen) {
+        selVen.addEventListener('change', function () {
+          state.params.mag[venKey] = this.value;
+          var gs = Presets.getCoreGrades(state.params.mag[catKey], this.value);
+          state.params.mag[grdKey] = gs[0] ? gs[0].grade : '';
+          syncCoreDropdowns(prefix);
+          applyCoreMaterialSelection(prefix, true);
+        });
+      }
+      if (selGrd) {
+        selGrd.addEventListener('change', function () {
+          state.params.mag[grdKey] = this.value;
+          syncCoreDropdowns(prefix);
+          applyCoreMaterialSelection(prefix, true);
+        });
+      }
+      var addBtn = $('btn-add-' + prefix + '-core');
+      if (addBtn) {
+        addBtn.addEventListener('click', function () {
+          coreModalTarget = prefix;
+          var m = state.params.mag;
+          var catVal = m[catKey] || 'ferrite';
+          if ($('cm-cat')) $('cm-cat').value = catVal;
+          if ($('cm-vendor-list')) {
+            var vList = Presets.getCoreVendors(catVal);
+            $('cm-vendor-list').innerHTML = vList.map(function (v) { return '<option value="' + v + '">'; }).join('');
+          }
+          if ($('cm-vendor')) $('cm-vendor').value = m[venKey] || '';
+          if ($('cm-grade')) $('cm-grade').value = '';
+          if ($('cm-k')) $('cm-k').value = prefix === 'tr' ? m.steinK : m.lrSteinK;
+          if ($('cm-alpha')) $('cm-alpha').value = prefix === 'tr' ? m.steinAlpha : m.lrSteinAlpha;
+          if ($('cm-beta')) $('cm-beta').value = prefix === 'tr' ? m.steinBeta : m.lrSteinBeta;
+          if ($('cm-bsat')) $('cm-bsat').value = prefix === 'tr' ? (m.trBsat || 0.41) : (m.lrBsat || 1.25);
+          if ($('core-material-modal')) $('core-material-modal').classList.remove('hidden');
+        });
+      }
+      var delBtn = $('btn-del-' + prefix + '-core');
+      if (delBtn) {
+        delBtn.addEventListener('click', function () {
+          var m = state.params.mag;
+          if (Presets.deleteCustomCoreMaterial(m[catKey], m[venKey], m[grdKey])) {
+            syncCoreDropdowns(prefix);
+            applyCoreMaterialSelection(prefix, true);
+          }
+        });
+      }
+    }
+    setupCoreCascade('tr');
+    setupCoreCascade('lr');
+
+    if ($('cm-cat')) {
+      $('cm-cat').addEventListener('change', function () {
+        if ($('cm-vendor-list')) {
+          var vList = Presets.getCoreVendors(this.value);
+          $('cm-vendor-list').innerHTML = vList.map(function (v) { return '<option value="' + v + '">'; }).join('');
+        }
+      });
+    }
+    if ($('btn-cm-close')) {
+      $('btn-cm-close').addEventListener('click', function () {
+        if ($('core-material-modal')) $('core-material-modal').classList.add('hidden');
+      });
+    }
+    if ($('core-material-modal')) {
+      $('core-material-modal').addEventListener('click', function (e) {
+        if (e.target === $('core-material-modal')) $('core-material-modal').classList.add('hidden');
+      });
+    }
+    if ($('btn-cm-save')) {
+      $('btn-cm-save').addEventListener('click', function () {
+        var cat = $('cm-cat').value || 'ferrite';
+        var vendor = ($('cm-vendor').value || '').trim();
+        var grade = ($('cm-grade').value || '').trim();
+        if (!vendor || !grade) {
+          global.alert('请填写生产厂家与材料牌号名称');
+          return;
+        }
+        var saved = Presets.saveCustomCoreMaterial({
+          cat: cat, vendor: vendor, grade: grade,
+          k: parseFloat($('cm-k').value),
+          alpha: parseFloat($('cm-alpha').value),
+          beta: parseFloat($('cm-beta').value),
+          bsat: parseFloat($('cm-bsat').value)
+        });
+        if (saved) {
+          var m = state.params.mag;
+          m[coreModalTarget + 'CoreCat'] = saved.cat;
+          m[coreModalTarget + 'CoreVendor'] = saved.vendor;
+          m[coreModalTarget + 'CoreGrade'] = saved.grade;
+          syncCoreDropdowns(coreModalTarget);
+          applyCoreMaterialSelection(coreModalTarget, true);
+          // Also refresh the other selector in case same cat/vendor was open
+          syncCoreDropdowns(coreModalTarget === 'tr' ? 'lr' : 'tr');
+        }
+        if ($('core-material-modal')) $('core-material-modal').classList.add('hidden');
+      });
+    }
+
     // Magnetics Core & Winding Geometry Inputs
     bindDevInput('num-ae-tr', 'mag', 'aeTr', 1e-6);
     bindDevInput('num-ve-tr', 'mag', 'veTr', 1e-9);
@@ -1135,6 +1415,7 @@
     bindDevInput('num-stein-k', 'mag', 'steinK', 1);
     bindDevInput('num-stein-a', 'mag', 'steinAlpha', 1);
     bindDevInput('num-stein-b', 'mag', 'steinBeta', 1);
+    bindDevInput('num-tr-bsat', 'mag', 'trBsat', 1);
 
     bindSelectInput('sel-trp-wire', 'mag', 'trpWireType');
     bindDevInput('num-trp-scu', 'mag', 'trpScu', 1);
@@ -1157,6 +1438,7 @@
     bindDevInput('num-lr-k', 'mag', 'lrSteinK', 1);
     bindDevInput('num-lr-a', 'mag', 'lrSteinAlpha', 1);
     bindDevInput('num-lr-b', 'mag', 'lrSteinBeta', 1);
+    bindDevInput('num-lr-bsat', 'mag', 'lrBsat', 1);
 
     bindSelectInput('sel-lr-wire', 'mag', 'lrWireType');
     bindDevInput('num-lr-scu', 'mag', 'lrScu', 1);

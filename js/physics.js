@@ -992,7 +992,7 @@
   }
 
   // Exact iGSE core loss from switching-cycle flux density waveform
-  function computeIgseCoreLoss(dBdtArr, deltaB, ae, ve, le, turns, kStein, alpha, beta, fs) {
+  function computeIgseCoreLoss(dBdtArr, deltaB, ae, ve, le, turns, kStein, alpha, beta, fs, bsat, matLabel) {
     var N = dBdtArr.length;
     // 64-point quadrature for I_alpha = (1/2pi) * integral |cos(theta)|^alpha dtheta
     var I_alpha = 0;
@@ -1017,6 +1017,7 @@
     var bPk = 0.5 * deltaB;
     var fKhz = fs / 1000;
     var pGse = ve * 1000 * kStein * Math.pow(fKhz, alpha) * Math.pow(Math.max(bPk, 1e-5), beta);
+    var bsatUsed = Math.max(bsat || 0.40, 0.1);
 
     return {
       ae: ae,
@@ -1026,13 +1027,15 @@
       steinK: kStein,
       steinAlpha: alpha,
       steinBeta: beta,
+      bsat: bsatUsed,
+      matLabel: matLabel || '',
       ki: ki,
       deltaB: deltaB,
       bPk: bPk,
       pvWm3: pvWm3,
       pCore: pCore,
       pGse: pGse,
-      satWarn: bPk > 0.35
+      satWarn: bPk > 0.85 * bsatUsed
     };
   }
 
@@ -1257,7 +1260,8 @@
       if (bTr > bTrMax) bTrMax = bTr;
     }
     var deltaBTr = Math.max(bTrMax - bTrMin, 1e-6);
-    var trCoreInfo = computeIgseCoreLoss(dBdtTr, deltaBTr, aeTr, veTr, leTr, npTr, mag.steinK || 25.8, mag.steinAlpha || 1.42, mag.steinBeta || 2.65, fs);
+    var trMatLabel = ((mag.trCoreVendor || '东磁') + ' ' + (mag.trCoreGrade || 'DMR95')).trim();
+    var trCoreInfo = computeIgseCoreLoss(dBdtTr, deltaBTr, aeTr, veTr, leTr, npTr, mag.steinK || 24.5, mag.steinAlpha || 1.42, mag.steinBeta || 2.68, fs, mag.trBsat || 0.41, trMatLabel);
 
     // 2. Resonant Inductor Lr winding copper & iGSE core loss from ir(t)
     var lrCu = computeWindingCopper(cycle.ir, {
@@ -1287,7 +1291,8 @@
       dBdtLr[j] = (params.lr * diDt) / (nLr * aeLr);
     }
     var deltaBLr = Math.max((params.lr * (irMax - irMin)) / (nLr * aeLr), 1e-6);
-    var lrCoreInfo = computeIgseCoreLoss(dBdtLr, deltaBLr, aeLr, veLr, leLr, nLr, mag.lrSteinK || mag.steinK || 25.8, mag.lrSteinAlpha || mag.steinAlpha || 1.42, mag.lrSteinBeta || mag.steinBeta || 2.65, fs);
+    var lrMatLabel = ((mag.lrCoreVendor || '铂科') + ' ' + (mag.lrCoreGrade || 'NPV')).trim();
+    var lrCoreInfo = computeIgseCoreLoss(dBdtLr, deltaBLr, aeLr, veLr, leLr, nLr, mag.lrSteinK || 64.0, mag.lrSteinAlpha || 1.42, mag.lrSteinBeta || 2.15, fs, mag.lrBsat || 1.25, lrMatLabel);
 
     // 3. Capacitors (Cdc, Cr, Cac) & 2-Stage Output LC Filter (Lf1, Cf1, Lf2, Cf2)
     var cfData = computeCapacitorAndFilterLosses(cycle, params);

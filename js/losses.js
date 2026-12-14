@@ -269,9 +269,10 @@
   function buildCoreDrawerHtml(info, titlePrefix, isLineAvg, lossVal) {
     if (!info) return '';
     var avgNote = isLineAvg ? '<div class="calc-note">※ 工频周期平均模式：表内为全周期均值 ' + lossVal.toFixed(2) + ' W；下方为典型相角波形积分代入示例。</div>' : '';
-    var warnTag = info.satWarn ? ' <span class="badge badge-hard">⚠ Bpk 偏高 (&gt;0.35T)</span>' : '';
+    var matTag = info.matLabel ? ('材料 <strong>' + info.matLabel + '</strong> (Bsat=' + info.bsat.toFixed(2) + 'T) · ') : '';
+    var warnTag = info.satWarn ? ' <span class="badge badge-hard">⚠ 接近饱和 (&gt;0.85·Bsat)</span>' : '';
     return avgNote + '<div class="calc-grid">' +
-      stepCard('1. 磁芯几何与系数', 'Ae=' + (info.ae * 1e6).toFixed(0) + 'mm², Ve=' + (info.ve * 1e6).toFixed(0) + 'mm³, Le=' + (info.le * 1000).toFixed(1) + 'mm, N=' + info.turns + 'T',
+      stepCard('1. 磁芯材料与几何', matTag + 'Ae=' + (info.ae * 1e6).toFixed(0) + 'mm², Ve=' + (info.ve * 1e6).toFixed(0) + 'mm³, Le=' + (info.le * 1000).toFixed(1) + 'mm, N=' + info.turns + 'T',
         'Steinmetz: k=' + info.steinK.toFixed(1) + ', α=' + info.steinAlpha.toFixed(2) + ', β=' + info.steinBeta.toFixed(2)) +
       stepCard('2. 开关周期磁密摆幅', titlePrefix + ' 波形积分 → ΔB, Bpk = 0.5·ΔB' + warnTag,
         'ΔB = ' + (info.deltaB * 1000).toFixed(1) + ' mT · <strong>Bpk = ' + (info.bPk * 1000).toFixed(1) + ' mT</strong>') +
@@ -350,7 +351,7 @@
       var magItems = [
         {
           key: 'mag_tr_core', name: 'Tr 高频变压器 · 磁芯铁损 (iGSE)',
-          sub: md ? ('Bpk=' + (md.trCore.bPk * 1000).toFixed(1) + 'mT · Ve=' + (md.trCore.ve * 1e6).toFixed(0) + 'mm³') : 'Steinmetz iGSE',
+          sub: md ? ((md.trCore.matLabel ? md.trCore.matLabel + ' · ' : '') + 'Bpk=' + (md.trCore.bPk * 1000).toFixed(1) + 'mT') : 'Steinmetz iGSE',
           resOrFreq: md ? ((cycle ? (cycle.fsUsed / 1000).toFixed(0) : (params.fs / 1000).toFixed(0)) + ' kHz') : '—',
           stress: md ? ('ΔB=' + (md.trCore.deltaB * 1000).toFixed(1) + ' mT') : '—',
           frOrKi: md ? ('ki=' + md.trCore.ki.toFixed(3)) : '—',
@@ -377,7 +378,7 @@
         },
         {
           key: 'mag_lr_core', name: 'Lr 副边谐振电感 · 磁芯铁损 (iGSE)',
-          sub: md ? ('Bpk=' + (md.lrCore.bPk * 1000).toFixed(1) + 'mT · Ve=' + (md.lrCore.ve * 1e6).toFixed(0) + 'mm³') : 'Lr 磁芯损耗',
+          sub: md ? ((md.lrCore.matLabel ? md.lrCore.matLabel + ' · ' : '') + 'Bpk=' + (md.lrCore.bPk * 1000).toFixed(1) + 'mT') : 'Lr 磁芯损耗',
           resOrFreq: md ? ((cycle ? (cycle.fsUsed / 1000).toFixed(0) : (params.fs / 1000).toFixed(0)) + ' kHz') : '—',
           stress: md ? ('ΔB=' + (md.lrCore.deltaB * 1000).toFixed(1) + ' mT') : '—',
           frOrKi: md ? ('ki=' + md.lrCore.ki.toFixed(3)) : '—',

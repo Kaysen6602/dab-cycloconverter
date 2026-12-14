@@ -157,15 +157,187 @@
 
   loadCustomDevices();
 
+  var CORE_CAT_LABELS = {
+    ferrite: '铁氧体 (Ferrite)',
+    powder: '磁粉芯 (Powder Core)',
+    nanocrystalline: '纳米晶 / 非晶'
+  };
+
+  var CORE_STORAGE_KEY = 'dab_custom_core_materials_v1';
+
+  var BUILTIN_CORE_MATERIALS = [
+    // 铁氧体 - 东磁 (DMEGC)
+    { cat: 'ferrite', vendor: '东磁', grade: 'DMR95', k: 24.5, alpha: 1.42, beta: 2.68, bsat: 0.41, builtin: true },
+    { cat: 'ferrite', vendor: '东磁', grade: 'DMR96A', k: 19.8, alpha: 1.44, beta: 2.70, bsat: 0.42, builtin: true },
+    { cat: 'ferrite', vendor: '东磁', grade: 'DMR96B', k: 18.2, alpha: 1.46, beta: 2.72, bsat: 0.42, builtin: true },
+    { cat: 'ferrite', vendor: '东磁', grade: 'DMR44', k: 34.0, alpha: 1.38, beta: 2.62, bsat: 0.39, builtin: true },
+    { cat: 'ferrite', vendor: '东磁', grade: 'DMR47', k: 28.5, alpha: 1.40, beta: 2.65, bsat: 0.41, builtin: true },
+    { cat: 'ferrite', vendor: '东磁', grade: 'DMR51W', k: 15.5, alpha: 1.55, beta: 2.75, bsat: 0.38, builtin: true },
+    // 铁氧体 - TDK
+    { cat: 'ferrite', vendor: 'TDK', grade: 'PC95', k: 25.8, alpha: 1.42, beta: 2.65, bsat: 0.41, builtin: true },
+    { cat: 'ferrite', vendor: 'TDK', grade: 'PC96', k: 20.2, alpha: 1.45, beta: 2.70, bsat: 0.42, builtin: true },
+    { cat: 'ferrite', vendor: 'TDK', grade: 'PC40', k: 42.0, alpha: 1.36, beta: 2.58, bsat: 0.39, builtin: true },
+    { cat: 'ferrite', vendor: 'TDK', grade: 'PC200', k: 14.8, alpha: 1.62, beta: 2.80, bsat: 0.38, builtin: true },
+    // 铁氧体 - 天通 (TDG)
+    { cat: 'ferrite', vendor: '天通', grade: 'TP4W', k: 24.0, alpha: 1.43, beta: 2.66, bsat: 0.41, builtin: true },
+    { cat: 'ferrite', vendor: '天通', grade: 'TP4H', k: 21.0, alpha: 1.45, beta: 2.68, bsat: 0.41, builtin: true },
+    { cat: 'ferrite', vendor: '天通', grade: 'TP4A', k: 33.0, alpha: 1.39, beta: 2.60, bsat: 0.39, builtin: true },
+    // 铁氧体 - 飞磁 (Ferroxcube)
+    { cat: 'ferrite', vendor: '飞磁', grade: '3C95', k: 25.0, alpha: 1.43, beta: 2.66, bsat: 0.41, builtin: true },
+    { cat: 'ferrite', vendor: '飞磁', grade: '3C97', k: 20.8, alpha: 1.45, beta: 2.70, bsat: 0.41, builtin: true },
+    { cat: 'ferrite', vendor: '飞磁', grade: '3F36', k: 16.5, alpha: 1.54, beta: 2.75, bsat: 0.39, builtin: true },
+    // 磁粉芯 - 铂科 (Poco)
+    { cat: 'powder', vendor: '铂科', grade: 'NPC', k: 82.0, alpha: 1.38, beta: 2.12, bsat: 1.05, builtin: true },
+    { cat: 'powder', vendor: '铂科', grade: 'NPH', k: 105.0, alpha: 1.36, beta: 2.08, bsat: 1.50, builtin: true },
+    { cat: 'powder', vendor: '铂科', grade: 'NPV', k: 64.0, alpha: 1.42, beta: 2.15, bsat: 1.25, builtin: true },
+    { cat: 'powder', vendor: '铂科', grade: 'NPS', k: 90.0, alpha: 1.37, beta: 2.10, bsat: 1.05, builtin: true },
+    { cat: 'powder', vendor: '铂科', grade: 'NPF', k: 52.0, alpha: 1.45, beta: 2.18, bsat: 0.95, builtin: true },
+    // 磁粉芯 - 美磁 (Magnetics)
+    { cat: 'powder', vendor: '美磁', grade: 'Kool Mµ 60µ', k: 88.0, alpha: 1.40, beta: 2.12, bsat: 1.05, builtin: true },
+    { cat: 'powder', vendor: '美磁', grade: 'High Flux 60µ', k: 118.0, alpha: 1.35, beta: 2.05, bsat: 1.50, builtin: true },
+    { cat: 'powder', vendor: '美磁', grade: 'XFlux 60µ', k: 135.0, alpha: 1.34, beta: 2.04, bsat: 1.60, builtin: true },
+    { cat: 'powder', vendor: '美磁', grade: 'MPP 60µ', k: 48.0, alpha: 1.46, beta: 2.20, bsat: 0.75, builtin: true },
+    // 磁粉芯 - 东睦科达
+    { cat: 'powder', vendor: '东睦科达', grade: 'KSF', k: 86.0, alpha: 1.39, beta: 2.12, bsat: 1.05, builtin: true },
+    { cat: 'powder', vendor: '东睦科达', grade: 'KSH', k: 112.0, alpha: 1.36, beta: 2.06, bsat: 1.50, builtin: true },
+    // 纳米晶 / 非晶
+    { cat: 'nanocrystalline', vendor: '安泰科技', grade: '1K107 (纳米晶)', k: 12.5, alpha: 1.55, beta: 2.10, bsat: 1.20, builtin: true },
+    { cat: 'nanocrystalline', vendor: '安泰科技', grade: '1K101 (铁基非晶)', k: 45.0, alpha: 1.48, beta: 2.05, bsat: 1.56, builtin: true }
+  ];
+
+  var CORE_MATERIALS = [];
+
+  function loadCoreMaterials() {
+    CORE_MATERIALS = cloneObj(BUILTIN_CORE_MATERIALS);
+    try {
+      var raw = global.localStorage && global.localStorage.getItem(CORE_STORAGE_KEY);
+      if (!raw) return;
+      var list = JSON.parse(raw);
+      if (Array.isArray(list)) {
+        for (var i = 0; i < list.length; i++) {
+          var m = list[i];
+          if (m && m.cat && m.vendor && m.grade) {
+            m.builtin = false;
+            upsertCoreItem(m);
+          }
+        }
+      }
+    } catch (e) { /* ignore storage errors */ }
+  }
+
+  function upsertCoreItem(entry) {
+    for (var i = 0; i < CORE_MATERIALS.length; i++) {
+      var c = CORE_MATERIALS[i];
+      if (c.cat === entry.cat && c.vendor === entry.vendor && c.grade === entry.grade) {
+        CORE_MATERIALS[i] = entry;
+        return;
+      }
+    }
+    CORE_MATERIALS.push(entry);
+  }
+
+  function persistCustomCoreMaterials() {
+    try {
+      if (!global.localStorage) return;
+      var custom = [];
+      for (var i = 0; i < CORE_MATERIALS.length; i++) {
+        if (!CORE_MATERIALS[i].builtin) custom.push(CORE_MATERIALS[i]);
+      }
+      global.localStorage.setItem(CORE_STORAGE_KEY, JSON.stringify(custom));
+    } catch (e) { /* ignore storage errors */ }
+  }
+
+  function getCoreCategories() {
+    var seen = {};
+    var out = [];
+    for (var i = 0; i < CORE_MATERIALS.length; i++) {
+      var cat = CORE_MATERIALS[i].cat;
+      if (!seen[cat]) {
+        seen[cat] = true;
+        out.push({ id: cat, label: CORE_CAT_LABELS[cat] || cat });
+      }
+    }
+    return out;
+  }
+
+  function getCoreVendors(cat) {
+    var seen = {};
+    var out = [];
+    for (var i = 0; i < CORE_MATERIALS.length; i++) {
+      var m = CORE_MATERIALS[i];
+      if (m.cat === cat && !seen[m.vendor]) {
+        seen[m.vendor] = true;
+        out.push(m.vendor);
+      }
+    }
+    return out;
+  }
+
+  function getCoreGrades(cat, vendor) {
+    var out = [];
+    for (var i = 0; i < CORE_MATERIALS.length; i++) {
+      var m = CORE_MATERIALS[i];
+      if (m.cat === cat && m.vendor === vendor) {
+        out.push(cloneObj(m));
+      }
+    }
+    return out;
+  }
+
+  function findCoreMaterial(cat, vendor, grade) {
+    for (var i = 0; i < CORE_MATERIALS.length; i++) {
+      var m = CORE_MATERIALS[i];
+      if (m.cat === cat && m.vendor === vendor && m.grade === grade) {
+        return cloneObj(m);
+      }
+    }
+    return null;
+  }
+
+  function saveCustomCoreMaterial(entry) {
+    if (!entry || !entry.cat || !entry.vendor || !entry.grade) return null;
+    var item = {
+      cat: String(entry.cat),
+      vendor: String(entry.vendor).trim(),
+      grade: String(entry.grade).trim(),
+      k: Math.max(Number(entry.k) || 25, 0.1),
+      alpha: Math.max(Number(entry.alpha) || 1.4, 0.2),
+      beta: Math.max(Number(entry.beta) || 2.5, 0.5),
+      bsat: Math.max(Number(entry.bsat) || 0.4, 0.05),
+      builtin: false
+    };
+    upsertCoreItem(item);
+    persistCustomCoreMaterials();
+    return cloneObj(item);
+  }
+
+  function deleteCustomCoreMaterial(cat, vendor, grade) {
+    for (var i = 0; i < CORE_MATERIALS.length; i++) {
+      var m = CORE_MATERIALS[i];
+      if (m.cat === cat && m.vendor === vendor && m.grade === grade && !m.builtin) {
+        CORE_MATERIALS.splice(i, 1);
+        persistCustomCoreMaterials();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  loadCoreMaterials();
+
   var DEFAULT_MAGNETICS = {
-    // Transformer Tr (MnZn PC95 Ferrite)
+    // Transformer Tr (Default: Ferrite 东磁 DMR95)
+    trCoreCat: 'ferrite',
+    trCoreVendor: '东磁',
+    trCoreGrade: 'DMR95',
+    trBsat: 0.41,
     np: 3,            // primary turns
     aeTr: 3.5e-4,     // m^2 core area (350 mm^2)
     veTr: 4.2e-5,     // m^3 core volume (42000 mm^3)
     leTr: 0.120,      // m magnetic path length (120 mm)
-    steinK: 25.8,     // kW/m^3 at f_kHz^alpha * B_T^beta
+    steinK: 24.5,     // kW/m^3 at f_kHz^alpha * B_T^beta
     steinAlpha: 1.42,
-    steinBeta: 2.65,
+    steinBeta: 2.68,
     // Tr Primary Winding
     trpWireType: 'flat', // flat | litz | round | pcb
     trpScu: 14.0,     // mm^2 copper cross-section
@@ -182,14 +354,18 @@
     trsDim: 0.10,     // mm strand dia
     trsLayers: 3,
     rTrs: 0.018,
-    // Secondary Resonant Inductor Lr & Resonant Capacitor Cr
+    // Secondary Resonant Inductor Lr (Default: Powder Core 铂科 NPV)
+    lrCoreCat: 'powder',
+    lrCoreVendor: '铂科',
+    lrCoreGrade: 'NPV',
+    lrBsat: 1.25,
     nLr: 12,          // turns
     aeLr: 2.2e-4,     // m^2
     veLr: 2.4e-5,     // m^3
     leLr: 0.109,      // m
-    lrSteinK: 25.8,
+    lrSteinK: 64.0,
     lrSteinAlpha: 1.42,
-    lrSteinBeta: 2.65,
+    lrSteinBeta: 2.15,
     lrWireType: 'litz',
     lrScu: 3.0,       // mm^2
     lrLcu: 1.10,      // m
@@ -311,10 +487,17 @@
     BUILTIN_DEVICE_IDS: BUILTIN_DEVICE_IDS,
     DEFAULT_MAGNETICS: DEFAULT_MAGNETICS,
     OPERATING_PRESETS: OPERATING_PRESETS,
+    CORE_CAT_LABELS: CORE_CAT_LABELS,
     cloneObj: cloneObj,
     createParams: createParams,
     saveCustomDevice: saveCustomDevice,
     deleteCustomDevice: deleteCustomDevice,
-    isCustomDevice: isCustomDevice
+    isCustomDevice: isCustomDevice,
+    getCoreCategories: getCoreCategories,
+    getCoreVendors: getCoreVendors,
+    getCoreGrades: getCoreGrades,
+    findCoreMaterial: findCoreMaterial,
+    saveCustomCoreMaterial: saveCustomCoreMaterial,
+    deleteCustomCoreMaterial: deleteCustomCoreMaterial
   };
 })(window);
