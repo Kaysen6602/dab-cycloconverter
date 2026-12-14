@@ -31,8 +31,9 @@
     <!-- Left Parameter Sidebar -->
     <aside class="sidebar">
       <div class="sidebar-tabs">
-        <button class="sidebar-tab-btn active" data-side-tab="port" type="button">端口与拓扑参数</button>
-        <button class="sidebar-tab-btn" data-side-tab="device" type="button">器件与磁件参数</button>
+        <button class="sidebar-tab-btn active" data-side-tab="port" type="button">端口与拓扑</button>
+        <button class="sidebar-tab-btn" data-side-tab="device" type="button">MOS器件</button>
+        <button class="sidebar-tab-btn" data-side-tab="magnetics" type="button">磁件与滤波</button>
       </div>
 
       <!-- Tab 1: Port & Topology -->
@@ -291,18 +292,29 @@
         </div>
       </div>
 
-      <!-- Tab 2: Device & Magnetics -->
+      <!-- Tab 2: MOSFET Devices + Datasheet Drag-and-Drop -->
       <div class="sidebar-scroll hidden" id="side-pane-device">
         <div class="param-group">
           <div class="param-group-title">原边 MOSFET 器件 (S1–S4)</div>
-          <select class="param-select" id="sel-pri-dev"></select>
+          <div class="dev-select-row">
+            <select class="param-select" id="sel-pri-dev"></select>
+            <button type="button" class="btn-mini" id="btn-save-pri-dev" title="将当前参数另存为备用MOS">存为备用</button>
+            <button type="button" class="btn-mini hidden" id="btn-del-pri-dev" title="删除该自定义MOS">删除</button>
+          </div>
+          <div class="dropzone" id="drop-pri-mos">
+            <input type="file" id="file-pri-mos" accept=".pdf,.txt,.csv,.json,.html" hidden>
+            <div class="dropzone-main">📄 拖入原边 MOS 规格书 (PDF/TXT/CSV/JSON) 或 <span>点击选择</span></div>
+            <div class="drop-status" id="status-pri-drop">自动解析 Vds / Rds / tr / tf / Coss / Qrr / Qg 并存为备用</div>
+          </div>
 
           <div class="param-row">
             <div class="param-label-line">
-              <span class="param-label">Rds(on) @25°C</span>
+              <span class="param-label">Rds(on) @25°C / Vgs</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-pri-rds" type="number" min="0.1" max="300" step="0.1" value="1.2">
+                <input class="param-num" id="num-pri-rds" type="number" min="0.1" max="300" step="0.1" value="1.2" style="width:54px">
                 <span class="param-unit">mΩ</span>
+                <input class="param-num" id="num-pri-vgs" type="number" min="4" max="25" step="0.5" value="10" style="width:46px">
+                <span class="param-unit">V</span>
               </div>
             </div>
           </div>
@@ -310,8 +322,8 @@
             <div class="param-label-line">
               <span class="param-label">tr / tf (ns)</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-pri-tr" type="number" min="2" max="100" step="1" value="15" style="width:52px">
-                <input class="param-num" id="num-pri-tf" type="number" min="2" max="100" step="1" value="14" style="width:52px">
+                <input class="param-num" id="num-pri-tr" type="number" min="2" max="200" step="1" value="15" style="width:52px">
+                <input class="param-num" id="num-pri-tf" type="number" min="2" max="200" step="1" value="14" style="width:52px">
               </div>
             </div>
           </div>
@@ -319,9 +331,9 @@
             <div class="param-label-line">
               <span class="param-label">Coss / Qrr</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-pri-coss" type="number" min="10" max="10000" step="10" value="1800" style="width:56px">
+                <input class="param-num" id="num-pri-coss" type="number" min="10" max="20000" step="10" value="1800" style="width:56px">
                 <span class="param-unit">pF</span>
-                <input class="param-num" id="num-pri-qrr" type="number" min="0" max="1500" step="5" value="80" style="width:56px">
+                <input class="param-num" id="num-pri-qrr" type="number" min="0" max="2500" step="5" value="80" style="width:56px">
                 <span class="param-unit">nC</span>
               </div>
             </div>
@@ -330,9 +342,9 @@
             <div class="param-label-line">
               <span class="param-label">体二极管 Vf / Qg</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-pri-vf" type="number" min="0.3" max="6" step="0.1" value="3.2" style="width:56px">
+                <input class="param-num" id="num-pri-vf" type="number" min="0.3" max="8" step="0.1" value="0.85" style="width:56px">
                 <span class="param-unit">V</span>
-                <input class="param-num" id="num-pri-qg" type="number" min="1" max="300" step="1" value="52" style="width:56px">
+                <input class="param-num" id="num-pri-qg" type="number" min="1" max="500" step="1" value="120" style="width:56px">
                 <span class="param-unit">nC</span>
               </div>
             </div>
@@ -341,14 +353,25 @@
 
         <div class="param-group">
           <div class="param-group-title">副边周波 MOSFET 器件 (Q1a–Q4b)</div>
-          <select class="param-select" id="sel-sec-dev"></select>
+          <div class="dev-select-row">
+            <select class="param-select" id="sel-sec-dev"></select>
+            <button type="button" class="btn-mini" id="btn-save-sec-dev" title="将当前参数另存为备用MOS">存为备用</button>
+            <button type="button" class="btn-mini hidden" id="btn-del-sec-dev" title="删除该自定义MOS">删除</button>
+          </div>
+          <div class="dropzone" id="drop-sec-mos">
+            <input type="file" id="file-sec-mos" accept=".pdf,.txt,.csv,.json,.html" hidden>
+            <div class="dropzone-main">📄 拖入副边 MOS 规格书 (PDF/TXT/CSV/JSON) 或 <span>点击选择</span></div>
+            <div class="drop-status" id="status-sec-drop">自动解析关键参数并保存至备用下拉库</div>
+          </div>
 
           <div class="param-row">
             <div class="param-label-line">
-              <span class="param-label">Rds(on) @25°C</span>
+              <span class="param-label">Rds(on) @25°C / Vgs</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-sec-rds" type="number" min="0.1" max="300" step="0.1" value="25">
+                <input class="param-num" id="num-sec-rds" type="number" min="0.1" max="300" step="0.1" value="25" style="width:54px">
                 <span class="param-unit">mΩ</span>
+                <input class="param-num" id="num-sec-vgs" type="number" min="4" max="25" step="0.5" value="18" style="width:46px">
+                <span class="param-unit">V</span>
               </div>
             </div>
           </div>
@@ -356,8 +379,8 @@
             <div class="param-label-line">
               <span class="param-label">tr / tf (ns)</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-sec-tr" type="number" min="2" max="100" step="1" value="13" style="width:52px">
-                <input class="param-num" id="num-sec-tf" type="number" min="2" max="100" step="1" value="11" style="width:52px">
+                <input class="param-num" id="num-sec-tr" type="number" min="2" max="200" step="1" value="13" style="width:52px">
+                <input class="param-num" id="num-sec-tf" type="number" min="2" max="200" step="1" value="11" style="width:52px">
               </div>
             </div>
           </div>
@@ -365,9 +388,9 @@
             <div class="param-label-line">
               <span class="param-label">Coss / Qrr</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-sec-coss" type="number" min="10" max="10000" step="5" value="185" style="width:56px">
+                <input class="param-num" id="num-sec-coss" type="number" min="10" max="20000" step="5" value="185" style="width:56px">
                 <span class="param-unit">pF</span>
-                <input class="param-num" id="num-sec-qrr" type="number" min="0" max="1500" step="5" value="95" style="width:56px">
+                <input class="param-num" id="num-sec-qrr" type="number" min="0" max="2500" step="5" value="95" style="width:56px">
                 <span class="param-unit">nC</span>
               </div>
             </div>
@@ -376,9 +399,9 @@
             <div class="param-label-line">
               <span class="param-label">体二极管 Vf / Qg</span>
               <div class="param-input-wrap">
-                <input class="param-num" id="num-sec-vf" type="number" min="0.3" max="6" step="0.1" value="3.2" style="width:56px">
+                <input class="param-num" id="num-sec-vf" type="number" min="0.3" max="8" step="0.1" value="3.1" style="width:56px">
                 <span class="param-unit">V</span>
-                <input class="param-num" id="num-sec-qg" type="number" min="1" max="300" step="1" value="52" style="width:56px">
+                <input class="param-num" id="num-sec-qg" type="number" min="1" max="500" step="1" value="76" style="width:56px">
                 <span class="param-unit">nC</span>
               </div>
             </div>
@@ -386,10 +409,10 @@
         </div>
 
         <div class="param-group">
-          <div class="param-group-title">热环境与磁件/滤波参数</div>
+          <div class="param-group-title">半导体热环境</div>
           <div class="param-row">
             <div class="param-label-line">
-              <span class="param-label">结温 Tj</span>
+              <span class="param-label">器件结温 Tj</span>
               <div class="param-input-wrap">
                 <input class="param-num" id="num-tj" type="number" min="25" max="150" step="5" value="85">
                 <span class="param-unit">°C</span>
@@ -397,43 +420,128 @@
             </div>
             <input class="param-slider" id="rng-tj" type="range" min="25" max="150" step="5" value="85">
           </div>
-          <div class="param-row">
-            <div class="param-label-line">
-              <span class="param-label">Tr 原/副边绕组电阻</span>
-              <div class="param-input-wrap">
-                <input class="param-num" id="num-rtrp" type="number" min="0.1" max="200" step="0.1" value="0.8" style="width:54px">
-                <input class="param-num" id="num-rtrs" type="number" min="0.1" max="200" step="0.1" value="18" style="width:54px">
-                <span class="param-unit">mΩ</span>
-              </div>
+        </div>
+      </div>
+
+      <!-- Tab 3: Magnetics (Core & Copper) + Output Cac & 2-Stage LC Filter -->
+      <div class="sidebar-scroll hidden" id="side-pane-magnetics">
+        <div class="param-group">
+          <div class="param-group-title">高频变压器 Tr (磁芯与绕组)</div>
+          <div class="mag-subbox">
+            <div class="mag-sub-title">磁芯参数 (Ae / Ve / Le / Steinmetz)</div>
+            <div class="mag-grid-2">
+              <label class="mag-cell"><span>Ae (mm²)</span><input class="param-num" id="num-ae-tr" type="number" min="10" max="5000" step="5" value="350"></label>
+              <label class="mag-cell"><span>Ve (mm³)</span><input class="param-num" id="num-ve-tr" type="number" min="500" max="500000" step="500" value="42000"></label>
+              <label class="mag-cell"><span>Le (mm)</span><input class="param-num" id="num-le-tr" type="number" min="10" max="1000" step="1" value="120"></label>
+              <label class="mag-cell"><span>原边匝数 Np</span><input class="param-num" id="num-np-tr" type="number" min="1" max="200" step="1" value="3"></label>
+            </div>
+            <div class="mag-grid-3">
+              <label class="mag-cell"><span>k</span><input class="param-num" id="num-stein-k" type="number" min="0.1" max="500" step="0.5" value="25.8"></label>
+              <label class="mag-cell"><span>α</span><input class="param-num" id="num-stein-a" type="number" min="0.5" max="3" step="0.02" value="1.42"></label>
+              <label class="mag-cell"><span>β</span><input class="param-num" id="num-stein-b" type="number" min="1" max="4" step="0.05" value="2.65"></label>
             </div>
           </div>
-          <div class="param-row">
-            <div class="param-label-line">
-              <span class="param-label">Lr 绕组电阻 / Cr ESR</span>
-              <div class="param-input-wrap">
-                <input class="param-num" id="num-rlr" type="number" min="0.1" max="200" step="0.5" value="20" style="width:54px">
-                <input class="param-num" id="num-esrcr" type="number" min="0.1" max="200" step="0.5" value="12" style="width:54px">
-                <span class="param-unit">mΩ</span>
-              </div>
+
+          <div class="mag-subbox">
+            <div class="mag-sub-title">Tr 原边绕组 <span class="mag-live-badge" id="badge-trp-live">Rdc=0.5mΩ · FR=1.0</span></div>
+            <div class="mag-grid-2">
+              <label class="mag-cell"><span>铜线类型</span>
+                <select class="param-select" id="sel-trp-wire">
+                  <option value="flat">扁铜线</option>
+                  <option value="litz">利兹线</option>
+                  <option value="round">圆铜线</option>
+                  <option value="pcb">PCB铜箔</option>
+                </select>
+              </label>
+              <label class="mag-cell"><span>温度 Tcu (°C)</span><input class="param-num" id="num-trp-tcu" type="number" min="20" max="180" step="5" value="95"></label>
+              <label class="mag-cell"><span>截面积 Scu (mm²)</span><input class="param-num" id="num-trp-scu" type="number" min="0.1" max="200" step="0.1" value="14.0"></label>
+              <label class="mag-cell"><span>长度 Lcu (m)</span><input class="param-num" id="num-trp-lcu" type="number" min="0.05" max="50" step="0.05" value="0.36"></label>
+              <label class="mag-cell"><span>厚/股径 (mm)</span><input class="param-num" id="num-trp-dim" type="number" min="0.02" max="5" step="0.02" value="0.25"></label>
+              <label class="mag-cell"><span>等效层数 m</span><input class="param-num" id="num-trp-lay" type="number" min="0.5" max="20" step="0.5" value="2"></label>
             </div>
           </div>
-          <div class="param-row">
-            <div class="param-label-line">
-              <span class="param-label">Lf 滤波电感绕组电阻</span>
-              <div class="param-input-wrap">
-                <input class="param-num" id="num-rlf" type="number" min="0.1" max="200" step="0.5" value="25">
-                <span class="param-unit">mΩ</span>
-              </div>
+
+          <div class="mag-subbox">
+            <div class="mag-sub-title">Tr 副边绕组 <span class="mag-live-badge" id="badge-trs-live">Rdc=20mΩ · FR=1.0</span></div>
+            <div class="mag-grid-2">
+              <label class="mag-cell"><span>铜线类型</span>
+                <select class="param-select" id="sel-trs-wire">
+                  <option value="flat">扁铜线</option>
+                  <option value="litz">利兹线</option>
+                  <option value="round">圆铜线</option>
+                  <option value="pcb">PCB铜箔</option>
+                </select>
+              </label>
+              <label class="mag-cell"><span>温度 Tcu (°C)</span><input class="param-num" id="num-trs-tcu" type="number" min="20" max="180" step="5" value="95"></label>
+              <label class="mag-cell"><span>截面积 Scu (mm²)</span><input class="param-num" id="num-trs-scu" type="number" min="0.1" max="200" step="0.1" value="2.5"></label>
+              <label class="mag-cell"><span>长度 Lcu (m)</span><input class="param-num" id="num-trs-lcu" type="number" min="0.05" max="50" step="0.05" value="2.40"></label>
+              <label class="mag-cell"><span>厚/股径 (mm)</span><input class="param-num" id="num-trs-dim" type="number" min="0.02" max="5" step="0.02" value="0.10"></label>
+              <label class="mag-cell"><span>等效层数 m</span><input class="param-num" id="num-trs-lay" type="number" min="0.5" max="20" step="0.5" value="3"></label>
             </div>
           </div>
-          <div class="param-row">
-            <div class="param-label-line">
-              <span class="param-label">Cf / Cdc 等效串联 ESR</span>
-              <div class="param-input-wrap">
-                <input class="param-num" id="num-esrcf" type="number" min="0.1" max="200" step="0.5" value="15" style="width:54px">
-                <input class="param-num" id="num-esrcdc" type="number" min="0.1" max="200" step="0.5" value="1.0" style="width:54px">
-                <span class="param-unit">mΩ</span>
-              </div>
+        </div>
+
+        <div class="param-group">
+          <div class="param-group-title">副边谐振电感 Lr (磁芯与绕组)</div>
+          <div class="mag-subbox">
+            <div class="mag-sub-title">磁芯参数 <span class="mag-live-badge" id="badge-lr-live">Rdc=8mΩ · FR=1.0</span></div>
+            <div class="mag-grid-2">
+              <label class="mag-cell"><span>Ae (mm²)</span><input class="param-num" id="num-ae-lr" type="number" min="10" max="5000" step="5" value="220"></label>
+              <label class="mag-cell"><span>Ve (mm³)</span><input class="param-num" id="num-ve-lr" type="number" min="500" max="500000" step="500" value="24000"></label>
+              <label class="mag-cell"><span>Le (mm)</span><input class="param-num" id="num-le-lr" type="number" min="10" max="1000" step="1" value="109"></label>
+              <label class="mag-cell"><span>匝数 NLr</span><input class="param-num" id="num-n-lr" type="number" min="1" max="200" step="1" value="12"></label>
+            </div>
+            <div class="mag-grid-3">
+              <label class="mag-cell"><span>k</span><input class="param-num" id="num-lr-k" type="number" min="0.1" max="500" step="0.5" value="25.8"></label>
+              <label class="mag-cell"><span>α</span><input class="param-num" id="num-lr-a" type="number" min="0.5" max="3" step="0.02" value="1.42"></label>
+              <label class="mag-cell"><span>β</span><input class="param-num" id="num-lr-b" type="number" min="1" max="4" step="0.05" value="2.65"></label>
+            </div>
+          </div>
+          <div class="mag-subbox">
+            <div class="mag-sub-title">Lr 绕组铜线</div>
+            <div class="mag-grid-2">
+              <label class="mag-cell"><span>铜线类型</span>
+                <select class="param-select" id="sel-lr-wire">
+                  <option value="flat">扁铜线</option>
+                  <option value="litz">利兹线</option>
+                  <option value="round">圆铜线</option>
+                  <option value="pcb">PCB铜箔</option>
+                </select>
+              </label>
+              <label class="mag-cell"><span>温度 Tcu (°C)</span><input class="param-num" id="num-lr-tcu" type="number" min="20" max="180" step="5" value="90"></label>
+              <label class="mag-cell"><span>截面积 Scu (mm²)</span><input class="param-num" id="num-lr-scu" type="number" min="0.1" max="200" step="0.1" value="3.0"></label>
+              <label class="mag-cell"><span>长度 Lcu (m)</span><input class="param-num" id="num-lr-lcu" type="number" min="0.05" max="50" step="0.05" value="1.10"></label>
+              <label class="mag-cell"><span>厚/股径 (mm)</span><input class="param-num" id="num-lr-dim" type="number" min="0.02" max="5" step="0.02" value="0.10"></label>
+              <label class="mag-cell"><span>等效层数 m</span><input class="param-num" id="num-lr-lay" type="number" min="0.5" max="20" step="0.5" value="2"></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="param-group">
+          <div class="param-group-title">电容 ESR 与输出两级 LC 滤波</div>
+          <div class="mag-grid-2">
+            <label class="mag-cell"><span>Cdc (µF)</span><input class="param-num" id="num-cdc-uf" type="number" min="10" max="20000" step="10" value="680"></label>
+            <label class="mag-cell"><span>Cdc ESR (mΩ)</span><input class="param-num" id="num-esr-cdc" type="number" min="0.1" max="200" step="0.2" value="1.0"></label>
+            <label class="mag-cell"><span>Cr ESR (mΩ)</span><input class="param-num" id="num-esr-cr" type="number" min="0.1" max="200" step="0.5" value="12"></label>
+            <label class="mag-cell"><span>Cac (µF)</span><input class="param-num" id="num-cac-uf" type="number" min="0.1" max="200" step="0.1" value="4.7"></label>
+            <label class="mag-cell"><span>Cac ESR (mΩ)</span><input class="param-num" id="num-esr-cac" type="number" min="0.1" max="200" step="0.5" value="15"></label>
+          </div>
+          <div class="mag-subbox">
+            <div class="mag-sub-title">第 1 级输出 LC 滤波 (Lf1 / Cf1)</div>
+            <div class="mag-grid-2">
+              <label class="mag-cell"><span>Lf1 (µH)</span><input class="param-num" id="num-lf1-uh" type="number" min="1" max="5000" step="5" value="220"></label>
+              <label class="mag-cell"><span>Lf1 ESR (mΩ)</span><input class="param-num" id="num-esr-lf1" type="number" min="0.1" max="300" step="0.5" value="18"></label>
+              <label class="mag-cell"><span>Cf1 (µF)</span><input class="param-num" id="num-cf1-uf" type="number" min="0.05" max="200" step="0.1" value="2.2"></label>
+              <label class="mag-cell"><span>Cf1 ESR (mΩ)</span><input class="param-num" id="num-esr-cf1" type="number" min="0.1" max="200" step="0.5" value="12"></label>
+            </div>
+          </div>
+          <div class="mag-subbox">
+            <div class="mag-sub-title">第 2 级输出 LC 滤波 (Lf2 / Cf2)</div>
+            <div class="mag-grid-2">
+              <label class="mag-cell"><span>Lf2 (µH)</span><input class="param-num" id="num-lf2-uh" type="number" min="1" max="5000" step="5" value="100"></label>
+              <label class="mag-cell"><span>Lf2 ESR (mΩ)</span><input class="param-num" id="num-esr-lf2" type="number" min="0.1" max="300" step="0.5" value="12"></label>
+              <label class="mag-cell"><span>Cf2 (µF)</span><input class="param-num" id="num-cf2-uf" type="number" min="0.05" max="200" step="0.1" value="1.0"></label>
+              <label class="mag-cell"><span>Cf2 ESR (mΩ)</span><input class="param-num" id="num-esr-cf2" type="number" min="0.1" max="200" step="0.5" value="10"></label>
             </div>
           </div>
         </div>
@@ -691,23 +799,84 @@
           </table>
         </div>
 
-        <h3 class="sub-section-title">全器件损耗分解明细表 (点击任一开关管行可切换单管详析)</h3>
+        <div class="loss-cat-strip" id="loss-cat-strip"></div>
+
+        <div class="loss-section-head">
+          <h3 class="sub-section-title" style="margin:0;">① MOSFET 器件损耗明细 (12 只管 · 点击任一行展开 5 步物理公式计算过程)</h3>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="btn-outline" id="btn-jump-mag" type="button">跳转修改磁件 / 滤波参数</button>
+            <button class="btn-outline" id="btn-toggle-all-exp" type="button">展开全部计算过程</button>
+          </div>
+        </div>
         <div class="table-scroll">
           <table class="data-table">
             <thead>
               <tr>
-                <th>器件 / 部件</th>
-                <th>导通 / 铜损 (W)</th>
+                <th>开关器件</th>
+                <th>沟道导通 (W)</th>
                 <th>开通损耗 (W)</th>
                 <th>关断损耗 (W)</th>
                 <th>体二极管 (W)</th>
-                <th>驱动 / 铁损 / ESR (W)</th>
+                <th>门极驱动 (W)</th>
                 <th>合计 (W)</th>
-                <th>占比</th>
+                <th>整机占比</th>
                 <th>开关状态</th>
               </tr>
             </thead>
-            <tbody id="loss-table-body"></tbody>
+            <tbody id="loss-mos-body"></tbody>
+          </table>
+        </div>
+
+        <h3 class="sub-section-title">② 高频磁件损耗分解 — Tr 与 Lr 磁芯铁损 (iGSE) 与绕组铜损 (点击展开公式)</h3>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>磁件子项</th>
+                <th>磁芯 / 铜线参数</th>
+                <th>频率 / Rdc</th>
+                <th>开关周期应力 (ΔB / Irms)</th>
+                <th>ki / 交流系数 FR</th>
+                <th>损耗 (W)</th>
+                <th>整机占比</th>
+              </tr>
+            </thead>
+            <tbody id="loss-mag-body"></tbody>
+          </table>
+        </div>
+
+        <h3 class="sub-section-title">③ 储能与支撑电容损耗 — Cdc / Cr / Cac (点击展开 Irms²·ESR 过程)</h3>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>电容器件</th>
+                <th>容值</th>
+                <th>串联 ESR</th>
+                <th>电流有效值 Irms</th>
+                <th>损耗 (W)</th>
+                <th>整机占比</th>
+              </tr>
+            </thead>
+            <tbody id="loss-cap-body"></tbody>
+          </table>
+        </div>
+
+        <h3 class="sub-section-title">④ 两级输出 LC 滤波损耗 — Lf1 / Cf1 / Lf2 / Cf2 (点击展开高频衰减与损耗过程)</h3>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>滤波器件</th>
+                <th>电感 / 容值</th>
+                <th>ESR / DCR</th>
+                <th>工频 / 高频电流 (Ilf / Ihf)</th>
+                <th>总有效值 Irms</th>
+                <th>损耗 (W)</th>
+                <th>整机占比</th>
+              </tr>
+            </thead>
+            <tbody id="loss-filter-body"></tbody>
           </table>
         </div>
 
@@ -777,6 +946,7 @@ Pcore = Ve · k · (fs/1000)^α · Bpk^β   (Tr 与 Ls 分别按伏秒积与脉�
   </div>
 
   <script src="js/presets.js"></script>
+  <script src="js/datasheet-parser.js"></script>
   <script src="js/physics.js"></script>
   <script src="js/topology.js"></script>
   <script src="js/waveforms.js"></script>

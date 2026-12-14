@@ -880,7 +880,256 @@
     return modes;
   }
 
-  function computeCycleLosses(cycle, params) {
+  // Dowell AC winding factor & harmonic DFT copper loss
+  function calcDowellFR(h, f1, wireType, dimMm, scuMm2, layers, rho) {
+    var fh = Math.max(h * f1, 1);
+    var mu0 = 4 * Math.PI * 1e-7;
+    var delta = Math.sqrt(rho / (Math.PI * fh * mu0));
+    var dEff;
+    var m = Math.max(layers || 1, 0.5);
+    if (wireType === 'round') {
+      var dRound = Math.sqrt(4 * Math.max(scuMm2, 0.05) / Math.PI) * 1e-3;
+      dEff = 0.8342 * dRound;
+    } else if (wireType === 'litz') {
+      var dStrandMm = clamp(dimMm || 0.10, 0.02, 0.8);
+      dEff = 0.8342 * dStrandMm * 1e-3;
+      var nStrands = Math.max(1, Math.max(scuMm2, 0.05) / (Math.PI * Math.pow(dStrandMm * 0.5, 2)));
+      m = Math.max(layers || 1, 1) * (1 + 0.12 * Math.log10(nStrands));
+    } else {
+      // flat copper or PCB trace
+      dEff = Math.max(dimMm || 0.4, 0.02) * 1e-3;
+    }
+
+    var x = Math.min(dEff / Math.max(delta, 1e-9), 20);
+    var fr;
+    if (x < 0.05) {
+      fr = 1 + ((5 * m * m - 1) / 45) * Math.pow(x, 4);
+    } else {
+      var sh2 = Math.sinh(2 * x);
+      var ch2 = Math.cosh(2 * x);
+      var sn2 = Math.sin(2 * x);
+      var cs2 = Math.cos(2 * x);
+      var M_real = (sh2 + sn2) / Math.max(ch2 - cs2, 1e-12);
+      var D_real = (Math.sinh(x) - Math.sin(x)) / Math.max(Math.cosh(x) + Math.cos(x), 1e-12);
+      fr = x * (M_real + (2 * (m * m - 1) / 3) * D_real);
+    }
+    return { fr: Math.max(fr, 1), deltaMm: delta * 1000, dEffMm: dEff * 1000, mEff: m };
+  }
+
+  function computeWindingCopper(waveformArr, cfg, fs, maxH) {
+    var N = waveformArr.length;
+    var H = maxH || 15;
+    var tcu = (typeof cfg.tcu === 'number') ? cfg.tcu : 95;
+    var scu = Math.max(cfg.scu || 2.0, 0.05);
+    var lcu = Math.max(cfg.lcu || 0.5, 0.01);
+    var rho = 1.724e-8 * (1 + 0.00393 * (tcu - 20));
+    var rdc = rho * lcu / (scu * 1e-6);
+
+    var sum = 0, sumSq = 0;
+    for (var j = 0; j < N; j++) {
+      var v = waveformArr[j];
+      sum += v;
+      sumSq += v * v;
+    }
+    var i0 = sum / N;
+    var iRms = Math.sqrt(sumSq / N);
+    var pCu = i0 * i0 * rdc;
+    var capturedSq = i0 * i0;
+
+    var harmList = [];
+    var fr1Info = calcDowellFR(1, fs, cfg.wireType, cfg.dim, scu, cfg.layers, rho);
+
+    for (var h = 1; h <= H; h++) {
+      var re = 0, im = 0;
+      var wStep = (2 * Math.PI * h) / N;
+      for (j = 0; j < N; j++) {
+        var ang = wStep * j;
+        re += waveformArr[j] * Math.cos(ang);
+        im += waveformArr[j] * Math.sin(ang);
+      }
+      re *= (2 / N);
+      im *= (2 / N);
+      var ihRmsSq = 0.5 * (re * re + im * im);
+      capturedSq += ihRmsSq;
+      var df = calcDowellFR(h, fs, cfg.wireType, cfg.dim, scu, cfg.layers, rho);
+      var pHarm = ihRmsSq * rdc * df.fr;
+      pCu += pHarm;
+      if (h === 1 || h === 3 || h === 5 || h === 7) {
+        harmList.push({ h: h, ihRms: Math.sqrt(ihRmsSq), fr: df.fr, loss: pHarm });
+      }
+    }
+
+    // Add residual high-frequency tail above H harmonics if any
+    var remSq = Math.max(sumSq / N - capturedSq, 0);
+    if (remSq > 1e-6) {
+      var tailDf = calcDowellFR(H + 1, fs, cfg.wireType, cfg.dim, scu, cfg.layers, rho);
+      pCu += remSq * rdc * tailDf.fr;
+    }
+
+    var pDc = iRms * iRms * rdc;
+    var frEff = pDc > 1e-12 ? (pCu / pDc) : fr1Info.fr;
+    var racEff = rdc * frEff;
+
+    return {
+      wireType: cfg.wireType || 'round',
+      scu: scu,
+      lcu: lcu,
+      tcu: tcu,
+      dim: cfg.dim || 0.1,
+      layers: cfg.layers || 1,
+      rho: rho,
+      rdc: rdc,
+      i0: i0,
+      iRms: iRms,
+      delta1Mm: fr1Info.deltaMm,
+      fr1: fr1Info.fr,
+      frEff: frEff,
+      racEff: racEff,
+      pDc: pDc,
+      pCu: pCu,
+      harmonics: harmList
+    };
+  }
+
+  // Exact iGSE core loss from switching-cycle flux density waveform
+  function computeIgseCoreLoss(dBdtArr, deltaB, ae, ve, le, turns, kStein, alpha, beta, fs) {
+    var N = dBdtArr.length;
+    // 64-point quadrature for I_alpha = (1/2pi) * integral |cos(theta)|^alpha dtheta
+    var I_alpha = 0;
+    var Q = 64;
+    for (var q = 0; q < Q; q++) {
+      var th = ((q + 0.5) / Q) * 2 * Math.PI;
+      I_alpha += Math.pow(Math.max(Math.abs(Math.cos(th)), 1e-6), alpha);
+    }
+    I_alpha /= Q;
+
+    var denom = Math.pow(1000 * 2 * Math.PI, alpha) * Math.pow(2, beta - alpha) * I_alpha;
+    var ki = (1000 * kStein) / Math.max(denom, 1e-12);
+    var dB = Math.max(deltaB, 1e-6);
+    var dBPow = Math.pow(dB, beta - alpha);
+    var sumRate = 0;
+    for (var j = 0; j < N; j++) {
+      sumRate += ki * Math.pow(Math.max(Math.abs(dBdtArr[j]), 1e-6), alpha) * dBPow;
+    }
+    var pvWm3 = sumRate / N;
+    var pCore = ve * pvWm3;
+
+    var bPk = 0.5 * deltaB;
+    var fKhz = fs / 1000;
+    var pGse = ve * 1000 * kStein * Math.pow(fKhz, alpha) * Math.pow(Math.max(bPk, 1e-5), beta);
+
+    return {
+      ae: ae,
+      ve: ve,
+      le: le,
+      turns: turns,
+      steinK: kStein,
+      steinAlpha: alpha,
+      steinBeta: beta,
+      ki: ki,
+      deltaB: deltaB,
+      bPk: bPk,
+      pvWm3: pvWm3,
+      pCore: pCore,
+      pGse: pGse,
+      satWarn: bPk > 0.35
+    };
+  }
+
+  // Complex AC impedance ladder for Cac + 2-Stage Output LC Filter (Lf1-Cf1-Lf2-Cf2)
+  function computeCapacitorAndFilterLosses(cycle, params) {
+    var mag = params.mag;
+    var fs = cycle.fsUsed || params.fs;
+    var fg = params.fg || 50;
+    var wg = 2 * Math.PI * fg;
+    var w = 2 * Math.PI * (2 * fs);
+
+    var cAdd = function (a, b) { return [a[0] + b[0], a[1] + b[1]]; };
+    var cMul = function (a, b) { return [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]]; };
+    var cDiv = function (a, b) {
+      var d = Math.max(b[0] * b[0] + b[1] * b[1], 1e-24);
+      return [(a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d];
+    };
+    var cPar = function (a, b) { return cDiv(cMul(a, b), cAdd(a, b)); };
+    var cMag = function (a) { return Math.hypot(a[0], a[1]); };
+
+    var cac = Math.max(mag.cac || 4.7e-6, 1e-9);
+    var esrCac = Math.max(mag.esrCac || 0.015, 0);
+    var lf1 = Math.max(mag.lf1 || 220e-6, 1e-9);
+    var esrLf1 = Math.max(mag.esrLf1 || 0.018, 0);
+    var cf1 = Math.max(mag.cf1 || 2.2e-6, 1e-9);
+    var esrCf1 = Math.max(mag.esrCf1 || 0.012, 0);
+    var lf2 = Math.max(mag.lf2 || 100e-6, 1e-9);
+    var esrLf2 = Math.max(mag.esrLf2 || 0.012, 0);
+    var cf2 = Math.max(mag.cf2 || 1.0e-6, 1e-9);
+    var esrCf2 = Math.max(mag.esrCf2 || 0.010, 0);
+
+    var zGrid = [0.05, w * 20e-6];
+    var zCf2 = [esrCf2, -1 / (w * cf2)];
+    var zP2 = cPar(zCf2, zGrid);
+    var zB2 = [esrLf2 + zP2[0], w * lf2 + zP2[1]];
+    var zCf1 = [esrCf1, -1 / (w * cf1)];
+    var zP1 = cPar(zCf1, zB2);
+    var zB1 = [esrLf1 + zP1[0], w * lf1 + zP1[1]];
+    var zCac = [esrCac, -1 / (w * cac)];
+
+    var kHf1 = cMag(cDiv(zCac, cAdd(zCac, zB1)));
+    var kCac = cMag(cDiv(zB1, cAdd(zCac, zB1)));
+    var kHf2 = kHf1 * cMag(cDiv(zCf1, cAdd(zCf1, zB2)));
+    var kCf1 = kHf1 * cMag(cDiv(zB2, cAdd(zCf1, zB2)));
+    var kCf2 = kHf2 * cMag(cDiv(zGrid, cAdd(zCf2, zGrid)));
+
+    var iRip0 = Math.sqrt(Math.max(cycle.metrics.icycRms * cycle.metrics.icycRms - cycle.metrics.icycAvg * cycle.metrics.icycAvg, 0));
+    var vacAbs = Math.abs(cycle.mod.vac);
+    var iacAbs = Math.abs(cycle.mod.iacInst);
+
+    var iCacLf = wg * cac * vacAbs;
+    var iCacHf = iRip0 * kCac;
+    var iCacRms = Math.hypot(iCacLf, iCacHf);
+    var cacEsrLoss = iCacRms * iCacRms * esrCac;
+
+    var iLf1Hf = iRip0 * kHf1;
+    var iLf1Rms = Math.hypot(iacAbs, iLf1Hf);
+    var lf1Loss = iLf1Rms * iLf1Rms * esrLf1;
+
+    var iCf1Lf = wg * cf1 * vacAbs;
+    var iCf1Hf = iRip0 * kCf1;
+    var iCf1Rms = Math.hypot(iCf1Lf, iCf1Hf);
+    var cf1Loss = iCf1Rms * iCf1Rms * esrCf1;
+
+    var iLf2Hf = iRip0 * kHf2;
+    var iLf2Rms = Math.hypot(iacAbs, iLf2Hf);
+    var lf2Loss = iLf2Rms * iLf2Rms * esrLf2;
+
+    var iCf2Lf = wg * cf2 * vacAbs;
+    var iCf2Hf = iRip0 * kCf2;
+    var iCf2Rms = Math.hypot(iCf2Lf, iCf2Hf);
+    var cf2Loss = iCf2Rms * iCf2Rms * esrCf2;
+
+    var icdcRms = Math.sqrt(Math.max(cycle.metrics.idcRms * cycle.metrics.idcRms - cycle.metrics.idcAvg * cycle.metrics.idcAvg, 0));
+    var esrCdc = Math.max(mag.esrCdc || 0.001, 0);
+    var cdcEsrLoss = icdcRms * icdcRms * esrCdc;
+
+    var irRms = cycle.metrics.irRms;
+    var esrCr = Math.max(mag.esrCr || 0.012, 0);
+    var crEsrLoss = irRms * irRms * esrCr;
+
+    return {
+      kHf1: kHf1,
+      kHf2: kHf2,
+      iRip0: iRip0,
+      fRip: 2 * fs,
+      cdc: { val: mag.cdc || 680e-6, esr: esrCdc, iRms: icdcRms, loss: cdcEsrLoss },
+      cr: { val: params.cr, esr: esrCr, iRms: irRms, loss: crEsrLoss },
+      cac: { val: cac, esr: esrCac, iLf: iCacLf, iHf: iCacHf, iRms: iCacRms, attFrac: kCac, loss: cacEsrLoss },
+      lf1: { val: lf1, esr: esrLf1, iLf: iacAbs, iHf: iLf1Hf, iRms: iLf1Rms, attFrac: kHf1, loss: lf1Loss },
+      cf1: { val: cf1, esr: esrCf1, iLf: iCf1Lf, iHf: iCf1Hf, iRms: iCf1Rms, attFrac: kCf1, loss: cf1Loss },
+      lf2: { val: lf2, esr: esrLf2, iLf: iacAbs, iHf: iLf2Hf, iRms: iLf2Rms, attFrac: kHf2, loss: lf2Loss },
+      cf2: { val: cf2, esr: esrCf2, iLf: iCf2Lf, iHf: iCf2Hf, iRms: iCf2Rms, attFrac: kCf2, loss: cf2Loss }
+    };
+  }
+
+  function computeCycleLosses(cycle, params, fastMode) {
     var N = cycle.N;
     var fs = cycle.fsUsed || params.fs;
     var tj = params.tj;
@@ -903,12 +1152,20 @@
       var dData = cycle.dev[nm];
       var zvs = cycle.zvsInfo[nm];
 
-      var pCond = 0, pDiode = 0;
+      var pCond = 0, pDiode = 0, sumIchSq = 0, sumIdi = 0, sumIdiSq = 0;
       for (var j = 0; j < N; j++) {
         var ich = dData.iCh[j];
         var idi = dData.iDiode[j];
-        if (ich !== 0) pCond += ich * ich * rds;
-        if (idi > 0) pDiode += dSpec.vf * idi + dSpec.rd * idi * idi;
+        if (ich !== 0) {
+          var ichSq = ich * ich;
+          sumIchSq += ichSq;
+          pCond += ichSq * rds;
+        }
+        if (idi > 0) {
+          sumIdi += idi;
+          sumIdiSq += idi * idi;
+          pDiode += dSpec.vf * idi + dSpec.rd * idi * idi;
+        }
       }
       pCond /= N;
       pDiode /= N;
@@ -922,66 +1179,130 @@
         pOn = (rem * rem * dSpec.coss * vSw * vSw) * fs;
       }
 
-      var pOff = 0;
+      var pOff = 0, eSnub = 0, eLinear = 0;
       if (zvs.status !== 'LINE_ON' && zvs.status !== 'OFF_IDLE' && Math.abs(zvs.iOff) > 0.05) {
         var iOffAbs = Math.abs(zvs.iOff);
-        var eSnub = (iOffAbs * dSpec.tf) * (iOffAbs * dSpec.tf) / (24 * Math.max(2 * dSpec.coss, 1e-12));
-        var eLinear = 0.5 * vSw * iOffAbs * dSpec.tf;
+        eSnub = (iOffAbs * dSpec.tf) * (iOffAbs * dSpec.tf) / (24 * Math.max(2 * dSpec.coss, 1e-12));
+        eLinear = 0.5 * vSw * iOffAbs * dSpec.tf;
         pOff = Math.min(eSnub, eLinear) * fs;
       }
 
-      var pGate = 0;
-      if (zvs.status !== 'LINE_ON' && zvs.status !== 'OFF_IDLE') pGate = dSpec.qg * dSpec.vgs * fs;
-      else if (zvs.status === 'LINE_ON') pGate = dSpec.qg * dSpec.vgs * params.fg;
+      var pGate = 0, fSwUsed = 0;
+      if (zvs.status !== 'LINE_ON' && zvs.status !== 'OFF_IDLE') {
+        fSwUsed = fs;
+        pGate = dSpec.qg * dSpec.vgs * fs;
+      } else if (zvs.status === 'LINE_ON') {
+        fSwUsed = params.fg;
+        pGate = dSpec.qg * dSpec.vgs * params.fg;
+      }
 
       var tot = pCond + pOn + pOff + pDiode + pGate;
       devices[nm] = {
         name: nm, isPri: isPri,
         cond: pCond, on: pOn, off: pOff, diode: pDiode, gate: pGate, total: tot,
-        status: zvs.status
+        status: zvs.status,
+        detail: {
+          rds25: dSpec.rds25, rdsTj: rds, tj: tj, alphaT: dSpec.alphaT,
+          iChRms: Math.sqrt(sumIchSq / N),
+          iDiodeAvg: sumIdi / N,
+          iDiodeRms: Math.sqrt(sumIdiSq / N),
+          vSw: vSw, iOn: zvs.iOn, iOff: zvs.iOff,
+          iZvsMin: zvs.iZvsMin, zvsPartialFrac: zvs.zvsPartialFrac || 0,
+          tr: dSpec.tr, tf: dSpec.tf, coss: dSpec.coss,
+          vf: dSpec.vf, rd: dSpec.rd, qrr: dSpec.qrr, qg: dSpec.qg, vgs: dSpec.vgs,
+          fSwUsed: fSwUsed, eSnub: eSnub, eLinear: eLinear, isLineAvg: false
+        }
       };
 
       var acc = isPri ? priSum : secSum;
       acc.cond += pCond; acc.on += pOn; acc.off += pOff; acc.diode += pDiode; acc.gate += pGate; acc.total += tot;
     }
 
-    // Transformer Tr losses using true primary/secondary winding currents
-    var itrpRms = cycle.metrics.itrpRms;
-    var itrsRms = cycle.metrics.itrsRms;
-    var trCopper = itrpRms * itrpRms * mag.rTrp + itrsRms * itrsRms * mag.rTrs;
+    var dftH = fastMode ? 5 : 15;
 
-    var voltSecPos = 0;
+    // 1. Transformer Tr winding copper (waveform DFT + Dowell AC factor) & core loss (waveform iGSE)
+    var trpCu = computeWindingCopper(cycle.itrp, {
+      wireType: mag.trpWireType || 'flat',
+      scu: mag.trpScu || 14.0,
+      lcu: mag.trpLcu || 0.36,
+      tcu: mag.trpTcu || 95,
+      dim: mag.trpDim || 0.25,
+      layers: mag.trpLayers || 2
+    }, fs, dftH);
+
+    var trsCu = computeWindingCopper(cycle.itrs, {
+      wireType: mag.trsWireType || 'litz',
+      scu: mag.trsScu || 2.5,
+      lcu: mag.trsLcu || 2.40,
+      tcu: mag.trsTcu || 95,
+      dim: mag.trsDim || 0.10,
+      layers: mag.trsLayers || 3
+    }, fs, dftH);
+
+    var npTr = Math.max(mag.np || 3, 1);
+    var aeTr = Math.max(mag.aeTr || 3.5e-4, 1e-8);
+    var veTr = Math.max(mag.veTr || 4.2e-5, 1e-9);
+    var leTr = Math.max(mag.leTr || 0.120, 1e-4);
+
+    var vabAvg = 0;
+    for (j = 0; j < N; j++) vabAvg += cycle.vab[j];
+    vabAvg /= N;
+    var dBdtTr = new Float64Array(N);
+    var bTr = 0, bTrMin = 0, bTrMax = 0;
     for (j = 0; j < N; j++) {
-      voltSecPos += Math.abs(cycle.vab[j]) * cycle.dt;
+      var rateTr = (cycle.vab[j] - vabAvg) / (npTr * aeTr);
+      dBdtTr[j] = rateTr;
+      bTr += rateTr * cycle.dt;
+      if (bTr < bTrMin) bTrMin = bTr;
+      if (bTr > bTrMax) bTrMax = bTr;
     }
-    var bPkTr = voltSecPos / (4 * Math.max(mag.np * mag.aeTr, 1e-9));
-    var fKhz = fs / 1000;
-    var pvTr = mag.steinK * Math.pow(fKhz, mag.steinAlpha) * Math.pow(Math.max(bPkTr, 1e-5), mag.steinBeta);
-    var trCore = pvTr * 1000 * mag.veTr;
+    var deltaBTr = Math.max(bTrMax - bTrMin, 1e-6);
+    var trCoreInfo = computeIgseCoreLoss(dBdtTr, deltaBTr, aeTr, veTr, leTr, npTr, mag.steinK || 25.8, mag.steinAlpha || 1.42, mag.steinBeta || 2.65, fs);
 
-    // Secondary Resonant Tank Lr + Cr losses
-    var irRms = cycle.metrics.irRms;
-    var lrCopper = irRms * irRms * mag.rLr;
+    // 2. Resonant Inductor Lr winding copper & iGSE core loss from ir(t)
+    var lrCu = computeWindingCopper(cycle.ir, {
+      wireType: mag.lrWireType || 'litz',
+      scu: mag.lrScu || 3.0,
+      lcu: mag.lrLcu || 1.10,
+      tcu: mag.lrTcu || 90,
+      dim: mag.lrDim || 0.10,
+      layers: mag.lrLayers || 2
+    }, fs, dftH);
+
+    var nLr = Math.max(mag.nLr || 12, 1);
+    var aeLr = Math.max(mag.aeLr || 2.2e-4, 1e-8);
+    var veLr = Math.max(mag.veLr || 2.4e-5, 1e-9);
+    var leLr = Math.max(mag.leLr || 0.109, 1e-4);
+
     var irMin = 1e9, irMax = -1e9;
+    var dBdtLr = new Float64Array(N);
+    var twoDt = 2 * cycle.dt;
     for (j = 0; j < N; j++) {
-      if (cycle.ir[j] < irMin) irMin = cycle.ir[j];
-      if (cycle.ir[j] > irMax) irMax = cycle.ir[j];
+      var irVal = cycle.ir[j];
+      if (irVal < irMin) irMin = irVal;
+      if (irVal > irMax) irMax = irVal;
+      var irNext = cycle.ir[(j + 1) % N];
+      var irPrev = cycle.ir[(j - 1 + N) % N];
+      var diDt = (irNext - irPrev) / twoDt;
+      dBdtLr[j] = (params.lr * diDt) / (nLr * aeLr);
     }
-    var bPkLr = params.lr * (irMax - irMin) / (2 * Math.max(mag.nLr * mag.aeLr, 1e-9));
-    var pvLr = mag.steinK * Math.pow(fKhz, mag.steinAlpha) * Math.pow(Math.max(bPkLr, 1e-5), mag.steinBeta);
-    var lrCore = pvLr * 1000 * mag.veLr;
-    var crEsr = irRms * irRms * mag.esrCr;
+    var deltaBLr = Math.max((params.lr * (irMax - irMin)) / (nLr * aeLr), 1e-6);
+    var lrCoreInfo = computeIgseCoreLoss(dBdtLr, deltaBLr, aeLr, veLr, leLr, nLr, mag.lrSteinK || mag.steinK || 25.8, mag.lrSteinAlpha || mag.steinAlpha || 1.42, mag.lrSteinBeta || mag.steinBeta || 2.65, fs);
 
-    // Filter Lf & Capacitor ESR
-    var iacInst = cycle.mod.iacInst;
-    var lfCopper = iacInst * iacInst * mag.rLf;
-    var icfRmsSq = Math.max(cycle.metrics.icycRms * cycle.metrics.icycRms - cycle.metrics.icycAvg * cycle.metrics.icycAvg, 0);
-    var cfEsr = icfRmsSq * mag.esrCf;
-    var icdcRmsSq = Math.max(cycle.metrics.idcRms * cycle.metrics.idcRms - cycle.metrics.idcAvg * cycle.metrics.idcAvg, 0);
-    var cdcEsr = icdcRmsSq * mag.esrCdc;
+    // 3. Capacitors (Cdc, Cr, Cac) & 2-Stage Output LC Filter (Lf1, Cf1, Lf2, Cf2)
+    var cfData = computeCapacitorAndFilterLosses(cycle, params);
 
-    var resTotal = lrCopper + lrCore + crEsr;
-    var totalPassives = trCopper + trCore + resTotal + lfCopper + cfEsr + cdcEsr;
+    var trCopper = trpCu.pCu + trsCu.pCu;
+    var trCore = trCoreInfo.pCore;
+    var trTotal = trCopper + trCore;
+    var lrCopper = lrCu.pCu;
+    var lrCore = lrCoreInfo.pCore;
+    var lrTotal = lrCopper + lrCore;
+    var magTotal = trTotal + lrTotal;
+
+    var capTotal = cfData.cdc.loss + cfData.cr.loss + cfData.cac.loss;
+    var filterTotal = cfData.lf1.loss + cfData.cf1.loss + cfData.lf2.loss + cfData.cf2.loss;
+    var totalPassives = magTotal + capTotal + filterTotal;
     var totalLoss = priSum.total + secSum.total + totalPassives;
     var pAbs = Math.abs(cycle.metrics.pAvgCycle);
     var eta = pAbs > 1 ? clamp(pAbs / (pAbs + totalLoss) * 100, 0, 99.99) : 0;
@@ -991,17 +1312,24 @@
       priSum: priSum,
       secSum: secSum,
       passives: {
+        trCopperPri: trpCu.pCu,
+        trCopperSec: trsCu.pCu,
         trCopper: trCopper,
         trCore: trCore,
-        trTotal: trCopper + trCore,
+        trTotal: trTotal,
         lrCopper: lrCopper,
         lrCore: lrCore,
-        crEsr: crEsr,
-        resTotal: resTotal,
-        lfCopper: lfCopper,
-        cfEsr: cfEsr,
-        cdcEsr: cdcEsr,
-        filterTotal: lfCopper + cfEsr + cdcEsr,
+        lrTotal: lrTotal,
+        magTotal: magTotal,
+        cdcEsr: cfData.cdc.loss,
+        crEsr: cfData.cr.loss,
+        cacEsr: cfData.cac.loss,
+        capTotal: capTotal,
+        lf1Loss: cfData.lf1.loss,
+        cf1Loss: cfData.cf1.loss,
+        lf2Loss: cfData.lf2.loss,
+        cf2Loss: cfData.cf2.loss,
+        filterTotal: filterTotal,
         total: totalPassives
       },
       mechanisms: {
@@ -1010,13 +1338,37 @@
         mosOff: priSum.off + secSum.off,
         mosDiode: priSum.diode + secSum.diode,
         coreLoss: trCore + lrCore,
-        copperLoss: trCopper + lrCopper + lfCopper,
-        gateAndEsr: priSum.gate + secSum.gate + crEsr + cfEsr + cdcEsr
+        copperLoss: trCopper + lrCopper,
+        capEsr: capTotal,
+        filterLoss: filterTotal,
+        gateLoss: priSum.gate + secSum.gate
+      },
+      magDetails: {
+        trCore: trCoreInfo,
+        trPriCu: trpCu,
+        trSecCu: trsCu,
+        lrCore: lrCoreInfo,
+        lrCu: lrCu
+      },
+      capDetails: {
+        cdc: cfData.cdc,
+        cr: cfData.cr,
+        cac: cfData.cac
+      },
+      filterDetails: {
+        kHf1: cfData.kHf1,
+        kHf2: cfData.kHf2,
+        iRip0: cfData.iRip0,
+        fRip: cfData.fRip,
+        lf1: cfData.lf1,
+        cf1: cfData.cf1,
+        lf2: cfData.lf2,
+        cf2: cfData.cf2
       },
       totalLoss: totalLoss,
       efficiency: eta,
-      bPkTr: bPkTr,
-      bPkLr: bPkLr
+      bPkTr: trCoreInfo.bPk,
+      bPkLr: lrCoreInfo.bPk
     };
   }
 
@@ -1084,7 +1436,7 @@
       var cyc = solveSwitchingCycle(params, thetaDeg, 72, {
         d1: d1, d2: d2, dPhi: sol.dPhi, fsUsed: fsCand, powerLimited: sol.powerLimited
       });
-      var loss = computeCycleLosses(cyc, params);
+      var loss = computeCycleLosses(cyc, params, true);
 
       var pErr = Math.max(pAbsTarget - Math.abs(cyc.metrics.pAvgCycle), 0);
       var powerPenalty = sol.powerLimited ? (2000 + pErr * 5) : (pErr > pAbsTarget * 0.15 ? pErr * 0.5 : 0);
@@ -1189,19 +1541,21 @@
     var avgPriSum = { cond: 0, on: 0, off: 0, diode: 0, gate: 0, total: 0 };
     var avgSecSum = { cond: 0, on: 0, off: 0, diode: 0, gate: 0, total: 0 };
     var avgPassives = {
-      trCopper: 0, trCore: 0, trTotal: 0,
-      lrCopper: 0, lrCore: 0, crEsr: 0, resTotal: 0,
-      lfCopper: 0, cfEsr: 0, cdcEsr: 0, filterTotal: 0, total: 0
+      trCopperPri: 0, trCopperSec: 0, trCopper: 0, trCore: 0, trTotal: 0,
+      lrCopper: 0, lrCore: 0, lrTotal: 0, magTotal: 0,
+      cdcEsr: 0, crEsr: 0, cacEsr: 0, capTotal: 0,
+      lf1Loss: 0, cf1Loss: 0, lf2Loss: 0, cf2Loss: 0, filterTotal: 0, total: 0
     };
     var avgMechs = {
       mosCond: 0, mosOn: 0, mosOff: 0, mosDiode: 0,
-      coreLoss: 0, copperLoss: 0, gateAndEsr: 0
+      coreLoss: 0, copperLoss: 0, capEsr: 0, filterLoss: 0, gateLoss: 0
     };
 
     var sumP = 0, sumLoss = 0, sumIpSq = 0, sumIrSq = 0, sumIdc = 0;
     var sumZvsPri = 0, sumZvsSec = 0;
     var maxIpPk = 0, maxIrPk = 0, maxVcrPk = 0;
     var anyPowerLimited = false;
+    var repLoss = null;
 
     var isOpt = params.optMode === 'max_eff' || params.optMode === 'min_rms' || params.optMode === 'max_zvs';
     var halfMods = new Array(18);
@@ -1221,7 +1575,8 @@
       } else {
         cyc = solveSwitchingCycle(params, theta, fastN);
       }
-      var loss = computeCycleLosses(cyc, params);
+      var loss = computeCycleLosses(cyc, params, true);
+      if (i === 8) repLoss = computeCycleLosses(cyc, params, false);
 
       angles[i] = theta;
       vacArr[i] = cyc.mod.vac;
@@ -1272,6 +1627,11 @@
       devA.cond *= inv; devA.on *= inv; devA.off *= inv; devA.diode *= inv; devA.gate *= inv; devA.total *= inv;
       devA.zvsFrac *= inv; devA.hardFrac *= inv; devA.lineOnFrac *= inv;
       devA.status = devA.lineOnFrac > 0.8 ? 'LINE_ON' : (devA.zvsFrac >= 0.7 ? 'ZVS' : (devA.zvsFrac >= 0.3 ? 'PARTIAL_ZVS' : 'HARD'));
+      if (repLoss && repLoss.devices[nm] && repLoss.devices[nm].detail) {
+        var detCopy = JSON.parse(JSON.stringify(repLoss.devices[nm].detail));
+        detCopy.isLineAvg = true;
+        devA.detail = detCopy;
+      }
     }
     for (k in avgPriSum) avgPriSum[k] *= inv;
     for (k in avgSecSum) avgSecSum[k] *= inv;
@@ -1312,8 +1672,12 @@
         secSum: avgSecSum,
         passives: avgPassives,
         mechanisms: avgMechs,
+        magDetails: repLoss ? repLoss.magDetails : null,
+        capDetails: repLoss ? repLoss.capDetails : null,
+        filterDetails: repLoss ? repLoss.filterDetails : null,
         totalLoss: avgLoss,
-        efficiency: avgEta
+        efficiency: avgEta,
+        isLineAvg: true
       }
     };
   }
@@ -1363,6 +1727,7 @@
     computeModulationAtAngle: computeModulationAtAngle,
     optimizeAtAngle: optimizeAtAngle,
     solveSwitchingCycle: solveSwitchingCycle,
+    computeWindingCopper: computeWindingCopper,
     computeCycleLosses: computeCycleLosses,
     solveLineCycle: solveLineCycle,
     compareOptimizationModes: compareOptimizationModes

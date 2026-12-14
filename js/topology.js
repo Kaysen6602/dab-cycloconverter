@@ -143,7 +143,7 @@
     container.innerHTML = '';
 
     var svg = el('svg', {
-      viewBox: '0 0 1240 474',
+      viewBox: '0 0 1440 474',
       'class': 'topology-svg',
       'id': 'dab-cyclo-svg'
     }, container);
@@ -159,8 +159,8 @@
     el('rect', { x: 688, y: 12, width: 356, height: 448, rx: 10, 'class': 'topo-zone' }, svg);
     txt('副边全桥周波矩阵 (4×双向开关 / 8 MOS)', { x: 700, y: 31, 'class': 'topo-zone-title' }, svg);
 
-    el('rect', { x: 1052, y: 12, width: 176, height: 448, rx: 10, 'class': 'topo-zone' }, svg);
-    txt('AC 滤波与电网端口', { x: 1064, y: 31, 'class': 'topo-zone-title' }, svg);
+    el('rect', { x: 1052, y: 12, width: 376, height: 448, rx: 10, 'class': 'topo-zone' }, svg);
+    txt('输出电容 Cac + 两级 LC 滤波与 AC 源载', { x: 1064, y: 31, 'class': 'topo-zone-title' }, svg);
 
     // --- 1. DC Source, Cdc & Primary Full-Bridge ---
     // DC Bus rails: Top y=54, Bottom y=414 (x=54..294)
@@ -287,8 +287,8 @@
     txt('Lm 模式: DC→AC (原边励磁 Lm,p)', { x: 368, y: 416, 'class': 'topo-probe-sm', 'id': 'probe-lm-mode' }, svg);
 
     // --- 3. Secondary Cycloconverter Bridge: Leg C (x=764) & Leg D (x=942) ---
-    el('line', { x1: 764, y1: 54, x2: 1166, y2: 54, 'class': 'wire-bus' }, svg);
-    el('line', { x1: 764, y1: 414, x2: 1166, y2: 414, 'class': 'wire-bus' }, svg);
+    el('line', { x1: 764, y1: 54, x2: 1364, y2: 54, 'class': 'wire-bus' }, svg);
+    el('line', { x1: 764, y1: 414, x2: 1364, y2: 414, 'class': 'wire-bus' }, svg);
 
     // Leg C: Q1 (64..186), Q2 (282..404) -> corridor 186..282 completely open
     el('line', { x1: 764, y1: 54, x2: 764, y2: 64, 'class': 'wire-base' }, svg);
@@ -313,27 +313,47 @@
     el('rect', { x: 760, y: 426, width: 212, height: 22, rx: 11, 'class': 'polarity-pill', 'id': 'topo-polarity-pill' }, svg);
     txt('正半周 vac≥0 (Qa高频 / Qb常通)', { x: 866, y: 441, 'text-anchor': 'middle', 'class': 'polarity-text', 'id': 'topo-polarity-text' }, svg);
 
-    // --- 4. AC Filter (Cf, Lf) & AC Grid ---
+    // --- 4. Output Shunt Cac + 2-Stage LC Filter (Lf1-Cf1, Lf2-Cf2) & AC Grid ---
+    // Cac shunt at x=1082
     el('line', { x1: 1082, y1: 54, x2: 1082, y2: 224, 'class': 'wire-base' }, svg);
     el('line', { x1: 1082, y1: 244, x2: 1082, y2: 414, 'class': 'wire-base' }, svg);
     el('line', { x1: 1070, y1: 224, x2: 1094, y2: 224, 'class': 'comp-cap' }, svg);
     el('line', { x1: 1070, y1: 244, x2: 1094, y2: 244, 'class': 'comp-cap' }, svg);
-    txt('Cf', { x: 1065, y: 237, 'text-anchor': 'end', 'class': 'topo-comp-lbl' }, svg);
+    txt('Cac', { x: 1064, y: 237, 'text-anchor': 'end', 'class': 'topo-comp-lbl' }, svg);
 
+    // Stage 1: Lf1 (x=1100..1146) + Cf1 (x=1172)
     el('path', {
-      d: 'M 1102 54 Q 1108 38 1114 54 Q 1120 38 1126 54 Q 1132 38 1138 54 Q 1144 38 1150 54',
+      d: 'M 1100 54 Q 1106 38 1112 54 Q 1118 38 1124 54 Q 1130 38 1136 54 Q 1142 38 1148 54',
       'class': 'comp-inductor'
     }, svg);
-    txt('Lf', { x: 1126, y: 36, 'text-anchor': 'middle', 'class': 'topo-comp-lbl' }, svg);
+    txt('Lf1', { x: 1124, y: 36, 'text-anchor': 'middle', 'class': 'topo-comp-lbl' }, svg);
+    el('line', { x1: 1172, y1: 54, x2: 1172, y2: 224, 'class': 'wire-base' }, svg);
+    el('line', { x1: 1172, y1: 244, x2: 1172, y2: 414, 'class': 'wire-base' }, svg);
+    el('line', { x1: 1160, y1: 224, x2: 1184, y2: 224, 'class': 'comp-cap' }, svg);
+    el('line', { x1: 1160, y1: 244, x2: 1184, y2: 244, 'class': 'comp-cap' }, svg);
+    txt('Cf1', { x: 1154, y: 237, 'text-anchor': 'end', 'class': 'topo-comp-lbl' }, svg);
 
-    el('line', { x1: 1166, y1: 54, x2: 1166, y2: 204, 'class': 'wire-base' }, svg);
-    el('line', { x1: 1166, y1: 264, x2: 1166, y2: 414, 'class': 'wire-base' }, svg);
-    el('circle', { cx: 1166, cy: 234, r: 28, 'class': 'source-circle' }, svg);
-    el('path', { d: 'M 1150 234 Q 1158 220 1166 234 Q 1174 248 1182 234', 'class': 'ac-sine-icon' }, svg);
-    txt('vac(θg)', { x: 1166, y: 194, 'text-anchor': 'middle', 'class': 'topo-source-lbl' }, svg);
-    txt('+311 V', { x: 1166, y: 282, 'text-anchor': 'middle', 'class': 'topo-probe-val', 'id': 'probe-vac' }, svg);
-    txt('+21.2 A', { x: 1166, y: 300, 'text-anchor': 'middle', 'class': 'topo-probe-val', 'id': 'probe-iac' }, svg);
-    txt('θg = 90°', { x: 1166, y: 318, 'text-anchor': 'middle', 'class': 'topo-probe-sm', 'id': 'probe-theta' }, svg);
+    // Stage 2: Lf2 (x=1196..1244) + Cf2 (x=1268)
+    el('path', {
+      d: 'M 1196 54 Q 1202 38 1208 54 Q 1214 38 1220 54 Q 1226 38 1232 54 Q 1238 38 1244 54',
+      'class': 'comp-inductor'
+    }, svg);
+    txt('Lf2', { x: 1220, y: 36, 'text-anchor': 'middle', 'class': 'topo-comp-lbl' }, svg);
+    el('line', { x1: 1268, y1: 54, x2: 1268, y2: 224, 'class': 'wire-base' }, svg);
+    el('line', { x1: 1268, y1: 244, x2: 1268, y2: 414, 'class': 'wire-base' }, svg);
+    el('line', { x1: 1256, y1: 224, x2: 1280, y2: 224, 'class': 'comp-cap' }, svg);
+    el('line', { x1: 1256, y1: 244, x2: 1280, y2: 244, 'class': 'comp-cap' }, svg);
+    txt('Cf2', { x: 1250, y: 237, 'text-anchor': 'end', 'class': 'topo-comp-lbl' }, svg);
+
+    // AC Source / Load at x=1364
+    el('line', { x1: 1364, y1: 54, x2: 1364, y2: 204, 'class': 'wire-base' }, svg);
+    el('line', { x1: 1364, y1: 264, x2: 1364, y2: 414, 'class': 'wire-base' }, svg);
+    el('circle', { cx: 1364, cy: 234, r: 28, 'class': 'source-circle' }, svg);
+    el('path', { d: 'M 1348 234 Q 1356 220 1364 234 Q 1372 248 1380 234', 'class': 'ac-sine-icon' }, svg);
+    txt('vac(θg)', { x: 1364, y: 194, 'text-anchor': 'middle', 'class': 'topo-source-lbl' }, svg);
+    txt('+311 V', { x: 1364, y: 282, 'text-anchor': 'middle', 'class': 'topo-probe-val', 'id': 'probe-vac' }, svg);
+    txt('+21.2 A', { x: 1364, y: 300, 'text-anchor': 'middle', 'class': 'topo-probe-val', 'id': 'probe-iac' }, svg);
+    txt('θg = 90°', { x: 1364, y: 318, 'text-anchor': 'middle', 'class': 'topo-probe-sm', 'id': 'probe-theta' }, svg);
 
     // --- 5. Full KCL-Consistent Closed-Loop Current Paths & Directional Arrows ---
     // Primary DC rails & sources
@@ -373,16 +393,24 @@
     createFlowBranch(svg, 'Q3', 942, 56, 942, 266, 942, 192, 956, 194, 'start');
     createFlowBranch(svg, 'Q4', 942, 270, 942, 412, 942, 275, 956, 278, 'start');
 
-    // Secondary AC rails, Cf & AC grid
+    // Secondary AC rails, Cac, 2-Stage LC Filter & AC grid
     createFlowBranch(svg, 'ac-top-left', 764, 54, 942, 54, 853, 54, 853, 44, 'middle');
     createFlowBranch(svg, 'ac-top-right', 942, 54, 1082, 54, 1012, 54, 1012, 44, 'middle');
     createFlowBranch(svg, 'ac-bot-right', 1082, 414, 942, 414, 1012, 414, 1012, 430, 'middle');
     createFlowBranch(svg, 'ac-bot-left', 942, 414, 764, 414, 853, 414, null, null);
-    createFlowBranch(svg, 'cf', 1082, 56, 1082, 222, 1082, 134, 1072, 138, 'end');
-    createFlowBranch(svg, 'cf-bot', 1082, 246, 1082, 412, 1082, 336, null, null);
-    createFlowBranch(svg, 'ac-grid', 1084, 54, 1166, 54, 1126, 70, 1126, 84, 'middle');
-    createFlowBranch(svg, 'ac-grid-down', 1166, 56, 1166, 204, 1166, 128, 1178, 132, 'start');
-    createFlowBranch(svg, 'ac-grid-ret', 1166, 414, 1084, 414, 1126, 414, null, null);
+    createFlowBranch(svg, 'cac', 1082, 56, 1082, 222, 1082, 134, 1072, 138, 'end');
+    createFlowBranch(svg, 'cac-bot', 1082, 246, 1082, 412, 1082, 336, null, null);
+    createFlowBranch(svg, 'lf1', 1084, 54, 1172, 54, 1124, 70, 1124, 84, 'middle');
+    createFlowBranch(svg, 'lf1-ret', 1172, 414, 1084, 414, 1124, 414, null, null);
+    createFlowBranch(svg, 'cf1', 1172, 56, 1172, 222, 1172, 134, 1162, 138, 'end');
+    createFlowBranch(svg, 'cf1-bot', 1172, 246, 1172, 412, 1172, 336, null, null);
+    createFlowBranch(svg, 'lf2', 1174, 54, 1268, 54, 1220, 70, 1220, 84, 'middle');
+    createFlowBranch(svg, 'lf2-ret', 1268, 414, 1174, 414, 1220, 414, null, null);
+    createFlowBranch(svg, 'cf2', 1268, 56, 1268, 222, 1268, 134, 1258, 138, 'end');
+    createFlowBranch(svg, 'cf2-bot', 1268, 246, 1268, 412, 1268, 336, null, null);
+    createFlowBranch(svg, 'ac-grid', 1270, 54, 1364, 54, 1317, 54, 1317, 44, 'middle');
+    createFlowBranch(svg, 'ac-grid-down', 1364, 56, 1364, 204, 1364, 128, 1376, 132, 'start');
+    createFlowBranch(svg, 'ac-grid-ret', 1364, 414, 1270, 414, 1317, 414, null, null);
 
     // Wire click & hover listeners for all 12 MOSFETs
     var mosGroups = svg.querySelectorAll('.mos-unit');
@@ -617,7 +645,15 @@
     var icdcCur = idcCur - idcAvg;
     var icycCur = cycle.icyc[sampleIdx];
     var iacCur = cycle.mod.iacInst;
-    var icfCur = icycCur - iacCur;
+    var iRipCur = icycCur - iacCur;
+    var fd = losses && losses.filterDetails;
+    var k1 = fd && typeof fd.kHf1 === 'number' ? fd.kHf1 : 0.08;
+    var k2 = fd && typeof fd.kHf2 === 'number' ? fd.kHf2 : 0.008;
+    var icacCur = iRipCur * (1 - k1);
+    var iLf1Cur = iacCur + iRipCur * k1;
+    var icf1Cur = iRipCur * (k1 - k2);
+    var iLf2Cur = iacCur + iRipCur * k2;
+    var icf2Cur = iRipCur * k2;
 
     var iS1 = cycle.branchI.S1[sampleIdx];
     var iS2 = cycle.branchI.S2[sampleIdx];
@@ -678,8 +714,16 @@
     updateBranch('ac-top-right', icycCur, irScale, 'H', 'power');
     updateBranch('ac-bot-right', icycCur, irScale, 'HL', 'power');
     updateBranch('ac-bot-left', -iQ2, irScale, 'HL', 'power');
-    updateBranch('cf', icfCur, irScale, 'V', 'power');
-    updateBranch('cf-bot', icfCur, irScale, 'V', 'power');
+    updateBranch('cac', icacCur, irScale, 'V', 'power');
+    updateBranch('cac-bot', icacCur, irScale, 'V', 'power');
+    updateBranch('lf1', iLf1Cur, irScale, 'H', 'power');
+    updateBranch('lf1-ret', iLf1Cur, irScale, 'HL', 'power');
+    updateBranch('cf1', icf1Cur, Math.max(irScale * 0.25, 0.5), 'V', 'power');
+    updateBranch('cf1-bot', icf1Cur, Math.max(irScale * 0.25, 0.5), 'V', 'power');
+    updateBranch('lf2', iLf2Cur, irScale, 'H', 'power');
+    updateBranch('lf2-ret', iLf2Cur, irScale, 'HL', 'power');
+    updateBranch('cf2', icf2Cur, Math.max(irScale * 0.15, 0.5), 'V', 'power');
+    updateBranch('cf2-bot', icf2Cur, Math.max(irScale * 0.15, 0.5), 'V', 'power');
     updateBranch('ac-grid', iacCur, irScale, 'H', 'power');
     updateBranch('ac-grid-down', iacCur, irScale, 'V', 'power');
     updateBranch('ac-grid-ret', iacCur, irScale, 'HL', 'power');
@@ -716,8 +760,8 @@
       '<div class="trace-line"><span class="trace-badge">原边实时回路</span> Vdc/Cdc (' + cycle.idc[idx].toFixed(1) + 'A) ⇄ ' +
       priActive + ' ⇄ 原边槽路 ip=' + cycle.ip[idx].toFixed(1) + 'A ⇄ ' + lmTag + '</div>' +
       '<div class="trace-line"><span class="trace-badge sec">副边谐振回路</span> Lr-Cr谐振电流 ir=' + cycle.ir[idx].toFixed(1) + 'A (vCr=' +
-      cycle.vcr[idx].toFixed(0) + 'V) ⇄ ' + secActive + ' ⇄ Cf(' + (cycle.icyc[idx] - cycle.mod.iacInst).toFixed(1) +
-      'A) / Lf-电网 iac=' + cycle.mod.iacInst.toFixed(1) + 'A</div>';
+      cycle.vcr[idx].toFixed(0) + 'V) ⇄ ' + secActive + ' ⇄ Cac(' + (cycle.icyc[idx] - cycle.mod.iacInst).toFixed(1) +
+      'A) / Lf1-Cf1-Lf2-Cf2 滤波 → AC源载 iac=' + cycle.mod.iacInst.toFixed(1) + 'A</div>';
   }
 
   DABCyclo.Topology = {

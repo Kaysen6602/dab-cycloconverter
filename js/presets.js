@@ -102,29 +102,116 @@
     }
   };
 
+  var CUSTOM_DEV_STORAGE_KEY = 'dab_custom_mosfets_v1';
+  var BUILTIN_DEVICE_IDS = Object.keys(DEVICES);
+
+  function loadCustomDevices() {
+    try {
+      var raw = global.localStorage && global.localStorage.getItem(CUSTOM_DEV_STORAGE_KEY);
+      if (!raw) return;
+      var list = JSON.parse(raw);
+      if (Array.isArray(list)) {
+        for (var i = 0; i < list.length; i++) {
+          var d = list[i];
+          if (d && d.id && typeof d.rds25 === 'number') {
+            DEVICES[d.id] = d;
+          }
+        }
+      }
+    } catch (e) { /* ignore storage errors */ }
+  }
+
+  function persistCustomDevices() {
+    try {
+      if (!global.localStorage) return;
+      var out = [];
+      var keys = Object.keys(DEVICES);
+      for (var i = 0; i < keys.length; i++) {
+        if (BUILTIN_DEVICE_IDS.indexOf(keys[i]) < 0) {
+          out.push(DEVICES[keys[i]]);
+        }
+      }
+      global.localStorage.setItem(CUSTOM_DEV_STORAGE_KEY, JSON.stringify(out));
+    } catch (e) { /* ignore storage errors */ }
+  }
+
+  function saveCustomDevice(dev) {
+    if (!dev || !dev.id) return null;
+    var copy = cloneObj(dev);
+    DEVICES[copy.id] = copy;
+    persistCustomDevices();
+    return copy;
+  }
+
+  function deleteCustomDevice(id) {
+    if (!id || BUILTIN_DEVICE_IDS.indexOf(id) >= 0) return false;
+    if (!DEVICES[id]) return false;
+    delete DEVICES[id];
+    persistCustomDevices();
+    return true;
+  }
+
+  function isCustomDevice(id) {
+    return !!id && BUILTIN_DEVICE_IDS.indexOf(id) < 0 && !!DEVICES[id];
+  }
+
+  loadCustomDevices();
+
   var DEFAULT_MAGNETICS = {
     // Transformer Tr (MnZn PC95 Ferrite)
-    rTrp: 0.022,      // Ohm primary winding
-    rTrs: 0.015,      // Ohm secondary winding
-    np: 18,           // primary turns
-    aeTr: 3.5e-4,     // m^2 core area
-    veTr: 4.2e-5,     // m^3 core volume
+    np: 3,            // primary turns
+    aeTr: 3.5e-4,     // m^2 core area (350 mm^2)
+    veTr: 4.2e-5,     // m^3 core volume (42000 mm^3)
+    leTr: 0.120,      // m magnetic path length (120 mm)
     steinK: 25.8,     // kW/m^3 at f_kHz^alpha * B_T^beta
     steinAlpha: 1.42,
     steinBeta: 2.65,
+    // Tr Primary Winding
+    trpWireType: 'flat', // flat | litz | round | pcb
+    trpScu: 14.0,     // mm^2 copper cross-section
+    trpLcu: 0.36,     // m total copper length
+    trpTcu: 95,       // degC copper temperature
+    trpDim: 0.25,     // mm foil thickness (flat/pcb) or strand dia (litz)
+    trpLayers: 2,     // Dowell effective layers
+    rTrp: 0.0008,     // fallback / computed Ohm
+    // Tr Secondary Winding
+    trsWireType: 'litz',
+    trsScu: 2.5,      // mm^2
+    trsLcu: 2.40,     // m
+    trsTcu: 95,       // degC
+    trsDim: 0.10,     // mm strand dia
+    trsLayers: 3,
+    rTrs: 0.018,
     // Secondary Resonant Inductor Lr & Resonant Capacitor Cr
-    rLr: 0.020,       // Ohm winding resistance
     nLr: 12,          // turns
     aeLr: 2.2e-4,     // m^2
     veLr: 2.4e-5,     // m^3
+    leLr: 0.109,      // m
+    lrSteinK: 25.8,
+    lrSteinAlpha: 1.42,
+    lrSteinBeta: 2.65,
+    lrWireType: 'litz',
+    lrScu: 3.0,       // mm^2
+    lrLcu: 1.10,      // m
+    lrTcu: 90,        // degC
+    lrDim: 0.10,      // mm
+    lrLayers: 2,
+    rLr: 0.020,
     esrCr: 0.012,     // Ohm film capacitor ESR
-    // Filters & DC Bus
-    lf: 450e-6,       // H
-    rLf: 0.025,       // Ohm
-    cf: 4.7e-6,       // F
-    esrCf: 0.015,     // Ohm
+    // DC Bus Capacitor
     cdc: 680e-6,      // F
-    esrCdc: 0.020     // Ohm
+    esrCdc: 0.001,    // Ohm
+    // Output Shunt Capacitor Cac & 2-Stage Output LC Filter
+    cac: 4.7e-6,      // F
+    esrCac: 0.015,    // Ohm
+    lf1: 220e-6,      // H Stage-1 inductor
+    esrLf1: 0.018,    // Ohm
+    cf1: 2.2e-6,      // F Stage-1 capacitor
+    esrCf1: 0.012,    // Ohm
+    lf2: 100e-6,      // H Stage-2 inductor
+    esrLf2: 0.012,    // Ohm
+    cf2: 1.0e-6,      // F Stage-2 capacitor
+    esrCf2: 0.010     // Ohm
   };
 
   var DEFAULT_BASE_PARAMS = {
@@ -221,9 +308,13 @@
 
   DABCyclo.Presets = {
     DEVICES: DEVICES,
+    BUILTIN_DEVICE_IDS: BUILTIN_DEVICE_IDS,
     DEFAULT_MAGNETICS: DEFAULT_MAGNETICS,
     OPERATING_PRESETS: OPERATING_PRESETS,
     cloneObj: cloneObj,
-    createParams: createParams
+    createParams: createParams,
+    saveCustomDevice: saveCustomDevice,
+    deleteCustomDevice: deleteCustomDevice,
+    isCustomDevice: isCustomDevice
   };
 })(window);

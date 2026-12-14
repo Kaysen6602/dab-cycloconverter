@@ -8,6 +8,8 @@
   var Waveforms = DABCyclo.Waveforms;
   var Losses = DABCyclo.Losses;
 
+  var Datasheets = DABCyclo.DatasheetParser;
+
   var state = {
     activePresetId: 'lv_40v_3k68',
     params: null,
@@ -24,7 +26,8 @@
     topoHeight: 380,
     hfHoverTau: null,
     devHoverTau: null,
-    lineHoverDeg: null
+    lineHoverDeg: null,
+    allExpOpen: false
   };
 
   function $(id) {
@@ -188,22 +191,71 @@
     $('comm-adaptive').classList.toggle('active', p.commMode === 'adaptive');
     $('comm-fourstep').classList.toggle('active', p.commMode === 'four_step');
 
-    // Devices & Magnetics
+    // Devices & Custom delete button visibility
     if ($('sel-pri-dev')) $('sel-pri-dev').value = p.priDevId;
     if ($('sel-sec-dev')) $('sel-sec-dev').value = p.secDevId;
+    if ($('btn-del-pri-dev')) $('btn-del-pri-dev').classList.toggle('hidden', !Presets.isCustomDevice(p.priDevId));
+    if ($('btn-del-sec-dev')) $('btn-del-sec-dev').classList.toggle('hidden', !Presets.isCustomDevice(p.secDevId));
     syncDeviceFields();
 
-    var fmtMohm = function (ohm) {
-      var m = ohm * 1000;
-      return m < 10 ? m.toFixed(1) : m.toFixed(0);
+    // Magnetics & Output 2-Stage LC Filter
+    var m = p.mag;
+    var setVal = function (id, val, dec) {
+      var el = $(id);
+      if (el && val !== undefined && isFinite(val)) el.value = dec !== undefined ? val.toFixed(dec) : String(val);
     };
-    if ($('num-rtrp')) $('num-rtrp').value = fmtMohm(p.mag.rTrp);
-    if ($('num-rtrs')) $('num-rtrs').value = fmtMohm(p.mag.rTrs);
-    if ($('num-rlr')) $('num-rlr').value = fmtMohm(p.mag.rLr);
-    if ($('num-esrcr')) $('num-esrcr').value = fmtMohm(p.mag.esrCr);
-    if ($('num-rlf')) $('num-rlf').value = fmtMohm(p.mag.rLf);
-    if ($('num-esrcf')) $('num-esrcf').value = fmtMohm(p.mag.esrCf);
-    if ($('num-esrcdc')) $('num-esrcdc').value = fmtMohm(p.mag.esrCdc);
+    setVal('num-ae-tr', m.aeTr * 1e6, 0);
+    setVal('num-ve-tr', m.veTr * 1e6, 0);
+    setVal('num-le-tr', m.leTr * 1e3, 1);
+    setVal('num-np-tr', m.np, 0);
+    setVal('num-stein-k', m.steinK, 1);
+    setVal('num-stein-a', m.steinAlpha, 2);
+    setVal('num-stein-b', m.steinBeta, 2);
+
+    if ($('sel-trp-wire')) $('sel-trp-wire').value = m.trpWireType || 'flat';
+    setVal('num-trp-scu', m.trpScu, 1);
+    setVal('num-trp-lcu', m.trpLcu, 2);
+    setVal('num-trp-tcu', m.trpTcu, 0);
+    setVal('num-trp-dim', m.trpDim, 2);
+    setVal('num-trp-lay', m.trpLayers, 1);
+
+    if ($('sel-trs-wire')) $('sel-trs-wire').value = m.trsWireType || 'litz';
+    setVal('num-trs-scu', m.trsScu, 1);
+    setVal('num-trs-lcu', m.trsLcu, 2);
+    setVal('num-trs-tcu', m.trsTcu, 0);
+    setVal('num-trs-dim', m.trsDim, 2);
+    setVal('num-trs-lay', m.trsLayers, 1);
+
+    setVal('num-ae-lr', m.aeLr * 1e6, 0);
+    setVal('num-ve-lr', m.veLr * 1e6, 0);
+    setVal('num-le-lr', m.leLr * 1e3, 1);
+    setVal('num-n-lr', m.nLr, 0);
+    setVal('num-lr-k', m.lrSteinK, 1);
+    setVal('num-lr-a', m.lrSteinAlpha, 2);
+    setVal('num-lr-b', m.lrSteinBeta, 2);
+
+    if ($('sel-lr-wire')) $('sel-lr-wire').value = m.lrWireType || 'litz';
+    setVal('num-lr-scu', m.lrScu, 1);
+    setVal('num-lr-lcu', m.lrLcu, 2);
+    setVal('num-lr-tcu', m.lrTcu, 0);
+    setVal('num-lr-dim', m.lrDim, 2);
+    setVal('num-lr-lay', m.lrLayers, 1);
+
+    setVal('num-cdc-uf', (m.cdc || 680e-6) * 1e6, 0);
+    setVal('num-esr-cdc', (m.esrCdc || 0.001) * 1e3, 1);
+    setVal('num-esr-cr', (m.esrCr || 0.012) * 1e3, 1);
+    setVal('num-cac-uf', (m.cac || 4.7e-6) * 1e6, 1);
+    setVal('num-esr-cac', (m.esrCac || 0.015) * 1e3, 1);
+
+    setVal('num-lf1-uh', (m.lf1 || 220e-6) * 1e6, 0);
+    setVal('num-esr-lf1', (m.esrLf1 || 0.018) * 1e3, 1);
+    setVal('num-cf1-uf', (m.cf1 || 2.2e-6) * 1e6, 1);
+    setVal('num-esr-cf1', (m.esrCf1 || 0.012) * 1e3, 1);
+
+    setVal('num-lf2-uh', (m.lf2 || 100e-6) * 1e6, 0);
+    setVal('num-esr-lf2', (m.esrLf2 || 0.012) * 1e3, 1);
+    setVal('num-cf2-uf', (m.cf2 || 1.0e-6) * 1e6, 1);
+    setVal('num-esr-cf2', (m.esrCf2 || 0.010) * 1e3, 1);
 
     updateControlStates();
   }
@@ -216,6 +268,7 @@
       return m < 10 ? m.toFixed(1) : m.toFixed(0);
     };
     if ($('num-pri-rds')) $('num-pri-rds').value = fmtRds(pri.rds25);
+    if ($('num-pri-vgs')) $('num-pri-vgs').value = pri.vgs.toFixed(1);
     if ($('num-pri-tr')) $('num-pri-tr').value = (pri.tr * 1e9).toFixed(0);
     if ($('num-pri-tf')) $('num-pri-tf').value = (pri.tf * 1e9).toFixed(0);
     if ($('num-pri-coss')) $('num-pri-coss').value = (pri.coss * 1e12).toFixed(0);
@@ -224,6 +277,7 @@
     if ($('num-pri-qg')) $('num-pri-qg').value = (pri.qg * 1e9).toFixed(1);
 
     if ($('num-sec-rds')) $('num-sec-rds').value = fmtRds(sec.rds25);
+    if ($('num-sec-vgs')) $('num-sec-vgs').value = sec.vgs.toFixed(1);
     if ($('num-sec-tr')) $('num-sec-tr').value = (sec.tr * 1e9).toFixed(0);
     if ($('num-sec-tf')) $('num-sec-tf').value = (sec.tf * 1e9).toFixed(0);
     if ($('num-sec-coss')) $('num-sec-coss').value = (sec.coss * 1e12).toFixed(0);
@@ -428,6 +482,19 @@
     Losses.renderDonutChart($('canvas-loss-donut'), activeLossData);
     Losses.renderMechanismChart($('canvas-loss-mech'), activeLossData);
     Losses.renderTables(activeLossData, cyc, p);
+
+    // Live copper Rdc & Dowell FR badges in Magnetics sidebar
+    var md = state.instLoss && state.instLoss.magDetails;
+    if (md) {
+      var fmtB = function (cu) {
+        var rM = cu.rdc * 1000;
+        var rStr = rM < 10 ? rM.toFixed(2) : rM.toFixed(1);
+        return 'Rdc=' + rStr + 'mΩ · FR(1)=' + cu.fr1.toFixed(2) + ' · FR,eff=' + cu.frEff.toFixed(2);
+      };
+      if ($('badge-trp-live')) $('badge-trp-live').textContent = fmtB(md.trPriCu);
+      if ($('badge-trs-live')) $('badge-trs-live').textContent = fmtB(md.trSecCu);
+      if ($('badge-lr-live')) $('badge-lr-live').textContent = fmtB(md.lrCu);
+    }
   }
 
   function renderModeChips(modes) {
@@ -620,7 +687,7 @@
     if ($('lbl-topo-height')) $('lbl-topo-height').textContent = h + 'px';
 
     if (viewport && container && svg) {
-      var natW = h * (1240 / 474);
+      var natW = h * (1440 / 474);
       if (viewport.clientWidth > 0 && natW > viewport.clientWidth + 16) {
         var wPx = Math.round(natW) + 'px';
         svg.style.width = wPx;
@@ -642,18 +709,23 @@
     }
   }
 
+  function switchSidebarTab(tabKey) {
+    var sideBtns = document.querySelectorAll('[data-side-tab]');
+    for (var j = 0; j < sideBtns.length; j++) {
+      sideBtns[j].classList.toggle('active', sideBtns[j].getAttribute('data-side-tab') === tabKey);
+    }
+    if ($('side-pane-port')) $('side-pane-port').classList.toggle('hidden', tabKey !== 'port');
+    if ($('side-pane-device')) $('side-pane-device').classList.toggle('hidden', tabKey !== 'device');
+    if ($('side-pane-magnetics')) $('side-pane-magnetics').classList.toggle('hidden', tabKey !== 'magnetics');
+  }
+
   function wireEvents() {
     // Sidebar tabs
     var sideBtns = document.querySelectorAll('[data-side-tab]');
     for (var i = 0; i < sideBtns.length; i++) {
       (function (btn) {
         btn.addEventListener('click', function () {
-          var t = btn.getAttribute('data-side-tab');
-          for (var j = 0; j < sideBtns.length; j++) {
-            sideBtns[j].classList.toggle('active', sideBtns[j] === btn);
-          }
-          $('side-pane-port').classList.toggle('hidden', t !== 'port');
-          $('side-pane-device').classList.toggle('hidden', t !== 'device');
+          switchSidebarTab(btn.getAttribute('data-side-tab'));
         });
       })(sideBtns[i]);
     }
@@ -902,19 +974,119 @@
       recomputeAngleOnly();
     }, 1);
 
-    // Device Library Selectors
+    // Device Library Selectors, Save/Delete Custom & Datasheet Drag-and-Drop
     $('sel-pri-dev').addEventListener('change', function () {
       state.params.priDevId = this.value;
       state.params.priDev = Presets.cloneObj(Presets.DEVICES[this.value]);
+      if ($('btn-del-pri-dev')) $('btn-del-pri-dev').classList.toggle('hidden', !Presets.isCustomDevice(this.value));
       syncDeviceFields();
       recomputeAll();
     });
     $('sel-sec-dev').addEventListener('change', function () {
       state.params.secDevId = this.value;
       state.params.secDev = Presets.cloneObj(Presets.DEVICES[this.value]);
+      if ($('btn-del-sec-dev')) $('btn-del-sec-dev').classList.toggle('hidden', !Presets.isCustomDevice(this.value));
       syncDeviceFields();
       recomputeAll();
     });
+
+    function setupMosDropzone(side) {
+      var dropEl = $('drop-' + side + '-mos');
+      var fileEl = $('file-' + side + '-mos');
+      var statusEl = $('status-' + side + '-drop');
+      var devKey = side === 'pri' ? 'priDev' : 'secDev';
+      var idKey = side === 'pri' ? 'priDevId' : 'secDevId';
+      if (!dropEl || !fileEl) return;
+
+      function handleFile(file) {
+        if (!file || !Datasheets) return;
+        if (statusEl) {
+          statusEl.className = 'drop-status';
+          statusEl.textContent = '正在解析规格书: ' + file.name + ' ...';
+        }
+        Datasheets.parseFile(file).then(function (res) {
+          var saved = Presets.saveCustomDevice(res.device);
+          populateDeviceSelects();
+          state.params[idKey] = saved.id;
+          state.params[devKey] = Presets.cloneObj(saved);
+          syncInputsFromParams();
+          recomputeAll();
+          if (statusEl) {
+            var got = res.extracted.length ? res.extracted.join(' · ') : '已按默认基准建立';
+            var warnStr = res.warnings.length ? (' (未识别使用默认值: ' + res.warnings.join(', ') + ')') : '';
+            statusEl.className = res.extracted.length >= 2 ? 'drop-status ok' : 'drop-status warn';
+            statusEl.textContent = '已保存至备用下拉库: ' + got + warnStr;
+          }
+        }).catch(function (err) {
+          if (statusEl) {
+            statusEl.className = 'drop-status warn';
+            statusEl.textContent = '解析失败: ' + (err && err.message ? err.message : '格式不支持');
+          }
+        });
+      }
+
+      dropEl.addEventListener('click', function () { fileEl.click(); });
+      fileEl.addEventListener('change', function () {
+        if (fileEl.files && fileEl.files[0]) handleFile(fileEl.files[0]);
+        fileEl.value = '';
+      });
+      dropEl.addEventListener('dragover', function (e) {
+        e.preventDefault();
+        dropEl.classList.add('dragover');
+      });
+      dropEl.addEventListener('dragleave', function () {
+        dropEl.classList.remove('dragover');
+      });
+      dropEl.addEventListener('drop', function (e) {
+        e.preventDefault();
+        dropEl.classList.remove('dragover');
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+          handleFile(e.dataTransfer.files[0]);
+        }
+      });
+
+      var saveBtn = $('btn-save-' + side + '-dev');
+      if (saveBtn) {
+        saveBtn.addEventListener('click', function () {
+          var cur = Presets.cloneObj(state.params[devKey]);
+          var defName = (cur.name || 'Custom').replace(/\s*\(自定义\)$/, '') + ' (自定义)';
+          var userLabel = global.prompt('输入备用 MOSFET 名称（将保存到本地下拉库）:', defName);
+          if (!userLabel) return;
+          cur.id = 'custom_' + Date.now();
+          cur.name = userLabel.trim();
+          var saved = Presets.saveCustomDevice(cur);
+          populateDeviceSelects();
+          state.params[idKey] = saved.id;
+          state.params[devKey] = Presets.cloneObj(saved);
+          syncInputsFromParams();
+          if (statusEl) {
+            statusEl.className = 'drop-status ok';
+            statusEl.textContent = '已保存为备用型号: ' + saved.name;
+          }
+        });
+      }
+
+      var delBtn = $('btn-del-' + side + '-dev');
+      if (delBtn) {
+        delBtn.addEventListener('click', function () {
+          var curId = state.params[idKey];
+          if (!Presets.isCustomDevice(curId)) return;
+          Presets.deleteCustomDevice(curId);
+          populateDeviceSelects();
+          var fallbackId = side === 'pri' ? 'lv_100_1m2' : 'sic_650_25';
+          state.params[idKey] = fallbackId;
+          state.params[devKey] = Presets.cloneObj(Presets.DEVICES[fallbackId]);
+          syncInputsFromParams();
+          recomputeAll();
+          if (statusEl) {
+            statusEl.className = 'drop-status';
+            statusEl.textContent = '已从备用库删除，切换回默认型号。';
+          }
+        });
+      }
+    }
+    setupMosDropzone('pri');
+    setupMosDropzone('sec');
 
     // Fine device parameter overrides
     function bindDevInput(id, targetKey, field, scale) {
@@ -924,10 +1096,19 @@
         var v = parseFloat(el.value);
         if (!isFinite(v) || v < 0) return;
         state.params[targetKey][field] = v * scale;
+        scheduleRecompute();
+      });
+    }
+    function bindSelectInput(id, targetKey, field) {
+      var el = $(id);
+      if (!el) return;
+      el.addEventListener('change', function () {
+        state.params[targetKey][field] = el.value;
         recomputeAll();
       });
     }
     bindDevInput('num-pri-rds', 'priDev', 'rds25', 1e-3);
+    bindDevInput('num-pri-vgs', 'priDev', 'vgs', 1);
     bindDevInput('num-pri-tr', 'priDev', 'tr', 1e-9);
     bindDevInput('num-pri-tf', 'priDev', 'tf', 1e-9);
     bindDevInput('num-pri-coss', 'priDev', 'coss', 1e-12);
@@ -936,6 +1117,7 @@
     bindDevInput('num-pri-qg', 'priDev', 'qg', 1e-9);
 
     bindDevInput('num-sec-rds', 'secDev', 'rds25', 1e-3);
+    bindDevInput('num-sec-vgs', 'secDev', 'vgs', 1);
     bindDevInput('num-sec-tr', 'secDev', 'tr', 1e-9);
     bindDevInput('num-sec-tf', 'secDev', 'tf', 1e-9);
     bindDevInput('num-sec-coss', 'secDev', 'coss', 1e-12);
@@ -943,14 +1125,60 @@
     bindDevInput('num-sec-vf', 'secDev', 'vf', 1);
     bindDevInput('num-sec-qg', 'secDev', 'qg', 1e-9);
 
-    bindPair('num-tj', 'rng-tj', null, function (v) { state.params.tj = v; recomputeAll(); }, 1);
-    bindDevInput('num-rtrp', 'mag', 'rTrp', 1e-3);
-    bindDevInput('num-rtrs', 'mag', 'rTrs', 1e-3);
-    bindDevInput('num-rlr', 'mag', 'rLr', 1e-3);
-    bindDevInput('num-esrcr', 'mag', 'esrCr', 1e-3);
-    bindDevInput('num-rlf', 'mag', 'rLf', 1e-3);
-    bindDevInput('num-esrcf', 'mag', 'esrCf', 1e-3);
-    bindDevInput('num-esrcdc', 'mag', 'esrCdc', 1e-3);
+    bindPair('num-tj', 'rng-tj', null, function (v) { state.params.tj = v; scheduleRecompute(); }, 1);
+
+    // Magnetics Core & Winding Geometry Inputs
+    bindDevInput('num-ae-tr', 'mag', 'aeTr', 1e-6);
+    bindDevInput('num-ve-tr', 'mag', 'veTr', 1e-9);
+    bindDevInput('num-le-tr', 'mag', 'leTr', 1e-3);
+    bindDevInput('num-np-tr', 'mag', 'np', 1);
+    bindDevInput('num-stein-k', 'mag', 'steinK', 1);
+    bindDevInput('num-stein-a', 'mag', 'steinAlpha', 1);
+    bindDevInput('num-stein-b', 'mag', 'steinBeta', 1);
+
+    bindSelectInput('sel-trp-wire', 'mag', 'trpWireType');
+    bindDevInput('num-trp-scu', 'mag', 'trpScu', 1);
+    bindDevInput('num-trp-lcu', 'mag', 'trpLcu', 1);
+    bindDevInput('num-trp-tcu', 'mag', 'trpTcu', 1);
+    bindDevInput('num-trp-dim', 'mag', 'trpDim', 1);
+    bindDevInput('num-trp-lay', 'mag', 'trpLayers', 1);
+
+    bindSelectInput('sel-trs-wire', 'mag', 'trsWireType');
+    bindDevInput('num-trs-scu', 'mag', 'trsScu', 1);
+    bindDevInput('num-trs-lcu', 'mag', 'trsLcu', 1);
+    bindDevInput('num-trs-tcu', 'mag', 'trsTcu', 1);
+    bindDevInput('num-trs-dim', 'mag', 'trsDim', 1);
+    bindDevInput('num-trs-lay', 'mag', 'trsLayers', 1);
+
+    bindDevInput('num-ae-lr', 'mag', 'aeLr', 1e-6);
+    bindDevInput('num-ve-lr', 'mag', 'veLr', 1e-9);
+    bindDevInput('num-le-lr', 'mag', 'leLr', 1e-3);
+    bindDevInput('num-n-lr', 'mag', 'nLr', 1);
+    bindDevInput('num-lr-k', 'mag', 'lrSteinK', 1);
+    bindDevInput('num-lr-a', 'mag', 'lrSteinAlpha', 1);
+    bindDevInput('num-lr-b', 'mag', 'lrSteinBeta', 1);
+
+    bindSelectInput('sel-lr-wire', 'mag', 'lrWireType');
+    bindDevInput('num-lr-scu', 'mag', 'lrScu', 1);
+    bindDevInput('num-lr-lcu', 'mag', 'lrLcu', 1);
+    bindDevInput('num-lr-tcu', 'mag', 'lrTcu', 1);
+    bindDevInput('num-lr-dim', 'mag', 'lrDim', 1);
+    bindDevInput('num-lr-lay', 'mag', 'lrLayers', 1);
+
+    // Capacitors & 2-Stage Output LC Filter
+    bindDevInput('num-cdc-uf', 'mag', 'cdc', 1e-6);
+    bindDevInput('num-esr-cdc', 'mag', 'esrCdc', 1e-3);
+    bindDevInput('num-esr-cr', 'mag', 'esrCr', 1e-3);
+    bindDevInput('num-cac-uf', 'mag', 'cac', 1e-6);
+    bindDevInput('num-esr-cac', 'mag', 'esrCac', 1e-3);
+    bindDevInput('num-lf1-uh', 'mag', 'lf1', 1e-6);
+    bindDevInput('num-esr-lf1', 'mag', 'esrLf1', 1e-3);
+    bindDevInput('num-cf1-uf', 'mag', 'cf1', 1e-6);
+    bindDevInput('num-esr-cf1', 'mag', 'esrCf1', 1e-3);
+    bindDevInput('num-lf2-uh', 'mag', 'lf2', 1e-6);
+    bindDevInput('num-esr-lf2', 'mag', 'esrLf2', 1e-3);
+    bindDevInput('num-cf2-uf', 'mag', 'cf2', 1e-6);
+    bindDevInput('num-esr-cf2', 'mag', 'esrCf2', 1e-3);
 
     // Scrubber & Play buttons
     $('rng-tau').addEventListener('input', function () {
@@ -1159,14 +1387,46 @@
       renderAll(false);
     });
 
-    // Click row in loss table to jump to single device inspector
-    $('loss-table-body').addEventListener('click', function (evt) {
-      var tr = evt.target.closest('tr[data-sw]');
-      if (!tr) return;
-      var sw = tr.getAttribute('data-sw');
-      selectSwitch(sw);
-      setWaveTab('device');
-    });
+    // Separated Expandable Loss Tables & Jump Controls
+    function bindLossTableExpand(tbodyId) {
+      var tbody = $(tbodyId);
+      if (!tbody) return;
+      tbody.addEventListener('click', function (evt) {
+        var inspectBtn = evt.target.closest('button[data-inspect-sw]');
+        if (inspectBtn) {
+          evt.stopPropagation();
+          selectSwitch(inspectBtn.getAttribute('data-inspect-sw'));
+          setWaveTab('device');
+          return;
+        }
+        var tr = evt.target.closest('tr[data-exp-key]');
+        if (!tr) return;
+        Losses.toggleRow(tr.getAttribute('data-exp-key'));
+        var activeLossData = state.lossMode === 'avg' ? state.lineResult.avgLoss : state.instLoss;
+        Losses.renderTables(activeLossData, state.cycle, state.params);
+      });
+    }
+    bindLossTableExpand('loss-mos-body');
+    bindLossTableExpand('loss-mag-body');
+    bindLossTableExpand('loss-cap-body');
+    bindLossTableExpand('loss-filter-body');
+
+    if ($('btn-toggle-all-exp')) {
+      $('btn-toggle-all-exp').addEventListener('click', function () {
+        state.allExpOpen = !state.allExpOpen;
+        Losses.setAllExpanded(state.allExpOpen);
+        this.textContent = state.allExpOpen ? '收起全部计算过程' : '展开全部计算过程';
+        var activeLossData = state.lossMode === 'avg' ? state.lineResult.avgLoss : state.instLoss;
+        Losses.renderTables(activeLossData, state.cycle, state.params);
+      });
+    }
+    if ($('btn-jump-mag')) {
+      $('btn-jump-mag').addEventListener('click', function () {
+        switchSidebarTab('magnetics');
+        var sb = document.querySelector('.sidebar');
+        if (sb) sb.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    }
 
     // Header Actions
     $('btn-theme').addEventListener('click', function () {
