@@ -1851,3 +1851,136 @@ html, body {
   font-size: 11px;
   resize: vertical;
 }
+
+/* Stage 1 + 2 Engineering Analysis & Diagnostics */
+.diag-stress-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.diag-pill-card {
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.diag-pill-card.warn {
+  border-color: rgba(239, 68, 68, 0.65);
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.diag-pill-lbl {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.diag-pill-val {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.thermal-live-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ana-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.ana-hint {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.ana-sweep-ctrls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--text-main);
+}
+
+.ana-sweep-ctrls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ana-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.canvas-ana {
+  width: 100%;
+  height: 295px;
+  display: block;
+  border-radius: 6px;
+}
+
+.bode-split-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+@media (max-width: 1020px) {
+  .bode-split-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.canvas-bode {
+  width: 100%;
+  height: 310px;
+  display: block;
+  border-radius: 6px;
+}
+
+.diag-list {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.diag-item {
+  background: var(--bg-inset);
+  border-left: 3px solid var(--accent);
+  padding: 6px 10px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  color: var(--text-main);
+}
+
+.diag-item.warn {
+  border-left-color: #f59e0b;
+}
+
+.warn-text {
+  color: #f43f5e !important;
+  font-weight: 700;
+}
+
+tr.sweep-best-row {
+  background: rgba(245, 158, 11, 0.12);
+}

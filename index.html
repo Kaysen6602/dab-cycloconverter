@@ -309,6 +309,18 @@
 
           <div class="param-row">
             <div class="param-label-line">
+              <span class="param-label">并联管数 Npar,p / 铜排寄生 Rbus</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-pri-npar" type="number" min="1" max="8" step="1" value="2" style="width:46px">
+                <span class="param-unit">并</span>
+                <input class="param-num" id="num-rbus-pri" type="number" min="0" max="20" step="0.1" value="0.5" style="width:52px">
+                <span class="param-unit">mΩ</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
               <span class="param-label">Rds(on) @25°C / Vgs</span>
               <div class="param-input-wrap">
                 <input class="param-num" id="num-pri-rds" type="number" min="0.1" max="300" step="0.1" value="1.2" style="width:54px">
@@ -366,6 +378,16 @@
 
           <div class="param-row">
             <div class="param-label-line">
+              <span class="param-label">副边开关并联管数 Npar,s</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="num-sec-npar" type="number" min="1" max="4" step="1" value="1" style="width:52px">
+                <span class="param-unit">并</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
               <span class="param-label">Rds(on) @25°C / Vgs</span>
               <div class="param-input-wrap">
                 <input class="param-num" id="num-sec-rds" type="number" min="0.1" max="300" step="0.1" value="25" style="width:54px">
@@ -409,16 +431,42 @@
         </div>
 
         <div class="param-group">
-          <div class="param-group-title">半导体热环境</div>
-          <div class="param-row">
-            <div class="param-label-line">
-              <span class="param-label">器件结温 Tj</span>
-              <div class="param-input-wrap">
-                <input class="param-num" id="num-tj" type="number" min="25" max="150" step="5" value="85">
-                <span class="param-unit">°C</span>
+          <div class="param-group-title">死区物理模型与电-热耦合</div>
+          <label class="checkbox-line" style="margin-bottom:8px;">
+            <input type="checkbox" id="chk-nl-deadtime" checked>
+            <span>启用死区非线性 Coss(V) 过渡与双判据 ZVS</span>
+          </label>
+          <div class="seg-control" style="margin-bottom:8px;">
+            <button class="seg-btn active" id="therm-manual" type="button">手动固定结温</button>
+            <button class="seg-btn" id="therm-coupled" type="button">电-热闭环迭代</button>
+          </div>
+          <div id="pane-therm-manual">
+            <div class="param-row">
+              <div class="param-label-line">
+                <span class="param-label">统一结温 Tj</span>
+                <div class="param-input-wrap">
+                  <input class="param-num" id="num-tj" type="number" min="25" max="150" step="5" value="85">
+                  <span class="param-unit">°C</span>
+                </div>
               </div>
+              <input class="param-slider" id="rng-tj" type="range" min="25" max="150" step="5" value="85">
             </div>
-            <input class="param-slider" id="rng-tj" type="range" min="25" max="150" step="5" value="85">
+          </div>
+          <div id="pane-therm-coupled" class="hidden">
+            <div class="mag-grid-2">
+              <label class="mag-cell"><span>环境 Tamb (°C)</span><input class="param-num" id="num-tamb" type="number" min="-20" max="85" step="5" value="40"></label>
+              <label class="mag-cell"><span>原边散热 Rth,hs</span><input class="param-num" id="num-rth-pri-hs" type="number" min="0.1" max="10" step="0.05" value="0.45"></label>
+              <label class="mag-cell"><span>原边单管 Rth,j-hs</span><input class="param-num" id="num-rth-pri-jhs" type="number" min="0.1" max="10" step="0.1" value="0.9"></label>
+              <label class="mag-cell"><span>副边散热 Rth,hs</span><input class="param-num" id="num-rth-sec-hs" type="number" min="0.1" max="10" step="0.05" value="0.45"></label>
+              <label class="mag-cell"><span>副边单管 Rth,j-hs</span><input class="param-num" id="num-rth-sec-jhs" type="number" min="0.1" max="10" step="0.1" value="1.0"></label>
+              <label class="mag-cell"><span>Tr / Lr 热阻 (°C/W)</span>
+                <div style="display:flex; gap:4px;">
+                  <input class="param-num" id="num-rth-tr" type="number" min="0.2" max="15" step="0.1" value="1.2" style="width:50%">
+                  <input class="param-num" id="num-rth-lr" type="number" min="0.2" max="15" step="0.1" value="1.0" style="width:50%">
+                </div>
+              </label>
+            </div>
+            <div class="thermal-live-grid" id="thermal-live-grid"></div>
           </div>
         </div>
       </div>
@@ -543,6 +591,7 @@
             <label class="mag-cell"><span>Cdc (µF)</span><input class="param-num" id="num-cdc-uf" type="number" min="10" max="20000" step="10" value="680"></label>
             <label class="mag-cell"><span>Cdc ESR (mΩ)</span><input class="param-num" id="num-esr-cdc" type="number" min="0.1" max="200" step="0.2" value="1.0"></label>
             <label class="mag-cell"><span>Cr ESR (mΩ)</span><input class="param-num" id="num-esr-cr" type="number" min="0.1" max="200" step="0.5" value="12"></label>
+            <label class="mag-cell"><span>Cr 额定耐压 (V)</span><input class="param-num" id="num-vcr-rated" type="number" min="100" max="2500" step="10" value="630"></label>
             <label class="mag-cell"><span>Cac (µF)</span><input class="param-num" id="num-cac-uf" type="number" min="0.1" max="200" step="0.1" value="4.7"></label>
             <label class="mag-cell"><span>Cac ESR (mΩ)</span><input class="param-num" id="num-esr-cac" type="number" min="0.1" max="200" step="0.5" value="15"></label>
           </div>
@@ -820,6 +869,7 @@
         </div>
 
         <div class="loss-cat-strip" id="loss-cat-strip"></div>
+        <div class="diag-stress-strip" id="diag-stress-strip"></div>
 
         <div class="loss-section-head">
           <h3 class="sub-section-title" style="margin:0;">① MOSFET 器件损耗明细 (12 只管 · 点击任一行展开 5 步物理公式计算过程)</h3>
@@ -911,12 +961,127 @@
                 <th>峰值电流 Ipk</th>
                 <th>开通瞬间电流 Ion</th>
                 <th>关断瞬间电流 Ioff</th>
-                <th>ZVS 最小电流阈值</th>
+                <th>开通残压 Vds(ton)</th>
+                <th>双判据 Qdel / Qreq</th>
                 <th>开通状态</th>
               </tr>
             </thead>
             <tbody id="zvs-table-body"></tbody>
           </table>
+        </div>
+      </section>
+
+      <!-- Engineering Deep Analysis Card: Load Efficiency Curve, Parameter Pareto Sweep, Output Filter Bode & FFT -->
+      <section class="card" id="analysis-card">
+        <div class="card-header">
+          <h2 class="card-title">深度工程分析：全负载效率 (ηEU/ηCEC)、帕累托扫参与两级滤波频域诊断</h2>
+          <div class="card-controls">
+            <div class="tab-bar">
+              <button class="tab-btn active" data-ana-tab="load" type="button">全负载效率曲线 (ηEU/ηCEC)</button>
+              <button class="tab-btn" data-ana-tab="sweep" type="button">多参数扫参 (帕累托权衡)</button>
+              <button class="tab-btn" data-ana-tab="bode" type="button">两级滤波波特图 & PF/FFT</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab A: Full Load Efficiency Curve -->
+        <div id="ana-pane-load">
+          <div class="ana-toolbar">
+            <span class="ana-hint">基于当前拓扑、器件并联数、控制模式与热模型，扫描 5% / 10% / 20% / 30% / 50% / 75% / 100% 全负载全工频周期效率</span>
+            <button class="btn-primary" id="btn-run-load-eff" type="button">计算全负载效率曲线</button>
+          </div>
+          <div class="ana-kpi-grid" id="load-eff-kpis"></div>
+          <div class="scope-wrap" id="load-eff-pane">
+            <div class="canvas-box">
+              <canvas id="canvas-load-eff" class="canvas-ana"></canvas>
+            </div>
+            <div id="load-eff-tooltip" class="scope-tooltip hidden"></div>
+          </div>
+          <div class="table-scroll" style="margin-top:10px;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>负载点</th>
+                  <th>输出功率</th>
+                  <th>整机效率 η</th>
+                  <th>总损耗 (W)</th>
+                  <th>原边 / 副边 / 磁件 (W)</th>
+                  <th>原/副 ZVS%</th>
+                  <th>vCr,pk</th>
+                  <th>网侧 PF</th>
+                </tr>
+              </thead>
+              <tbody id="load-eff-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Tab B: Multi-Parameter Pareto Sweep -->
+        <div id="ana-pane-sweep" class="hidden">
+          <div class="ana-toolbar">
+            <div class="ana-sweep-ctrls">
+              <label>扫参变量
+                <select class="param-select" id="sel-sweep-param" style="width:155px">
+                  <option value="n_inv">变压器副原匝比 (1:k)</option>
+                  <option value="lr">谐振电感 Lr (µH)</option>
+                  <option value="fr">谐振频率 fr (kHz)</option>
+                  <option value="fs">开关频率 fs (kHz)</option>
+                  <option value="priNpar">原边 MOS 并联数 Npar</option>
+                </select>
+              </label>
+              <label>范围 <input class="param-num" id="num-sweep-min" type="number" step="0.5" value="5.5" style="width:58px"> ~ <input class="param-num" id="num-sweep-max" type="number" step="0.5" value="9.0" style="width:58px"></label>
+              <label>点数 <input class="param-num" id="num-sweep-steps" type="number" min="3" max="15" step="1" value="8" style="width:46px"></label>
+              <label class="checkbox-line" id="wrap-sweep-keepfr"><input type="checkbox" id="chk-sweep-keepfr" checked><span>扫 Lr 时保持 fr 联动调 Cr</span></label>
+            </div>
+            <div style="display:flex; gap:8px;">
+              <button class="btn-primary" id="btn-run-sweep" type="button">运行多参数扫参</button>
+              <button class="btn-outline hidden" id="btn-apply-sweep-best" type="button">应用 ★ 推荐最优点</button>
+            </div>
+          </div>
+          <div class="scope-wrap" id="sweep-pane">
+            <div class="canvas-box">
+              <canvas id="canvas-param-sweep" class="canvas-ana"></canvas>
+            </div>
+            <div id="sweep-tooltip" class="scope-tooltip hidden"></div>
+          </div>
+          <div class="table-scroll" style="margin-top:10px;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>参数取值</th>
+                  <th>整机效率 η</th>
+                  <th>总损耗 (W)</th>
+                  <th>vCr,pk (V)</th>
+                  <th>ir / ip RMS (A)</th>
+                  <th>原/副 ZVS%</th>
+                  <th>原边回流占比</th>
+                </tr>
+              </thead>
+              <tbody id="sweep-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Tab C: Two-Stage Filter Bode & Grid PF / FFT -->
+        <div id="ana-pane-bode" class="hidden">
+          <div class="ana-kpi-grid" id="bode-kpis"></div>
+          <div class="bode-split-grid">
+            <div class="wave-split-pane" id="bode-chart-pane">
+              <div class="wave-split-title">Cac + 两级 LC 滤波器频率响应波特图 (100 Hz – 1 MHz)</div>
+              <div class="canvas-box">
+                <canvas id="canvas-filter-bode" class="canvas-bode"></canvas>
+              </div>
+              <div id="bode-tooltip" class="scope-tooltip hidden"></div>
+            </div>
+            <div class="wave-split-pane" id="fft-chart-pane">
+              <div class="wave-split-title">网侧电流低次谐波 (3–9th) 与开关纹波衰减对比 (FFT)</div>
+              <div class="canvas-box">
+                <canvas id="canvas-grid-fft" class="canvas-bode"></canvas>
+              </div>
+              <div id="fft-tooltip" class="scope-tooltip hidden"></div>
+            </div>
+          </div>
+          <div class="diag-list" id="bode-diagnostics"></div>
         </div>
       </section>
     </main>
@@ -950,11 +1115,10 @@ AC→DC: Lm,s = Lm,p/n² 位于副边 (dim,s/dt = (vab/n)/Lm,s, itrs = ir + im,s
       </div>
 
       <div class="formula-block">
-        <h4>3. ZVS 软开关判据与硬开通 / 关断损耗模型</h4>
-        <div class="formula-code">Izvs,min = 2 · Coss · Vsw / td
-ZVS 条件: 开通前电流处于反并联体二极管续流方向且 |Ion| ≥ Izvs,min → Pon = 0, Qrr = 0
-硬开通: Pon = fs · (0.5·Vsw·|Ion|·tr + Coss·Vsw² + Vsw·Qrr)
-关断损耗 (Coss 容性缓冲): Poff = fs · min[ (Ioff·tf)² / (24·2Coss), 0.5·Vsw·|Ioff|·tf ]</div>
+        <h4>3. 死区非线性 Coss(V) 过渡、双判据 ZVS 与电-热闭环</h4>
+        <div class="formula-code">Coss,1(V) = Coss,ref·[(Vref+V0)/(V+V0)]^γ ,  dV/dt = I_leg / [Npar·(Coss,1(V)+Coss,1(Vbus−V))]
+ZVS 双判据: Qdel ≥ Qreq 且 Eind = ½Leq·I² ≥ Ereq → 残压 Vds(ton) ≤ 0.03·Vsw (否则为准 ZVS / 硬开通)
+电-热闭环: Tj = T_amb + P_chip·Rth,j-hs + P_side·Rth,hs ,  ηEU = 0.03η5% + 0.06η10% + 0.13η20% + 0.10η30% + 0.48η50% + 0.20η100%</div>
       </div>
 
       <div class="formula-block">
@@ -1050,6 +1214,7 @@ Pcore = Ve · k · (fs/1000)^α · Bpk^β   (Tr 与 Ls 分别按伏秒积与脉�
   <script src="js/topology.js"></script>
   <script src="js/waveforms.js"></script>
   <script src="js/losses.js"></script>
+  <script src="js/analysis.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

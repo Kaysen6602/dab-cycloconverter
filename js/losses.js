@@ -65,7 +65,7 @@
   function setAllExpanded(flag) {
     var keys = ['S1', 'S2', 'S3', 'S4', 'Q1a', 'Q1b', 'Q2a', 'Q2b', 'Q3a', 'Q3b', 'Q4a', 'Q4b',
       'mag_tr_core', 'mag_tr_pri', 'mag_tr_sec', 'mag_lr_core', 'mag_lr_cu',
-      'cap_cdc', 'cap_cr', 'cap_cac', 'flt_lf1', 'flt_cf1', 'flt_lf2', 'flt_cf2'];
+      'cap_cdc', 'cap_cr', 'cap_cac', 'cap_bus_pri', 'flt_lf1', 'flt_cf1', 'flt_lf2', 'flt_cf2'];
     for (var i = 0; i < keys.length; i++) {
       if (flag) expandedKeys[keys[i]] = true;
       else delete expandedKeys[keys[i]];
@@ -84,7 +84,7 @@
       { label: '原边 MOS (4管)', value: lossData.priSum.total, color: '#0ea5e9' },
       { label: '副边 MOS (8管)', value: lossData.secSum.total, color: '#10b981' },
       { label: '磁件 (Tr+Lr)', value: p.magTotal, color: '#f59e0b' },
-      { label: '电容 (Cdc/Cr/Cac)', value: p.capTotal, color: '#a855f7' },
+      { label: '电容+铜排 (Cdc/Cr/Cac/Bus)', value: p.capTotal + (p.busPriLoss || 0), color: '#a855f7' },
       { label: '两级 LC 滤波', value: p.filterTotal, color: '#64748b' }
     ];
 
@@ -156,7 +156,7 @@
       { label: '死区体二极管导通损耗', value: m.mosDiode, color: '#f97316' },
       { label: '磁芯铁损 (iGSE 波形积分)', value: m.coreLoss, color: '#f59e0b' },
       { label: '磁件绕组铜损 (含FR(h))', value: m.copperLoss, color: '#eab308' },
-      { label: '电容 ESR (Cdc/Cr/Cac)', value: m.capEsr, color: '#a855f7' },
+      { label: '电容 ESR + 40V铜排 Rbus', value: m.capEsr + (m.busLoss || 0), color: '#a855f7' },
       { label: '两级LC滤波 + 门极驱动', value: m.filterLoss + m.gateLoss, color: '#64748b' }
     ];
 
@@ -213,7 +213,7 @@
     strip.innerHTML =
       card('① MOSFET 开关损耗 (12管)', mosTot, '原边4管 ' + lossData.priSum.total.toFixed(1) + 'W · 副边8管 ' + lossData.secSum.total.toFixed(1) + 'W', 'cat-mos') +
       card('② 磁件铁损+铜损 (Tr+Lr)', p.magTotal, '铁损 ' + (p.trCore + p.lrCore).toFixed(1) + 'W · 铜损 ' + (p.trCopper + p.lrCopper).toFixed(1) + 'W', 'cat-mag') +
-      card('③ 电容 ESR 损耗 (Cdc/Cr/Cac)', p.capTotal, 'Cdc ' + p.cdcEsr.toFixed(2) + ' · Cr ' + p.crEsr.toFixed(2) + ' · Cac ' + p.cacEsr.toFixed(2) + 'W', 'cat-cap') +
+      card('③ 电容与40V铜排损耗', p.capTotal + (p.busPriLoss || 0), 'Cdc ' + p.cdcEsr.toFixed(1) + ' · Cr ' + p.crEsr.toFixed(1) + ' · Cac ' + p.cacEsr.toFixed(1) + ' · Bus ' + (p.busPriLoss || 0).toFixed(1) + 'W', 'cat-cap') +
       card('④ 两级 LC 滤波损耗', p.filterTotal, 'Lf1+Cf1 ' + (p.lf1Loss + p.cf1Loss).toFixed(2) + 'W · Lf2+Cf2 ' + (p.lf2Loss + p.cf2Loss).toFixed(2) + 'W', 'cat-flt');
   }
 
@@ -228,39 +228,48 @@
     if (!det) return '<div class="calc-note">暂无单管明细快照</div>';
     var avgNote = isLineAvg ? '<div class="calc-note">※ 工频周期平均模式：表内损耗为全周期 36 个相角平均值；下方公式展示典型相角 (θg=85°) 瞬态参数代入示例。</div>' : '';
 
+    var nPar = det.nPar || d.nPar || 1;
+    var rds1 = (det.rdsTj || 0) * nPar;
     var sCond = stepCard(
-      '1. 沟道导通损耗 Pcond',
-      'Rds(Tj) = ' + (det.rds25 * 1000).toFixed(2) + 'mΩ × [1 + ' + det.alphaT.toFixed(4) + '×(' + det.tj + '−25)] = ' + (det.rdsTj * 1000).toFixed(2) + ' mΩ',
-      'Pcond = Ich,rms² × Rds(Tj) = (' + det.iChRms.toFixed(2) + ' A)² × ' + (det.rdsTj * 1000).toFixed(2) + ' mΩ = <strong>' + d.cond.toFixed(3) + ' W</strong>'
+      '1. 沟道导通损耗 Pcond (' + nPar + ' 管并联)',
+      'Rds,1(' + det.tj.toFixed(0) + '°C) = ' + (rds1 * 1000).toFixed(2) + 'mΩ → 等效 Rds = ' + (det.rdsTj * 1000).toFixed(2) + 'mΩ (÷' + nPar + ')',
+      'Pcond = (' + det.iChRms.toFixed(2) + ' A)² × ' + (det.rdsTj * 1000).toFixed(2) + ' mΩ = <strong>' + d.cond.toFixed(3) + ' W</strong> (单管 ' + (d.cond / nPar).toFixed(2) + 'W)'
     );
 
+    var qReqNc = (det.qReq || 0) * 1e9;
+    var qDelNc = (det.qDel || 0) * 1e9;
+    var eReqUj = (det.eReq || 0) * 1e6;
+    var eIndUj = (det.eInd || 0) * 1e6;
+    var vdsOn = typeof det.vdsAtOn === 'number' ? det.vdsAtOn : 0;
+    var rebTag = det.rebound ? ' ⚠死区过零回弹' : '';
+
     var onFormula = d.status === 'ZVS'
-      ? '|Ion|=' + Math.abs(det.iOn).toFixed(2) + 'A ≥ Izvs,min=' + det.iZvsMin.toFixed(2) + 'A → 完全 ZVS'
+      ? '死区抽干残压 Vds(ton)=' + vdsOn.toFixed(1) + 'V · Qdel=' + qDelNc.toFixed(0) + 'nC ≥ Qreq=' + qReqNc.toFixed(0) + 'nC → 完全 ZVS'
       : (d.status === 'PARTIAL_ZVS'
-        ? '准 ZVS 剩余系数 (1−' + det.zvsPartialFrac.toFixed(2) + ')² × Coss·Vsw²·fs'
-        : (d.status === 'LINE_ON' ? '工频常通管无高频硬开通' : '(0.5·Vsw·|Ion|·tr + Coss·Vsw² + Vsw·Qrr) × fs'));
+        ? '准 ZVS: Vds(ton)=' + vdsOn.toFixed(1) + 'V (' + (det.zvsPartialFrac * 100).toFixed(0) + '%软开通' + rebTag + '), Eind=' + eIndUj.toFixed(1) + '/Ereq=' + eReqUj.toFixed(1) + 'µJ'
+        : (d.status === 'LINE_ON' ? '工频常通管无高频硬开通' : '硬开通 Vds(ton)=' + vdsOn.toFixed(1) + 'V' + rebTag + ' · Eoss(V) + ½Vsw·|Ion|·tr + Vsw·Qrr'));
     var sOn = stepCard(
-      '2. 开通损耗 Pon',
+      '2. 开通损耗 Pon (双判据 Coss(V))',
       onFormula,
-      'Vsw=' + det.vSw.toFixed(1) + 'V, tr=' + (det.tr * 1e9).toFixed(0) + 'ns, Qrr=' + (det.qrr * 1e9).toFixed(0) + 'nC → <strong>' + d.on.toFixed(3) + ' W</strong>'
+      'Vsw=' + det.vSw.toFixed(1) + 'V, Co(tr)=' + ((det.cossTr || det.coss) * 1e12).toFixed(0) + 'pF, Qrr=' + (det.qrr * 1e9).toFixed(0) + 'nC → <strong>' + d.on.toFixed(3) + ' W</strong>'
     );
 
     var sOff = stepCard(
-      '3. 关断损耗 Poff',
-      'min(Esnub=(Ioff·tf)²/(24·2Coss), 0.5·Vsw·Ioff·tf) × fs',
+      '3. 关断损耗 Poff (能量等效 Co(er))',
+      'min(Esnub=(Ioff·tf)²/(24·2Npar·Co(er)), 0.5·Vsw·Ioff·tf) × fs',
       'Ioff=' + det.iOff.toFixed(2) + 'A, Esnub=' + (det.eSnub * 1e6).toFixed(2) + 'µJ, Elin=' + (det.eLinear * 1e6).toFixed(2) + 'µJ → <strong>' + d.off.toFixed(3) + ' W</strong>'
     );
 
     var sDiode = stepCard(
       '4. 死区体二极管损耗 Pdiode',
-      'Vf·Idi,avg + Rd·Idi,rms² (Vf=' + det.vf.toFixed(2) + 'V, Rd=' + (det.rd * 1000).toFixed(1) + 'mΩ)',
+      'Vf·Idi,avg + Rd,eff·Idi,rms² (Vf=' + det.vf.toFixed(2) + 'V, Rd,eff=' + (det.rd * 1000).toFixed(1) + 'mΩ)',
       'Idi,avg=' + det.iDiodeAvg.toFixed(3) + 'A, Idi,rms=' + det.iDiodeRms.toFixed(2) + 'A → <strong>' + d.diode.toFixed(3) + ' W</strong>'
     );
 
     var sGate = stepCard(
-      '5. 门极驱动损耗 Pgate',
-      'Qg × Vgs × f_drive (f=' + (det.fSwUsed >= 1000 ? (det.fSwUsed / 1000).toFixed(1) + 'kHz' : det.fSwUsed.toFixed(0) + 'Hz') + ')',
-      (det.qg * 1e9).toFixed(1) + ' nC × ' + det.vgs.toFixed(1) + ' V × f → <strong>' + d.gate.toFixed(4) + ' W</strong>'
+      '5. 门极驱动损耗 Pgate (' + nPar + ' 管合计)',
+      'Npar×Qg1 × Vgs × f_drive (f=' + (det.fSwUsed >= 1000 ? (det.fSwUsed / 1000).toFixed(1) + 'kHz' : det.fSwUsed.toFixed(0) + 'Hz') + ')',
+      (det.qg * 1e9).toFixed(1) + ' nC × ' + det.vgs.toFixed(1) + ' V × f → <strong>' + d.gate.toFixed(4) + ' W</strong> (单管总耗 ' + (d.total / nPar).toFixed(2) + 'W)'
     );
 
     return avgNote + '<div class="calc-grid">' + sCond + sOn + sOff + sDiode + sGate + '</div>';
@@ -321,7 +330,8 @@
         var isOpen = !!expandedKeys[nm];
         var chev = isOpen ? '▼' : '▶';
         var pct = (d.total / total) * 100;
-        var grpTag = d.isPri ? '原边' : '副边';
+        var nParSw = d.nPar || (d.detail && d.detail.nPar) || 1;
+        var grpTag = (d.isPri ? '原边' : '副边') + (nParSw > 1 ? ' ×' + nParSw + '并' : '');
         mRows += '<tr class="exp-row' + (isOpen ? ' expanded' : '') + '" data-exp-key="' + nm + '">' +
           '<td><span class="exp-chevron">' + chev + '</span><strong>' + nm + '</strong> <span class="muted-tag">' + grpTag + '</span> <button type="button" class="btn-tiny" data-inspect-sw="' + nm + '" title="跳转单管 Vds/Id 详析">波形</button></td>' +
           '<td>' + d.cond.toFixed(2) + '</td>' +
@@ -418,13 +428,14 @@
       magBody.innerHTML = magHtml;
     }
 
-    // 3. Capacitor ESR Losses Table
+    // 3. Capacitor ESR & 40V Bus Stray Losses Table
     var cd = lossData.capDetails;
     if (capBody) {
       var capSpecs = [
-        { key: 'cap_cdc', title: 'Cdc 直流支撑电容', role: '滤除原边高频脉动电流', item: cd ? cd.cdc : null, loss: p.cdcEsr },
-        { key: 'cap_cr', title: 'Cr 副边谐振电容', role: '承载全额高频谐振电流 ir', item: cd ? cd.cr : null, loss: p.crEsr },
-        { key: 'cap_cac', title: 'Cac 输出分流电容', role: '周波桥输出第一级旁路分流', item: cd ? cd.cac : null, loss: p.cacEsr }
+        { key: 'cap_cdc', title: 'Cdc 直流支撑电容', role: '滤除原边高频脉动电流', item: cd ? cd.cdc : null, loss: p.cdcEsr, isBus: false },
+        { key: 'cap_cr', title: 'Cr 副边谐振电容', role: '承载全额高频谐振电流 ir', item: cd ? cd.cr : null, loss: p.crEsr, isBus: false },
+        { key: 'cap_cac', title: 'Cac 输出分流电容', role: '周波桥输出第一级旁路分流', item: cd ? cd.cac : null, loss: p.cacEsr, isBus: false },
+        { key: 'cap_bus_pri', title: '40V 原边铜排 / PCB 走线 Rbus', role: '低压大电流侧功率回路寄生损耗', item: cd ? cd.busPri : null, loss: p.busPriLoss || 0, isBus: true }
       ];
       var capHtml = '';
       for (i = 0; i < capSpecs.length; i++) {
@@ -432,20 +443,21 @@
         var cOpen = !!expandedKeys[cs.key];
         capHtml += '<tr class="exp-row' + (cOpen ? ' expanded' : '') + '" data-exp-key="' + cs.key + '">' +
           '<td><span class="exp-chevron">' + (cOpen ? '▼' : '▶') + '</span><strong>' + cs.title + '</strong> <span class="muted-tag">' + cs.role + '</span></td>' +
-          '<td>' + (ci ? fmtCap(ci.val) : '—') + '</td>' +
-          '<td>' + (ci ? fmtRes(ci.esr) : '—') + '</td>' +
+          '<td>' + (ci ? (cs.isBus ? '寄生回路' : fmtCap(ci.val)) : '—') + '</td>' +
+          '<td>' + (ci ? fmtRes(cs.isBus ? ci.rBus : ci.esr) : '—') + '</td>' +
           '<td>' + (ci ? ci.iRms.toFixed(2) + ' A' : '—') + '</td>' +
           '<td class="num-bold">' + cs.loss.toFixed(3) + '</td>' +
           '<td>' + ((cs.loss / total) * 100).toFixed(1) + '%</td></tr>';
         if (cOpen && ci) {
           var capDrawer = '<div class="calc-grid">' +
-            stepCard('电容纹波有效值 Irms', cs.role, (typeof ci.iHf === 'number' ? ('Ilf=' + ci.iLf.toFixed(2) + 'A, Ihf=' + ci.iHf.toFixed(2) + 'A → ') : '') + '<strong>Irms = ' + ci.iRms.toFixed(2) + ' A</strong>') +
-            stepCard('ESR 损耗计算', 'Pcap = Irms² × ESR', '(' + ci.iRms.toFixed(2) + ' A)² × ' + fmtRes(ci.esr) + ' = <strong>' + cs.loss.toFixed(3) + ' W</strong>' + (isLineAvg ? ' (表内为全周期均值)' : '')) +
+            stepCard(cs.isBus ? '原边母排 RMS 电流' : '电容纹波有效值 Irms', cs.role, (typeof ci.iHf === 'number' ? ('Ilf=' + ci.iLf.toFixed(2) + 'A, Ihf=' + ci.iHf.toFixed(2) + 'A → ') : '') + '<strong>Irms = ' + ci.iRms.toFixed(2) + ' A</strong>') +
+            stepCard(cs.isBus ? '走线铜损计算' : 'ESR 损耗计算', cs.isBus ? 'Pbus = Ip,rms² × Rbus' : 'Pcap = Irms² × ESR', '(' + ci.iRms.toFixed(2) + ' A)² × ' + fmtRes(cs.isBus ? ci.rBus : ci.esr) + ' = <strong>' + cs.loss.toFixed(3) + ' W</strong>' + (isLineAvg ? ' (表内为全周期均值)' : '')) +
             '</div>';
           capHtml += '<tr class="calc-drawer-row"><td colspan="6"><div class="calc-drawer">' + capDrawer + '</div></td></tr>';
         }
       }
-      capHtml += '<tr class="total-row"><td colspan="4"><strong>电容损耗总计 (Cdc + Cr + Cac)</strong></td><td class="num-bold">' + p.capTotal.toFixed(2) + ' W</td><td>' + ((p.capTotal / total) * 100).toFixed(1) + '%</td></tr>';
+      var capBusTot = p.capTotal + (p.busPriLoss || 0);
+      capHtml += '<tr class="total-row"><td colspan="4"><strong>电容与 40V 走线损耗总计 (Cdc + Cr + Cac + Rbus)</strong></td><td class="num-bold">' + capBusTot.toFixed(2) + ' W</td><td>' + ((capBusTot / total) * 100).toFixed(1) + '%</td></tr>';
       capBody.innerHTML = capHtml;
     }
 
@@ -491,14 +503,18 @@
       for (i = 0; i < names.length; i++) {
         var sw = names[i];
         var z = cycle.zvsInfo[sw];
+        var isStatic = z.status === 'LINE_ON' || z.status === 'OFF_IDLE';
+        var qRatioTxt = isStatic ? '—' : (((z.qDel || 0) * 1e9).toFixed(0) + ' / ' + ((z.qReq || 0) * 1e9).toFixed(0) + ' nC');
+        var vdsTxt = isStatic ? '—' : ((z.vdsAtOn || 0).toFixed(1) + ' V' + (z.rebound ? ' ⚠回弹' : ''));
         zRows += '<tr>' +
-          '<td><strong>' + sw + '</strong></td>' +
+          '<td><strong>' + sw + '</strong>' + (z.nPar > 1 ? ' <span class="muted-tag">×' + z.nPar + '</span>' : '') + '</td>' +
           '<td>' + z.vSw.toFixed(1) + ' V</td>' +
           '<td>' + z.iRms.toFixed(2) + ' A</td>' +
           '<td>' + z.iPk.toFixed(2) + ' A</td>' +
-          '<td>' + (z.status === 'LINE_ON' ? '—' : z.iOn.toFixed(2) + ' A') + '</td>' +
-          '<td>' + (z.status === 'LINE_ON' ? '—' : z.iOff.toFixed(2) + ' A') + '</td>' +
-          '<td>' + z.iZvsMin.toFixed(2) + ' A</td>' +
+          '<td>' + (isStatic ? '—' : z.iOn.toFixed(2) + ' A') + '</td>' +
+          '<td>' + (isStatic ? '—' : z.iOff.toFixed(2) + ' A') + '</td>' +
+          '<td class="' + (z.rebound ? 'warn-text' : '') + '">' + vdsTxt + '</td>' +
+          '<td>' + qRatioTxt + '</td>' +
           '<td>' + statusBadgeHtml(z.status) + '</td>' +
           '</tr>';
       }

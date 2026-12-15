@@ -7,6 +7,7 @@
   var Topology = DABCyclo.Topology;
   var Waveforms = DABCyclo.Waveforms;
   var Losses = DABCyclo.Losses;
+  var Analysis = DABCyclo.Analysis;
 
   var Datasheets = DABCyclo.DatasheetParser;
 
@@ -16,9 +17,14 @@
     lineResult: null,
     cycle: null,
     instLoss: null,
+    thermalResult: null,
+    loadEffData: null,
+    sweepData: null,
+    bodeData: null,
     tauCursor: 0.12,
     selectedSwitch: 'S1',
     activeWaveTab: 'hf',   // hf | device | line
+    activeAnaTab: 'load',  // load | sweep | bode
     lossMode: 'inst',      // avg | inst
     playingHf: false,
     playingLf: false,
@@ -27,6 +33,10 @@
     hfHoverTau: null,
     devHoverTau: null,
     lineHoverDeg: null,
+    loadHoverIdx: null,
+    sweepHoverIdx: null,
+    bodeHoverIdx: null,
+    fftHoverIdx: null,
     allExpOpen: false
   };
 
@@ -253,8 +263,27 @@
     setVal('num-cdc-uf', (m.cdc || 680e-6) * 1e6, 0);
     setVal('num-esr-cdc', (m.esrCdc || 0.001) * 1e3, 1);
     setVal('num-esr-cr', (m.esrCr || 0.012) * 1e3, 1);
+    setVal('num-vcr-rated', m.vCrRated || 630, 0);
     setVal('num-cac-uf', (m.cac || 4.7e-6) * 1e6, 1);
     setVal('num-esr-cac', (m.esrCac || 0.015) * 1e3, 1);
+
+    setVal('num-pri-npar', p.priNpar || 2, 0);
+    setVal('num-rbus-pri', (typeof m.rBusPri === 'number' ? m.rBusPri : 0.0005) * 1e3, 2);
+    setVal('num-sec-npar', p.secNpar || 1, 0);
+
+    if ($('chk-nl-deadtime')) $('chk-nl-deadtime').checked = p.useNonlinearDeadtime !== false;
+    var isCoupled = p.thermalMode === 'coupled';
+    if ($('therm-manual')) $('therm-manual').classList.toggle('active', !isCoupled);
+    if ($('therm-coupled')) $('therm-coupled').classList.toggle('active', isCoupled);
+    if ($('pane-therm-manual')) $('pane-therm-manual').classList.toggle('hidden', isCoupled);
+    if ($('pane-therm-coupled')) $('pane-therm-coupled').classList.toggle('hidden', !isCoupled);
+    setVal('num-tamb', typeof p.tAmb === 'number' ? p.tAmb : 40, 0);
+    setVal('num-rth-pri-hs', p.rthPriHs || 0.45, 2);
+    setVal('num-rth-pri-jhs', p.rthPriJhs || 0.9, 1);
+    setVal('num-rth-sec-hs', p.rthSecHs || 0.45, 2);
+    setVal('num-rth-sec-jhs', p.rthSecJhs || 1.0, 1);
+    setVal('num-rth-tr', p.rthTr || 1.2, 1);
+    setVal('num-rth-lr', p.rthLr || 1.0, 1);
 
     setVal('num-lf1-uh', (m.lf1 || 220e-6) * 1e6, 0);
     setVal('num-esr-lf1', (m.esrLf1 || 0.018) * 1e3, 1);
@@ -413,6 +442,19 @@
   }
 
   function recomputeAll() {
+    state.loadEffData = null;
+    state.sweepData = null;
+    if (state.params.thermalMode === 'coupled' && Physics.solveElectroThermal) {
+      state.thermalResult = Physics.solveElectroThermal(state.params);
+      state.params.tjPri = state.thermalResult.tjPri;
+      state.params.tjSec = state.thermalResult.tjSec;
+      state.params.tTr = state.thermalResult.tTr;
+      state.params.tLr = state.thermalResult.tLr;
+    } else {
+      state.thermalResult = null;
+      state.params.tjPri = state.params.tj;
+      state.params.tjSec = state.params.tj;
+    }
     state.lineResult = Physics.solveLineCycle(state.params);
     recomputeAngleOnly();
   }
@@ -513,8 +555,12 @@
     $('kpi-dphi-sub').textContent = 'D1=' + mod.d1.toFixed(2) + ' · D2=' + mod.d2.toFixed(2) + ' · M=' + mod.M.toFixed(2);
 
     var tc = cyc.tank;
+    var vCrRated = (p.mag && p.mag.vCrRated) || 630;
+    var vcrCurPk = cyc.metrics.vcrPk || 0;
+    var vcrLinePk = lr.vcrPk || vcrCurPk;
     $('kpi-m').textContent = (tc.fr / 1000).toFixed(1) + ' kHz';
-    $('kpi-m-sub').textContent = 'Fn=' + tc.fn.toFixed(2) + ' · vCr,pk=' + lr.vcrPk.toFixed(0) + ' V';
+    $('kpi-m-sub').textContent = 'Fn=' + tc.fn.toFixed(2) + ' · vCr=' + vcrLinePk.toFixed(0) + '/' + vCrRated.toFixed(0) + 'V' + (lr.vcrWarn ? ' ⚠' : '');
+    if ($('kpi-m-sub')) $('kpi-m-sub').className = 'kpi-sub' + (lr.vcrWarn ? ' warn-text' : '');
 
     // Mini stats
     $('stat-idc').textContent = lr.idcAvg.toFixed(2) + ' A';
@@ -534,7 +580,13 @@
     // Header status pill
     var pill = $('op-status-pill');
     if (pill) {
-      if (lr.anyPowerLimited || mod.powerLimited) {
+      if (state.thermalResult && state.thermalResult.warnings && state.thermalResult.warnings.length) {
+        pill.textContent = '热预警 · ' + state.thermalResult.warnings[0];
+        pill.className = 'status-pill warn';
+      } else if (lr.vcrWarn || cyc.metrics.vcrWarn) {
+        pill.textContent = 'Cr 耐压裕量不足 (' + vcrLinePk.toFixed(0) + 'V/' + vCrRated + 'V)';
+        pill.className = 'status-pill warn';
+      } else if (lr.anyPowerLimited || mod.powerLimited) {
         pill.textContent = '移相角饱和 · 功率受限';
         pill.className = 'status-pill warn';
       } else if (tc.fn < 1.0) {
@@ -568,6 +620,14 @@
     Losses.renderDonutChart($('canvas-loss-donut'), activeLossData);
     Losses.renderMechanismChart($('canvas-loss-mech'), activeLossData);
     Losses.renderTables(activeLossData, cyc, p);
+    renderDiagStressStrip(cyc, line, p);
+    renderThermalLiveGrid();
+
+    // Update Bode & Grid quality quickly when visible or clear stale
+    if (Physics.computeFilterBodeAndGridQuality) {
+      state.bodeData = Physics.computeFilterBodeAndGridQuality(cyc, line, p);
+      if (state.activeAnaTab === 'bode') renderAnaTab();
+    }
 
     // Live copper Rdc & Dowell FR badges in Magnetics sidebar
     var md = state.instLoss && state.instLoss.magDetails;
@@ -581,6 +641,172 @@
       if ($('badge-trs-live')) $('badge-trs-live').textContent = fmtB(md.trSecCu);
       if ($('badge-lr-live')) $('badge-lr-live').textContent = fmtB(md.lrCu);
     }
+  }
+
+  function renderThermalLiveGrid() {
+    var box = $('thermal-live-grid');
+    if (!box) return;
+    var th = state.thermalResult;
+    if (!th) {
+      box.innerHTML = '<div class="mini-stat"><span>手动模式</span><strong>Tj = ' + state.params.tj.toFixed(0) + ' °C</strong></div>';
+      return;
+    }
+    var wTag = th.warnings && th.warnings.length ? ' warn-text' : '';
+    box.innerHTML =
+      '<div class="mini-stat"><span>原边结温 Tj,p (散' + th.tHsPri.toFixed(0) + '°C)</span><strong class="' + (th.tjPri > 150 ? 'warn-text' : '') + '">' + th.tjPri.toFixed(1) + ' °C</strong></div>' +
+      '<div class="mini-stat"><span>副边结温 Tj,s (散' + th.tHsSec.toFixed(0) + '°C)</span><strong class="' + (th.tjSec > 150 ? 'warn-text' : '') + '">' + th.tjSec.toFixed(1) + ' °C</strong></div>' +
+      '<div class="mini-stat"><span>变压器 / 电感温度</span><strong class="' + wTag + '">' + th.tTr.toFixed(1) + ' / ' + th.tLr.toFixed(1) + ' °C</strong></div>' +
+      '<div class="mini-stat"><span>迭代收敛状态</span><strong>' + (th.runaway ? '⚠ 热失控' : (th.converged ? '✓ ' + th.iterations + '步收敛' : '完成 (' + th.iterations + '步)')) + '</strong></div>';
+  }
+
+  function renderDiagStressStrip(cyc, line, p) {
+    var box = $('diag-stress-strip');
+    if (!box || !cyc || !line) return;
+    var m = cyc.metrics;
+    var ls = line.summary;
+    var vCrRated = m.vCrRated || (p.mag && p.mag.vCrRated) || 630;
+    var vcrPk = state.lossMode === 'avg' ? ls.vcrPk : m.vcrPk;
+    var vcrPct = (vcrPk / Math.max(vCrRated, 1)) * 100;
+    var vcrWarn = vcrPct > 85;
+    var bfPri = state.lossMode === 'avg' ? ls.backflowPriPct : m.backflowPriPct;
+    var bfSec = state.lossMode === 'avg' ? ls.backflowSecPct : m.backflowSecPct;
+    var th = state.thermalResult;
+    var thText = th
+      ? ('Tj,p=' + th.tjPri.toFixed(0) + '°C · Tj,s=' + th.tjSec.toFixed(0) + '°C · Tr=' + th.tTr.toFixed(0) + '°C')
+      : ('手动固定 Tj=' + p.tj.toFixed(0) + '°C (' + (p.priNpar || 1) + '并/' + (p.secNpar || 1) + '并)');
+    var thWarn = th && th.warnings && th.warnings.length > 0;
+
+    box.innerHTML =
+      '<div class="diag-pill-card"><span class="diag-pill-lbl">TPS 调制工作模态</span><span class="diag-pill-val">' + (m.tpsMode ? m.tpsMode.label : p.modMode) + '</span></div>' +
+      '<div class="diag-pill-card' + (bfPri > 25 ? ' warn' : '') + '"><span class="diag-pill-lbl">原/副边无功回流占比 Pref</span><span class="diag-pill-val">' + bfPri.toFixed(1) + '% / ' + bfSec.toFixed(1) + '%</span></div>' +
+      '<div class="diag-pill-card' + (vcrWarn ? ' warn' : '') + '"><span class="diag-pill-lbl">Cr 电容电压应力 (额定 ' + vCrRated.toFixed(0) + 'V)</span><span class="diag-pill-val">' + vcrPk.toFixed(1) + ' V (' + vcrPct.toFixed(0) + '%)' + (vcrWarn ? ' ⚠过压预警' : '') + '</span></div>' +
+      '<div class="diag-pill-card' + (thWarn ? ' warn' : '') + '"><span class="diag-pill-lbl">死区模型 & 电-热温升</span><span class="diag-pill-val">' + thText + '</span></div>';
+  }
+
+  function ensureLoadEffComputed() {
+    if (!state.loadEffData && Physics.computeLoadEfficiencyCurve) {
+      state.loadEffData = Physics.computeLoadEfficiencyCurve(state.params);
+    }
+    return state.loadEffData;
+  }
+
+  function renderLoadEffPane() {
+    var data = ensureLoadEffComputed();
+    if (!data || !Analysis) return;
+    var kpis = $('load-eff-kpis');
+    if (kpis) {
+      kpis.innerHTML =
+        '<div class="mini-stat"><span>欧洲加权效率 ηEU</span><strong style="color:#f59e0b">' + data.etaEU.toFixed(2) + '%</strong></div>' +
+        '<div class="mini-stat"><span>CEC 加权效率 ηCEC</span><strong style="color:#38bdf8">' + data.etaCEC.toFixed(2) + '%</strong></div>' +
+        '<div class="mini-stat"><span>峰值效率 ηmax</span><strong style="color:#10b981">' + data.etaMax.toFixed(2) + '%</strong></div>' +
+        '<div class="mini-stat"><span>满载效率 (100%)</span><strong>' + data.etaFull.toFixed(2) + '%</strong></div>';
+    }
+    Analysis.renderLoadEfficiencyChart($('canvas-load-eff'), data, state.loadHoverIdx);
+    var tbody = $('load-eff-body');
+    if (tbody) {
+      var html = '';
+      for (var i = 0; i < data.points.length; i++) {
+        var pt = data.points[i];
+        html += '<tr>' +
+          '<td><strong>' + pt.pctLabel + '</strong></td>' +
+          '<td>' + pt.pLoad.toFixed(0) + ' W</td>' +
+          '<td class="num-bold">' + pt.efficiency.toFixed(2) + '%</td>' +
+          '<td>' + pt.totalLoss.toFixed(1) + ' W</td>' +
+          '<td>' + pt.priLoss.toFixed(1) + ' / ' + pt.secLoss.toFixed(1) + ' / ' + pt.magLoss.toFixed(1) + '</td>' +
+          '<td>' + pt.priZvsPct.toFixed(0) + '% / ' + pt.secZvsPct.toFixed(0) + '%</td>' +
+          '<td>' + pt.vcrPk.toFixed(0) + ' V</td>' +
+          '<td>' + pt.pfGrid.toFixed(3) + '</td>' +
+          '</tr>';
+      }
+      tbody.innerHTML = html;
+    }
+  }
+
+  function runSweepNow() {
+    if (!Physics.runParameterSweep) return;
+    var paramType = $('sel-sweep-param') ? $('sel-sweep-param').value : 'n_inv';
+    var minV = parseFloat($('num-sweep-min') ? $('num-sweep-min').value : '5.5');
+    var maxV = parseFloat($('num-sweep-max') ? $('num-sweep-max').value : '9.0');
+    var steps = parseInt($('num-sweep-steps') ? $('num-sweep-steps').value : '8', 10);
+    var keepFr = $('chk-sweep-keepfr') ? $('chk-sweep-keepfr').checked : true;
+    state.sweepData = Physics.runParameterSweep(state.params, {
+      param: paramType, min: minV, max: maxV, steps: steps, keepFr: keepFr
+    });
+    renderSweepPane();
+  }
+
+  function renderSweepPane() {
+    var sw = state.sweepData;
+    var btnBest = $('btn-apply-sweep-best');
+    if (btnBest) btnBest.classList.toggle('hidden', !sw || sw.bestIndex < 0);
+    if (!sw || !Analysis) return;
+    Analysis.renderParamSweepChart($('canvas-param-sweep'), sw, state.sweepHoverIdx);
+    var tbody = $('sweep-body');
+    if (tbody) {
+      var html = '';
+      for (var i = 0; i < sw.points.length; i++) {
+        var pt = sw.points[i];
+        var isBest = i === sw.bestIndex;
+        html += '<tr class="' + (isBest ? 'sweep-best-row' : '') + '">' +
+          '<td><strong>' + pt.label + (isBest ? ' ★' : '') + '</strong></td>' +
+          '<td class="num-bold">' + pt.efficiency.toFixed(2) + '%</td>' +
+          '<td>' + pt.totalLoss.toFixed(1) + ' W</td>' +
+          '<td class="' + (pt.vcrWarn ? 'warn-text' : '') + '">' + pt.vcrPk.toFixed(0) + ' V' + (pt.vcrWarn ? ' ⚠' : '') + '</td>' +
+          '<td>' + pt.irRms.toFixed(1) + ' / ' + pt.ipRms.toFixed(1) + ' A</td>' +
+          '<td>' + pt.priZvsPct.toFixed(0) + '% / ' + pt.secZvsPct.toFixed(0) + '%</td>' +
+          '<td>' + pt.backflowPct.toFixed(1) + '%</td>' +
+          '</tr>';
+      }
+      tbody.innerHTML = html;
+    }
+  }
+
+  function renderBodePane() {
+    if (!state.bodeData && Physics.computeFilterBodeAndGridQuality) {
+      state.bodeData = Physics.computeFilterBodeAndGridQuality(state.cycle, state.lineResult, state.params);
+    }
+    var bd = state.bodeData;
+    if (!bd || !Analysis) return;
+    var g = bd.grid;
+    var b = bd.bode;
+    var pkStr = b.peaks.length
+      ? b.peaks.map(function (pk) { return (pk.freqHz / 1000).toFixed(1) + 'k (+' + pk.magDb.toFixed(0) + 'dB)'; }).join(', ')
+      : '无明显过冲峰';
+    if ($('bode-kpis')) {
+      $('bode-kpis').innerHTML =
+        '<div class="mini-stat"><span>网侧真实功率因数 PF</span><strong>' + g.pfGrid.toFixed(4) + ' (补偿角 ' + g.phiCompDeg.toFixed(1) + '°)</strong></div>' +
+        '<div class="mini-stat"><span>输出总容性无功 Qcap</span><strong>' + g.qCapVar.toFixed(0) + ' var (' + g.iCapRms.toFixed(2) + ' A)</strong></div>' +
+        '<div class="mini-stat"><span>2fs 开关纹波衰减</span><strong style="color:#10b981">' + b.attAt2fsDb.toFixed(1) + ' dB</strong></div>' +
+        '<div class="mini-stat"><span>LC 谐振峰</span><strong>' + pkStr + '</strong></div>' +
+        '<div class="mini-stat"><span>滤波后网侧 THD</span><strong>' + g.totalThdPct.toFixed(2) + '% (低频 ' + g.lfThdPct.toFixed(2) + '%)</strong></div>';
+    }
+    Analysis.renderFilterBodeChart($('canvas-filter-bode'), bd, (state.cycle && state.cycle.fsUsed) || state.params.fs, state.bodeHoverIdx);
+    Analysis.renderGridFftChart($('canvas-grid-fft'), bd, state.fftHoverIdx);
+    if ($('bode-diagnostics')) {
+      $('bode-diagnostics').innerHTML = bd.diagnostics.map(function (msg) {
+        var isW = msg.indexOf('建议') >= 0 || msg.indexOf('弱于') >= 0 || msg.indexOf('补偿') >= 0;
+        return '<div class="diag-item' + (isW ? ' warn' : '') + '">' + msg + '</div>';
+      }).join('');
+    }
+  }
+
+  function renderAnaTab() {
+    if (state.activeAnaTab === 'load') renderLoadEffPane();
+    else if (state.activeAnaTab === 'sweep') renderSweepPane();
+    else if (state.activeAnaTab === 'bode') renderBodePane();
+  }
+
+  function setAnaTab(tabName) {
+    state.activeAnaTab = tabName;
+    var btns = document.querySelectorAll('[data-ana-tab]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('active', btns[i].getAttribute('data-ana-tab') === tabName);
+    }
+    if ($('ana-pane-load')) $('ana-pane-load').classList.toggle('hidden', tabName !== 'load');
+    if ($('ana-pane-sweep')) $('ana-pane-sweep').classList.toggle('hidden', tabName !== 'sweep');
+    if ($('ana-pane-bode')) $('ana-pane-bode').classList.toggle('hidden', tabName !== 'bode');
+    if (tabName === 'sweep' && !state.sweepData) runSweepNow();
+    else renderAnaTab();
   }
 
   function renderModeChips(modes) {
@@ -1297,6 +1523,214 @@
 
     bindPair('num-tj', 'rng-tj', null, function (v) { state.params.tj = v; scheduleRecompute(); }, 1);
 
+    // Parallel MOSFET counts, 40V Bus Stray Resistance, Nonlinear Dead-time & Electro-Thermal Coupling
+    function bindParamInt(id, field, minV, maxV) {
+      var el = $(id);
+      if (!el) return;
+      el.addEventListener('input', function () {
+        var v = parseInt(el.value, 10);
+        if (!isFinite(v)) return;
+        state.params[field] = Math.min(Math.max(v, minV), maxV);
+        scheduleRecompute();
+      });
+    }
+    function bindParamFloat(id, field, scale, minV) {
+      var el = $(id);
+      if (!el) return;
+      el.addEventListener('input', function () {
+        var v = parseFloat(el.value);
+        if (!isFinite(v)) return;
+        state.params[field] = Math.max(v * scale, minV);
+        scheduleRecompute();
+      });
+    }
+    bindParamInt('num-pri-npar', 'priNpar', 1, 8);
+    bindParamInt('num-sec-npar', 'secNpar', 1, 4);
+    bindDevInput('num-rbus-pri', 'mag', 'rBusPri', 1e-3);
+    bindDevInput('num-vcr-rated', 'mag', 'vCrRated', 1);
+
+    if ($('chk-nl-deadtime')) {
+      $('chk-nl-deadtime').addEventListener('change', function () {
+        state.params.useNonlinearDeadtime = this.checked;
+        recomputeAll();
+      });
+    }
+    if ($('therm-manual')) {
+      $('therm-manual').addEventListener('click', function () {
+        state.params.thermalMode = 'manual';
+        syncInputsFromParams();
+        recomputeAll();
+      });
+    }
+    if ($('therm-coupled')) {
+      $('therm-coupled').addEventListener('click', function () {
+        state.params.thermalMode = 'coupled';
+        syncInputsFromParams();
+        recomputeAll();
+      });
+    }
+    bindParamFloat('num-tamb', 'tAmb', 1, -40);
+    bindParamFloat('num-rth-pri-hs', 'rthPriHs', 1, 0.05);
+    bindParamFloat('num-rth-pri-jhs', 'rthPriJhs', 1, 0.05);
+    bindParamFloat('num-rth-sec-hs', 'rthSecHs', 1, 0.05);
+    bindParamFloat('num-rth-sec-jhs', 'rthSecJhs', 1, 0.05);
+    bindParamFloat('num-rth-tr', 'rthTr', 1, 0.1);
+    bindParamFloat('num-rth-lr', 'rthLr', 1, 0.1);
+
+    // Engineering Deep Analysis Tabs, Sweep Controls & Hover Tooltips
+    var anaBtns = document.querySelectorAll('[data-ana-tab]');
+    for (i = 0; i < anaBtns.length; i++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          setAnaTab(btn.getAttribute('data-ana-tab'));
+        });
+      })(anaBtns[i]);
+    }
+    if ($('btn-run-load-eff')) {
+      $('btn-run-load-eff').addEventListener('click', function () {
+        state.loadEffData = null;
+        renderLoadEffPane();
+      });
+    }
+    if ($('sel-sweep-param')) {
+      $('sel-sweep-param').addEventListener('change', function () {
+        var v = this.value;
+        var minEl = $('num-sweep-min'), maxEl = $('num-sweep-max'), stepEl = $('num-sweep-steps');
+        var keepWrap = $('wrap-sweep-keepfr');
+        if (keepWrap) keepWrap.classList.toggle('hidden', v !== 'lr');
+        if (v === 'n_inv') {
+          if (minEl) { minEl.value = '5.5'; minEl.step = '0.5'; }
+          if (maxEl) { maxEl.value = '9.0'; maxEl.step = '0.5'; }
+          if (stepEl) stepEl.value = '8';
+        } else if (v === 'lr') {
+          if (minEl) { minEl.value = '15'; minEl.step = '2'; }
+          if (maxEl) { maxEl.value = '60'; maxEl.step = '2'; }
+          if (stepEl) stepEl.value = '8';
+        } else if (v === 'fr') {
+          if (minEl) { minEl.value = '55'; minEl.step = '5'; }
+          if (maxEl) { maxEl.value = '120'; maxEl.step = '5'; }
+          if (stepEl) stepEl.value = '8';
+        } else if (v === 'fs') {
+          if (minEl) { minEl.value = '70'; minEl.step = '5'; }
+          if (maxEl) { maxEl.value = '180'; maxEl.step = '5'; }
+          if (stepEl) stepEl.value = '8';
+        } else if (v === 'priNpar') {
+          if (minEl) { minEl.value = '1'; minEl.step = '1'; }
+          if (maxEl) { maxEl.value = '6'; maxEl.step = '1'; }
+          if (stepEl) stepEl.value = '6';
+        }
+        runSweepNow();
+      });
+      if ($('wrap-sweep-keepfr')) {
+        $('wrap-sweep-keepfr').classList.toggle('hidden', $('sel-sweep-param').value !== 'lr');
+      }
+    }
+    if ($('btn-run-sweep')) {
+      $('btn-run-sweep').addEventListener('click', runSweepNow);
+    }
+    if ($('btn-apply-sweep-best')) {
+      $('btn-apply-sweep-best').addEventListener('click', function () {
+        var sw = state.sweepData;
+        if (!sw || sw.bestIndex < 0 || !sw.points[sw.bestIndex]) return;
+        var pt = sw.points[sw.bestIndex];
+        var xv = pt.xVal;
+        if (sw.param === 'n_inv') {
+          var lmSec = state.params.lm / Math.max(state.params.n * state.params.n, 1e-4);
+          state.params.n = 1 / xv;
+          state.params.lm = lmSec * state.params.n * state.params.n;
+        } else if (sw.param === 'lr') {
+          var frOld = 1 / (2 * Math.PI * Math.sqrt(Math.max(state.params.lr * state.params.cr, 1e-18)));
+          state.params.lr = xv * 1e-6;
+          if (sw.keepFr) state.params.cr = 1 / (Math.pow(2 * Math.PI * frOld, 2) * state.params.lr);
+        } else if (sw.param === 'fr') {
+          state.params.cr = 1 / (Math.pow(2 * Math.PI * (xv * 1e3), 2) * state.params.lr);
+        } else if (sw.param === 'fs') {
+          state.params.fs = xv * 1e3;
+        } else if (sw.param === 'priNpar') {
+          state.params.priNpar = Math.round(xv);
+        }
+        syncInputsFromParams();
+        recomputeAll();
+      });
+    }
+
+    function attachAnaHover(canvasId, paneId, tipId, getCount, getIndex, onDraw, getHtml) {
+      var cvs = $(canvasId), pane = $(paneId), tip = $(tipId);
+      if (!cvs || !pane || !tip) return;
+      function hideTip() {
+        tip.classList.add('hidden');
+        onDraw(null);
+      }
+      cvs.addEventListener('mousemove', function (e) {
+        var count = getCount();
+        if (!count) return;
+        var rect = cvs.getBoundingClientRect();
+        var pad = Analysis ? Analysis.ANA_PAD : { left: 60, right: 60, top: 34, bottom: 30 };
+        var plotW = rect.width - pad.left - pad.right;
+        var lx = e.clientX - rect.left;
+        var ly = e.clientY - rect.top;
+        if (plotW <= 10 || lx < pad.left || lx > rect.width - pad.right || ly < pad.top || ly > rect.height - pad.bottom) {
+          hideTip();
+          return;
+        }
+        var frac = Math.min(Math.max((lx - pad.left) / plotW, 0), 0.9999);
+        var idx = getIndex(frac, count);
+        onDraw(idx);
+        var html = getHtml(idx);
+        if (!html) { hideTip(); return; }
+        tip.innerHTML = html;
+        tip.classList.remove('hidden');
+        var pRect = pane.getBoundingClientRect();
+        var tw = tip.offsetWidth || 205, th = tip.offsetHeight || 130;
+        var tx = e.clientX - pRect.left + 14, ty = e.clientY - pRect.top + 12;
+        if (tx + tw > pRect.width - 6) tx = e.clientX - pRect.left - tw - 14;
+        if (ty + th > pRect.height - 4) ty = e.clientY - pRect.top - th - 12;
+        tip.style.left = Math.max(6, tx) + 'px';
+        tip.style.top = Math.max(6, ty) + 'px';
+      });
+      cvs.addEventListener('mouseleave', hideTip);
+    }
+
+    attachAnaHover('canvas-load-eff', 'load-eff-pane', 'load-eff-tooltip',
+      function () { return state.loadEffData ? state.loadEffData.points.length : 0; },
+      function (f, n) { return Math.min(Math.floor(f * n), n - 1); },
+      function (idx) {
+        state.loadHoverIdx = idx;
+        if (state.loadEffData && Analysis) Analysis.renderLoadEfficiencyChart($('canvas-load-eff'), state.loadEffData, idx);
+      },
+      function (idx) { return Analysis ? Analysis.formatLoadEffTooltip(state.loadEffData, idx) : ''; }
+    );
+    attachAnaHover('canvas-param-sweep', 'sweep-pane', 'sweep-tooltip',
+      function () { return state.sweepData ? state.sweepData.points.length : 0; },
+      function (f, n) { return n <= 1 ? 0 : Math.round(f * (n - 1)); },
+      function (idx) {
+        state.sweepHoverIdx = idx;
+        if (state.sweepData && Analysis) Analysis.renderParamSweepChart($('canvas-param-sweep'), state.sweepData, idx);
+      },
+      function (idx) { return Analysis ? Analysis.formatSweepTooltip(state.sweepData, idx) : ''; }
+    );
+    attachAnaHover('canvas-filter-bode', 'bode-chart-pane', 'bode-tooltip',
+      function () { return state.bodeData ? state.bodeData.bode.freqs.length : 0; },
+      function (f, n) { return Math.min(Math.round(f * (n - 1)), n - 1); },
+      function (idx) {
+        state.bodeHoverIdx = idx;
+        if (state.bodeData && Analysis) Analysis.renderFilterBodeChart($('canvas-filter-bode'), state.bodeData, (state.cycle && state.cycle.fsUsed) || state.params.fs, idx);
+      },
+      function (idx) { return Analysis ? Analysis.formatBodeTooltip(state.bodeData, idx) : ''; }
+    );
+    attachAnaHover('canvas-grid-fft', 'fft-chart-pane', 'fft-tooltip',
+      function () {
+        if (!state.bodeData || !state.bodeData.grid) return 0;
+        return state.bodeData.grid.lfHarmonics.length + state.bodeData.grid.hfHarmonics.length;
+      },
+      function (f, n) { return Math.min(Math.floor(f * n), n - 1); },
+      function (idx) {
+        state.fftHoverIdx = idx;
+        if (state.bodeData && Analysis) Analysis.renderGridFftChart($('canvas-grid-fft'), state.bodeData, idx);
+      },
+      function (idx) { return Analysis ? Analysis.formatFftTooltip(state.bodeData, idx) : ''; }
+    );
+
     // Cascading Core Material Selectors & Custom Core Modal
     var coreModalTarget = 'tr';
     function setupCoreCascade(prefix) {
@@ -1816,6 +2250,7 @@
     syncInputsFromParams();
     wireEvents();
     recomputeAll();
+    renderAnaTab();
   }
 
   if (document.readyState === 'loading') {

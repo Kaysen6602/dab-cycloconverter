@@ -6,14 +6,16 @@
   var PRI_BUILTIN_DEVICES = {
     lv_100_1m2: {
       id: 'lv_100_1m2',
-      name: 'IPT015N10N5×2 100V/1.2mΩ (低压并联)',
-      type: 'LV Si MOSFET ×2',
+      name: 'IPT012N10N5 100V/1.2mΩ (OptiMOS 5)',
+      type: 'LV Si MOSFET',
       vdsMax: 100,
       rds25: 0.0012,
       alphaT: 0.0055,
       tr: 15e-9,
       tf: 14e-9,
       coss: 1800e-12,
+      cossGamma: 0.42,
+      vCossRef: 50,
       vf: 0.85,
       rd: 0.003,
       qrr: 80e-9,
@@ -30,6 +32,8 @@
       tr: 15e-9,
       tf: 14e-9,
       coss: 1800e-12,
+      cossGamma: 0.42,
+      vCossRef: 50,
       vf: 0.85,
       rd: 0.003,
       qrr: 80e-9,
@@ -46,6 +50,8 @@
       tr: 14e-9,
       tf: 12e-9,
       coss: 2100e-12,
+      cossGamma: 0.42,
+      vCossRef: 40,
       vf: 0.82,
       rd: 0.0025,
       qrr: 72e-9,
@@ -62,6 +68,8 @@
       tr: 18e-9,
       tf: 15e-9,
       coss: 920e-12,
+      cossGamma: 0.42,
+      vCossRef: 75,
       vf: 0.90,
       rd: 0.005,
       qrr: 110e-9,
@@ -78,6 +86,8 @@
       tr: 4e-9,
       tf: 3.5e-9,
       coss: 760e-12,
+      cossGamma: 0.25,
+      vCossRef: 50,
       vf: 1.9,
       rd: 0.004,
       qrr: 0,
@@ -97,6 +107,8 @@
       tr: 13e-9,
       tf: 11e-9,
       coss: 185e-12,
+      cossGamma: 0.42,
+      vCossRef: 400,
       vf: 3.1,
       rd: 0.025,
       qrr: 95e-9,
@@ -113,6 +125,8 @@
       tr: 14e-9,
       tf: 12e-9,
       coss: 115e-12,
+      cossGamma: 0.42,
+      vCossRef: 400,
       vf: 3.2,
       rd: 0.035,
       qrr: 75e-9,
@@ -129,6 +143,8 @@
       tr: 18e-9,
       tf: 15e-9,
       coss: 130e-12,
+      cossGamma: 0.42,
+      vCossRef: 800,
       vf: 3.6,
       rd: 0.030,
       qrr: 120e-9,
@@ -145,6 +161,8 @@
       tr: 6e-9,
       tf: 5e-9,
       coss: 65e-12,
+      cossGamma: 0.25,
+      vCossRef: 400,
       vf: 2.4,
       rd: 0.050,
       qrr: 0,
@@ -161,6 +179,8 @@
       tr: 26e-9,
       tf: 22e-9,
       coss: 220e-12,
+      cossGamma: 0.42,
+      vCossRef: 400,
       vf: 0.95,
       rd: 0.025,
       qrr: 680e-9,
@@ -478,6 +498,8 @@
     lrLayers: 2,
     rLr: 0.020,
     esrCr: 0.012,     // Ohm film capacitor ESR
+    vCrRated: 630,    // V resonant capacitor rated peak voltage
+    rBusPri: 0.0005,  // Ohm 40V primary busbar / PCB stray loop resistance
     // DC Bus Capacitor
     cdc: 680e-6,      // F
     esrCdc: 0.001,    // Ohm
@@ -491,7 +513,9 @@
     lf2: 100e-6,      // H Stage-2 inductor
     esrLf2: 0.012,    // Ohm
     cf2: 1.0e-6,      // F Stage-2 capacitor
-    esrCf2: 0.010     // Ohm
+    esrCf2: 0.010,    // Ohm
+    lGrid: 20e-6,     // H equivalent grid inductance for Bode & FFT
+    rGrid: 0.05       // Ohm equivalent grid resistance
   };
 
   var DEFAULT_BASE_PARAMS = {
@@ -524,7 +548,20 @@
     commMode: 'adaptive',    // adaptive | four_step
     thetaDeg: 90,
     tj: 85,
-    priDevId: 'lv_100_1m2',
+    priNpar: 2,
+    secNpar: 1,
+    useNonlinearDeadtime: true,
+    thermalMode: 'manual',   // manual | coupled
+    tAmb: 40,
+    rthPriHs: 0.45,
+    rthPriJhs: 0.9,
+    rthSecHs: 0.45,
+    rthSecJhs: 1.0,
+    rthTr: 1.2,
+    rthLr: 1.0,
+    tjPri: 85,
+    tjSec: 85,
+    priDevId: 'lv_100_1m5',
     secDevId: 'sic_650_25',
     priDev: null,
     secDev: null,
@@ -545,8 +582,11 @@
         lm: 1e-3 / 49, td: 150e-9,
         modMode: 'SPS', optMode: 'sps_track', allowVarFs: false, ctrlMode: 'auto', autoOptInner: true,
         d1: 0, d2: 0, commMode: 'adaptive', thetaDeg: 90, tj: 85,
-        priDevId: 'lv_100_1m2', secDevId: 'sic_650_25',
-        magOverrides: { rTrp: 0.0008, rTrs: 0.018, np: 3, esrCdc: 0.001 }
+        priNpar: 2, secNpar: 1, useNonlinearDeadtime: true, thermalMode: 'manual',
+        tAmb: 40, rthPriHs: 0.45, rthPriJhs: 0.9, rthSecHs: 0.45, rthSecJhs: 1.0, rthTr: 1.2, rthLr: 1.0,
+        tjPri: 85, tjSec: 85,
+        priDevId: 'lv_100_1m5', secDevId: 'sic_650_25',
+        magOverrides: { rTrp: 0.0008, rTrs: 0.018, np: 3, esrCdc: 0.001, rBusPri: 0.0005, vCrRated: 630 }
       }
     }
   ];
