@@ -26,6 +26,8 @@
     map2dHoverCell: null,
     lutData: null,
     lutPreviewMode: 'c',
+    plecsData: null,
+    plecsViewMode: 'ctrl', // ctrl | pwm | guide
     tauCursor: 0.12,
     selectedSwitch: 'S1',
     activeWaveTab: 'hf',   // hf | device | line
@@ -457,6 +459,7 @@
     state.sweepData = null;
     state.map2dData = null;
     state.lutData = null;
+    state.plecsData = null;
     if (state.params.thermalMode === 'coupled' && Physics.solveElectroThermal) {
       state.thermalResult = Physics.solveElectroThermal(state.params);
       state.params.tjPri = state.thermalResult.tjPri;
@@ -871,12 +874,80 @@
     URL.revokeObjectURL(url);
   }
 
+  function runPlecsGenNow() {
+    if (!Physics.generatePlecsClosedLoop) return;
+    var mode = $('sel-plecs-mode') ? $('sel-plecs-mode').value : (state.params.dir < 0 ? 'rect_vdc_pr' : 'inv_pr');
+    var fCtrlKhz = parseFloat($('sel-plecs-fctrl') ? $('sel-plecs-fctrl').value : '50') || 50;
+    var kpI = parseFloat($('num-plecs-kpi') ? $('num-plecs-kpi').value : '0.006');
+    var krI = parseFloat($('num-plecs-kri') ? $('num-plecs-kri').value : '0.80');
+    var kpV = parseFloat($('num-plecs-kpv') ? $('num-plecs-kpv').value : '40');
+    var kiV = parseFloat($('num-plecs-kiv') ? $('num-plecs-kiv').value : '1200');
+    var softMs = parseFloat($('num-plecs-soft') ? $('num-plecs-soft').value : '20');
+    var capComp = $('chk-plecs-capcomp') ? $('chk-plecs-capcomp').checked : true;
+
+    state.plecsData = Physics.generatePlecsClosedLoop(state.params, {
+      ctrlMode: mode,
+      fCtrlKhz: fCtrlKhz,
+      kpI: isFinite(kpI) ? kpI : 0.006,
+      krI: isFinite(krI) ? krI : 0.80,
+      kpV: isFinite(kpV) ? kpV : 40,
+      kiV: isFinite(kiV) ? kiV : 1200,
+      softStartMs: isFinite(softMs) ? softMs : 20,
+      enableCapComp: capComp
+    });
+    renderPlecsPane();
+  }
+
+  function renderPlecsPane() {
+    var pl = state.plecsData;
+    var modeVal = $('sel-plecs-mode') ? $('sel-plecs-mode').value : 'inv_pr';
+    if ($('wrap-plecs-vloop')) {
+      $('wrap-plecs-vloop').classList.toggle('hidden', modeVal !== 'rect_vdc_pr');
+      $('wrap-plecs-vloop').style.display = modeVal === 'rect_vdc_pr' ? 'inline-flex' : 'none';
+    }
+    if (!pl) return;
+    if ($('plecs-kpis')) {
+      $('plecs-kpis').innerHTML =
+        '<div class="mini-stat"><span>闭环控制架构</span><strong>' + (pl.ctrlMode === 'rect_vdc_pr' ? 'AC→DC 电压PI + PR双闭环' : 'DC→AC 准PR并网电流闭环') + '</strong></div>' +
+        '<div class="mini-stat"><span>控制器中断周期</span><strong>' + pl.fCtrlKhz.toFixed(0) + ' kHz (Ts=' + (pl.tsCtrl * 1e6).toFixed(1) + ' µs)</strong></div>' +
+        '<div class="mini-stat"><span>事件驱动 12 管 PWM</span><strong>Sample time=-2 (精确死区)</strong></div>' +
+        '<div class="mini-stat"><span>内嵌 LUT / 容性无功前馈</span><strong>' + pl.lutDims + ' · Ctot=' + pl.cTotUf.toFixed(1) + ' µF</strong></div>';
+    }
+    var vm = state.plecsViewMode || 'ctrl';
+    if ($('plecs-tab-ctrl')) $('plecs-tab-ctrl').classList.toggle('active', vm === 'ctrl');
+    if ($('plecs-tab-pwm')) $('plecs-tab-pwm').classList.toggle('active', vm === 'pwm');
+    if ($('plecs-tab-guide')) $('plecs-tab-guide').classList.toggle('active', vm === 'guide');
+    if ($('plecs-cscript-view')) $('plecs-cscript-view').classList.toggle('hidden', vm === 'guide');
+    if ($('plecs-guide-view')) $('plecs-guide-view').classList.toggle('hidden', vm !== 'guide');
+
+    if (vm === 'guide') {
+      if ($('plecs-guide-text')) $('plecs-guide-text').value = pl.guideMd;
+    } else {
+      var blk = vm === 'pwm' ? pl.pwmBlock : pl.ctrlBlock;
+      var s = blk.setup;
+      if ($('plecs-setup-box')) {
+        $('plecs-setup-box').innerHTML =
+          '<span><strong>模块名:</strong> ' + blk.name + '</span>' +
+          '<span><strong>Inputs:</strong> ' + s.inputs + '</span>' +
+          '<span><strong>Outputs:</strong> ' + s.outputs + '</span>' +
+          '<span><strong>DiscStates:</strong> ' + s.discStates + '</span>' +
+          '<span><strong>Sample time:</strong> ' + s.sampleTime + '</span>' +
+          '<span><strong>Direct feedthrough:</strong> ' + s.directFeedthrough + '</span>';
+      }
+      if ($('plecs-code-decl')) $('plecs-code-decl').value = blk.declarations;
+      if ($('plecs-code-start')) $('plecs-code-start').value = blk.start;
+      if ($('plecs-code-out')) $('plecs-code-out').value = blk.output;
+      if ($('plecs-code-upd')) $('plecs-code-upd').value = blk.update;
+    }
+  }
+
   function renderAnaTab() {
     if (state.activeAnaTab === 'load') renderLoadEffPane();
     else if (state.activeAnaTab === 'sweep') renderSweepPane();
     else if (state.activeAnaTab === 'bode') renderBodePane();
     else if (state.activeAnaTab === 'map2d') renderMap2dPane();
     else if (state.activeAnaTab === 'lut') renderLutPane();
+    else if (state.activeAnaTab === 'plecs') renderPlecsPane();
   }
 
   function setAnaTab(tabName) {
@@ -890,9 +961,11 @@
     if ($('ana-pane-bode')) $('ana-pane-bode').classList.toggle('hidden', tabName !== 'bode');
     if ($('ana-pane-map2d')) $('ana-pane-map2d').classList.toggle('hidden', tabName !== 'map2d');
     if ($('ana-pane-lut')) $('ana-pane-lut').classList.toggle('hidden', tabName !== 'lut');
+    if ($('ana-pane-plecs')) $('ana-pane-plecs').classList.toggle('hidden', tabName !== 'plecs');
     if (tabName === 'sweep' && !state.sweepData) runSweepNow();
     else if (tabName === 'map2d' && !state.map2dData) runMap2dNow();
     else if (tabName === 'lut' && !state.lutData) runLutGenNow();
+    else if (tabName === 'plecs' && !state.plecsData) runPlecsGenNow();
     else renderAnaTab();
   }
 
@@ -1966,6 +2039,62 @@
         }
       });
     }
+
+    // PLECS Closed-Loop C-Script Generator Bindings
+    if ($('btn-gen-plecs')) $('btn-gen-plecs').addEventListener('click', runPlecsGenNow);
+    ['sel-plecs-mode', 'sel-plecs-fctrl', 'chk-plecs-capcomp'].forEach(function (id) {
+      if ($(id)) $(id).addEventListener('change', runPlecsGenNow);
+    });
+    if ($('plecs-tab-ctrl')) {
+      $('plecs-tab-ctrl').addEventListener('click', function () { state.plecsViewMode = 'ctrl'; renderPlecsPane(); });
+    }
+    if ($('plecs-tab-pwm')) {
+      $('plecs-tab-pwm').addEventListener('click', function () { state.plecsViewMode = 'pwm'; renderPlecsPane(); });
+    }
+    if ($('plecs-tab-guide')) {
+      $('plecs-tab-guide').addEventListener('click', function () { state.plecsViewMode = 'guide'; renderPlecsPane(); });
+    }
+    if ($('btn-dl-plecs-ctrl')) {
+      $('btn-dl-plecs-ctrl').addEventListener('click', function () {
+        if (!state.plecsData) runPlecsGenNow();
+        if (state.plecsData) downloadTextFile('dab_closedloop_ctrl_plecs.c', state.plecsData.ctrlBlock.fullFile, 'text/plain;charset=utf-8');
+      });
+    }
+    if ($('btn-dl-plecs-pwm')) {
+      $('btn-dl-plecs-pwm').addEventListener('click', function () {
+        if (!state.plecsData) runPlecsGenNow();
+        if (state.plecsData) downloadTextFile('dab_12mos_pwm_plecs.c', state.plecsData.pwmBlock.fullFile, 'text/plain;charset=utf-8');
+      });
+    }
+    if ($('btn-dl-plecs-guide')) {
+      $('btn-dl-plecs-guide').addEventListener('click', function () {
+        if (!state.plecsData) runPlecsGenNow();
+        if (state.plecsData) downloadTextFile('plecs_wiring_guide.md', state.plecsData.guideMd, 'text/markdown;charset=utf-8');
+      });
+    }
+    [
+      ['btn-copy-plecs-decl', 'plecs-code-decl'],
+      ['btn-copy-plecs-start', 'plecs-code-start'],
+      ['btn-copy-plecs-out', 'plecs-code-out'],
+      ['btn-copy-plecs-upd', 'plecs-code-upd']
+    ].forEach(function (pair) {
+      var btn = $(pair[0]), ta = $(pair[1]);
+      if (!btn || !ta) return;
+      btn.addEventListener('click', function () {
+        var orig = btn.textContent;
+        var markCopied = function () {
+          btn.textContent = '已复制 ✓';
+          setTimeout(function () { btn.textContent = orig; }, 1400);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(ta.value).then(markCopied).catch(function () {
+            ta.select(); document.execCommand('copy'); markCopied();
+          });
+        } else {
+          ta.select(); document.execCommand('copy'); markCopied();
+        }
+      });
+    });
 
     // Cascading Core Material Selectors & Custom Core Modal
     var coreModalTarget = 'tr';

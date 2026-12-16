@@ -1008,6 +1008,7 @@
               <button class="tab-btn" data-ana-tab="bode" type="button">两级滤波波特图 & PF/FFT</button>
               <button class="tab-btn" data-ana-tab="map2d" type="button">★ (P, θg) 二维云图</button>
               <button class="tab-btn" data-ana-tab="lut" type="button">★ DSP 查找表 (.h/.csv)</button>
+              <button class="tab-btn" data-ana-tab="plecs" type="button">★ PLECS 闭环代码</button>
             </div>
           </div>
         </div>
@@ -1179,6 +1180,88 @@
             <span class="ana-hint" id="lut-status-note">按当前调制/优化/平滑与过零策略生成固件查表数组</span>
           </div>
           <textarea class="lut-code-box" id="lut-preview-code" rows="15" readonly></textarea>
+        </div>
+
+        <!-- Tab F: PLECS Closed-Loop C-Script + 12-MOS Event PWM Generator -->
+        <div id="ana-pane-plecs" class="hidden">
+          <div class="ana-toolbar">
+            <div class="ana-sweep-ctrls">
+              <label>闭环控制架构
+                <select class="param-select" id="sel-plecs-mode" style="width:195px">
+                  <option value="inv_pr">DC→AC 逆变并网 (PR 电流闭环)</option>
+                  <option value="rect_vdc_pr">AC→DC 整流稳压 (Vdc-PI + PR)</option>
+                </select>
+              </label>
+              <label>控制频率
+                <select class="param-select" id="sel-plecs-fctrl" style="width:94px">
+                  <option value="20">20 kHz</option>
+                  <option value="50" selected>50 kHz</option>
+                  <option value="100">100 kHz</option>
+                </select>
+              </label>
+              <label>Kp_i <input class="param-num" id="num-plecs-kpi" type="number" step="0.001" min="0" max="1" value="0.006" style="width:62px"></label>
+              <label>Kr_i <input class="param-num" id="num-plecs-kri" type="number" step="0.05" min="0" max="50" value="0.80" style="width:58px"></label>
+              <span id="wrap-plecs-vloop" class="hidden" style="display:inline-flex; gap:8px; align-items:center;">
+                <label>Kp_v <input class="param-num" id="num-plecs-kpv" type="number" step="5" min="0" max="500" value="40" style="width:54px"></label>
+                <label>Ki_v <input class="param-num" id="num-plecs-kiv" type="number" step="50" min="0" max="20000" value="1200" style="width:60px"></label>
+              </span>
+              <label>软启动(ms) <input class="param-num" id="num-plecs-soft" type="number" step="5" min="1" max="500" value="20" style="width:50px"></label>
+              <label class="checkbox-line"><input type="checkbox" id="chk-plecs-capcomp" checked><span>前馈补偿滤波电容无功</span></label>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button class="btn-primary" id="btn-gen-plecs" type="button">生成 PLECS C-Script</button>
+              <button class="btn-outline" id="btn-dl-plecs-ctrl" type="button">下载控制器 .c</button>
+              <button class="btn-outline" id="btn-dl-plecs-pwm" type="button">下载 PWM 发生器 .c</button>
+              <button class="btn-outline" id="btn-dl-plecs-guide" type="button">下载接线指南 .md</button>
+            </div>
+          </div>
+          <div class="ana-kpi-grid" id="plecs-kpis"></div>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px; flex-wrap:wrap;">
+            <div class="seg-control" style="max-width:460px;">
+              <button class="seg-btn active" id="plecs-tab-ctrl" type="button">模块1: 闭环控制器</button>
+              <button class="seg-btn" id="plecs-tab-pwm" type="button">模块2: 12管事件PWM</button>
+              <button class="seg-btn" id="plecs-tab-guide" type="button">PLECS 接线与设置指南</button>
+            </div>
+            <span class="ana-hint" id="plecs-status-note">严格采用 PLECS 原生宏 InputSignal/OutputSignal/DiscState/NextSampleHit，可直接粘贴编译</span>
+          </div>
+
+          <div id="plecs-cscript-view">
+            <div class="plecs-setup-box" id="plecs-setup-box"></div>
+            <div class="plecs-code-grid">
+              <div class="plecs-code-card">
+                <div class="plecs-code-head">
+                  <span>1. Code declarations</span>
+                  <button class="btn-mini" id="btn-copy-plecs-decl" type="button">复制</button>
+                </div>
+                <textarea class="plecs-code-area" id="plecs-code-decl" rows="10" readonly></textarea>
+              </div>
+              <div class="plecs-code-card">
+                <div class="plecs-code-head">
+                  <span>2. Start function code</span>
+                  <button class="btn-mini" id="btn-copy-plecs-start" type="button">复制</button>
+                </div>
+                <textarea class="plecs-code-area" id="plecs-code-start" rows="6" readonly></textarea>
+              </div>
+              <div class="plecs-code-card">
+                <div class="plecs-code-head">
+                  <span>3. Output function code</span>
+                  <button class="btn-mini" id="btn-copy-plecs-out" type="button">复制</button>
+                </div>
+                <textarea class="plecs-code-area" id="plecs-code-out" rows="8" readonly></textarea>
+              </div>
+              <div class="plecs-code-card">
+                <div class="plecs-code-head">
+                  <span>4. Update function code</span>
+                  <button class="btn-mini" id="btn-copy-plecs-upd" type="button">复制</button>
+                </div>
+                <textarea class="plecs-code-area" id="plecs-code-upd" rows="10" readonly></textarea>
+              </div>
+            </div>
+          </div>
+
+          <div id="plecs-guide-view" class="hidden">
+            <textarea class="lut-code-box" id="plecs-guide-text" rows="18" readonly></textarea>
+          </div>
         </div>
       </section>
     </main>
