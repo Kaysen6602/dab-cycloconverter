@@ -545,6 +545,11 @@
     dPhi: 0.25,
     d1: 0,
     d2: 0,
+    smoothTrajectory: false,
+    smoothWeight: 1.0,
+    zeroCrossMode: 'none',   // none | pfm_tps | burst
+    zcVacThresh: 45,         // V instantaneous |vac| threshold for zero-cross hybrid mode
+    burstMinPower: 350,      // W minimum pulse power during burst mode
     commMode: 'adaptive',    // adaptive | four_step
     thetaDeg: 90,
     tj: 85,
@@ -581,7 +586,9 @@
         lr: 30e-6, cr: 1 / (Math.pow(2 * Math.PI * 80e3, 2) * 30e-6),
         lm: 1e-3 / 49, td: 150e-9,
         modMode: 'SPS', optMode: 'sps_track', allowVarFs: false, ctrlMode: 'auto', autoOptInner: true,
-        d1: 0, d2: 0, commMode: 'adaptive', thetaDeg: 90, tj: 85,
+        d1: 0, d2: 0,
+        smoothTrajectory: false, smoothWeight: 1.0, zeroCrossMode: 'none', zcVacThresh: 45, burstMinPower: 350,
+        commMode: 'adaptive', thetaDeg: 90, tj: 85,
         priNpar: 2, secNpar: 1, useNonlinearDeadtime: true, thermalMode: 'manual',
         tAmb: 40, rthPriHs: 0.45, rthPriJhs: 0.9, rthSecHs: 0.45, rthSecJhs: 1.0, rthTr: 1.2, rthLr: 1.0,
         tjPri: 85, tjSec: 85,

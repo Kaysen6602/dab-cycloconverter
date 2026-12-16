@@ -409,6 +409,58 @@
     };
   }
 
+  function applyZeroCrossStrategy(params, mod) {
+    mod.burstDuty = 1.0;
+    mod.zcActive = 'none';
+    mod.pPulse = mod.pTarget;
+
+    var mode = params.zeroCrossMode || 'none';
+    var isManual = params.optMode === 'manual' || params.ctrlMode === 'manual';
+    if (mode === 'none' || isManual) return mod;
+
+    var vThresh = Math.max(params.zcVacThresh || 45, 5);
+    if (mod.vacAbs >= vThresh || Math.abs(mod.pTarget) < 1e-3) return mod;
+
+    if (mode === 'pfm_tps') {
+      var kZc = clamp(1 - mod.vacAbs / vThresh, 0, 1);
+      var fsBase = Math.max(params.fs || 100e3, 15e3);
+      var fsHi = Math.max(params.fsMax || 300e3, fsBase);
+      var fsZc = clamp(fsBase + kZc * (fsHi - fsBase) * 0.75, fsBase, fsHi);
+      var d1Zc = params.modMode === 'SPS' ? 0 : clamp(Math.max(mod.d1 || 0, 0.35 + 0.45 * kZc), 0, 0.82);
+      var d2Zc = 0;
+      var solZ = solveOuterDPhi(params, mod.vacSafe, mod.pTarget, d1Zc, d2Zc, fsZc);
+      mod.d1 = d1Zc;
+      mod.d2 = d2Zc;
+      mod.dPhi = solZ.dPhi;
+      mod.fsUsed = fsZc;
+      mod.powerLimited = solZ.powerLimited;
+      mod.zcActive = 'pfm_tps';
+      return mod;
+    }
+
+    if (mode === 'burst') {
+      var pMin = Math.max(params.burstMinPower || 350, 50);
+      var pAbs = Math.abs(mod.pTarget);
+      if (pAbs < pMin) {
+        var duty = clamp(pAbs / pMin, 0.05, 1.0);
+        var pPulse = (mod.pTarget >= 0 ? 1 : -1) * pMin;
+        var fsB = mod.fsUsed || params.fs;
+        var d1B = params.modMode === 'SPS' ? 0 : clamp(Math.max(mod.d1 || 0, 1 - mod.M), 0, 0.78);
+        var d2B = 0;
+        var solB = solveOuterDPhi(params, mod.vacSafe, pPulse, d1B, d2B, fsB);
+        mod.d1 = d1B;
+        mod.d2 = d2B;
+        mod.dPhi = solB.dPhi;
+        mod.fsUsed = fsB;
+        mod.powerLimited = solB.powerLimited;
+        mod.burstDuty = duty;
+        mod.pPulse = pPulse;
+        mod.zcActive = 'burst';
+      }
+    }
+    return mod;
+  }
+
   function computeModulationAtAngle(params, thetaDeg) {
     var base = getAngleBase(params, thetaDeg);
     var d1 = 0, d2 = 0;
@@ -451,7 +503,7 @@
     base.dPhi = dPhi;
     base.fsUsed = fsUsed;
     base.powerLimited = powerLimited;
-    return base;
+    return applyZeroCrossStrategy(params, base);
   }
 
   function classifyMos(gateOn, iDrain) {
@@ -475,6 +527,9 @@
       base.dPhi = overrideMod.dPhi;
       base.fsUsed = overrideMod.fsUsed || params.fs;
       base.powerLimited = !!overrideMod.powerLimited;
+      base.burstDuty = typeof overrideMod.burstDuty === 'number' ? overrideMod.burstDuty : 1.0;
+      base.zcActive = overrideMod.zcActive || 'none';
+      base.pPulse = typeof overrideMod.pPulse === 'number' ? overrideMod.pPulse : base.pTarget;
       mod = base;
     } else if (params.optMode === 'max_eff' || params.optMode === 'min_rms' || params.optMode === 'max_zvs') {
       mod = optimizeAtAngle(params, thetaDeg);
@@ -987,10 +1042,12 @@
       if (Math.abs(irv) > irPk) irPk = Math.abs(irv);
       if (Math.abs(vcrArr[j]) > vcrPk) vcrPk = Math.abs(vcrArr[j]);
     }
-    var pAvgCyc = sumP / N;
+    var burstDuty = (typeof mod.burstDuty === 'number') ? clamp(mod.burstDuty, 0.05, 1.0) : 1.0;
+    var pPulseAvg = sumP / N;
+    var pAvgCyc = pPulseAvg * burstDuty;
     var pDenom = Math.max(Math.abs(pAvgCyc), 10);
-    var pPriRef = sumPPriRef / N;
-    var pSecRef = sumPSecRef / N;
+    var pPriRef = (sumPPriRef / N) * burstDuty;
+    var pSecRef = (sumPSecRef / N) * burstDuty;
     var backflowPriPct = (pPriRef / pDenom) * 100;
     var backflowSecPct = (pSecRef / pDenom) * 100;
     var tpsMode = classifyTpsMode(mod.d1, mod.d2, mod.dPhi, params.modMode);
@@ -1049,6 +1106,8 @@
       modes: modes,
       metrics: {
         pAvgCycle: pAvgCyc,
+        pPulseCycle: pPulseAvg,
+        burstDuty: burstDuty,
         pPriRef: pPriRef,
         pSecRef: pSecRef,
         backflowPriPct: backflowPriPct,
@@ -1616,6 +1675,38 @@
     // 3. Capacitors (Cdc, Cr, Cac), 40V Bus Stray Resistance (Rbus) & 2-Stage Output LC Filter (Lf1, Cf1, Lf2, Cf2)
     var cfData = computeCapacitorAndFilterLosses(cycle, params);
 
+    var burstDuty = (cycle.mod && typeof cycle.mod.burstDuty === 'number') ? clamp(cycle.mod.burstDuty, 0.05, 1.0) : 1.0;
+    if (burstDuty < 0.999) {
+      priSum = { cond: 0, on: 0, off: 0, diode: 0, gate: 0, total: 0 };
+      secSum = { cond: 0, on: 0, off: 0, diode: 0, gate: 0, total: 0 };
+      for (sIdx = 0; sIdx < ALL_SWITCH_NAMES.length; sIdx++) {
+        var bNm = ALL_SWITCH_NAMES[sIdx];
+        var dv = devices[bNm];
+        dv.cond *= burstDuty;
+        dv.on *= burstDuty;
+        dv.off *= burstDuty;
+        dv.diode *= burstDuty;
+        if (dv.status !== 'LINE_ON') dv.gate *= burstDuty;
+        dv.total = dv.cond + dv.on + dv.off + dv.diode + dv.gate;
+        dv.singleDieLoss = dv.total / (dv.nPar || 1);
+        var bAcc = dv.isPri ? priSum : secSum;
+        bAcc.cond += dv.cond; bAcc.on += dv.on; bAcc.off += dv.off; bAcc.diode += dv.diode; bAcc.gate += dv.gate; bAcc.total += dv.total;
+      }
+      trpCu.pCu *= burstDuty;
+      trsCu.pCu *= burstDuty;
+      trCoreInfo.pCore *= burstDuty;
+      lrCu.pCu *= burstDuty;
+      lrCoreInfo.pCore *= burstDuty;
+      cfData.cdc.loss *= burstDuty;
+      cfData.cr.loss *= burstDuty;
+      cfData.cac.loss *= burstDuty;
+      cfData.busPri.loss *= burstDuty;
+      cfData.lf1.loss *= burstDuty;
+      cfData.cf1.loss *= burstDuty;
+      cfData.lf2.loss *= burstDuty;
+      cfData.cf2.loss *= burstDuty;
+    }
+
     var trCopper = trpCu.pCu + trsCu.pCu;
     var trCore = trCoreInfo.pCore;
     var trTotal = trCopper + trCore;
@@ -1701,13 +1792,13 @@
     };
   }
 
-  // Multi-objective optimizer at a given grid angle thetaDeg
-  function optimizeAtAngle(params, thetaDeg) {
+  // Multi-objective optimizer at a given grid angle thetaDeg (supports smoothTrajectory continuity & zero-crossing hybrid mode)
+  function optimizeAtAngle(params, thetaDeg, prevMod, fastGrid) {
     var base = getAngleBase(params, thetaDeg);
     var fsCur = params.fs;
     if (base.vacAbs < 0.5 || Math.abs(base.pTarget) < 1e-3) {
       base.d1 = 0; base.d2 = 0; base.dPhi = 0; base.fsUsed = fsCur; base.powerLimited = false;
-      return base;
+      return applyZeroCrossStrategy(params, base);
     }
 
     var tcBase = getTankConstants(params, fsCur);
@@ -1717,7 +1808,7 @@
 
     var fsCands = [fsCur];
     if (allowVarFs) {
-      fsCands = [
+      fsCands = fastGrid ? [fsLo, 0.5 * (fsLo + fsHi), fsHi] : [
         fsLo,
         fsLo + 0.33 * (fsHi - fsLo),
         fsLo + 0.67 * (fsHi - fsLo),
@@ -1726,6 +1817,9 @@
       var fResCand = clamp(1.08 * tcBase.fr, fsLo, fsHi);
       fsCands.push(fResCand);
     }
+    if (prevMod && typeof prevMod.fsUsed === 'number' && allowVarFs) {
+      fsCands.push(clamp(prevMod.fsUsed, fsLo, fsHi));
+    }
 
     // Build inner-shift candidate pairs constrained by modMode
     var dPairs = [];
@@ -1733,14 +1827,14 @@
     if (params.modMode === 'SPS') {
       dPairs.push([0, 0]);
     } else if (params.modMode === 'EPS') {
-      var epsList = [0, 0.12, 0.24, 0.36, 0.50, 0.68, M < 1 ? clamp(1 - M, 0, 0.80) : 0];
+      var epsList = fastGrid ? [0, 0.22, 0.45, 0.68, M < 1 ? clamp(1 - M, 0, 0.80) : 0] : [0, 0.12, 0.24, 0.36, 0.50, 0.68, M < 1 ? clamp(1 - M, 0, 0.80) : 0];
       for (var ei = 0; ei < epsList.length; ei++) dPairs.push([epsList[ei], 0]);
     } else if (params.modMode === 'DPS') {
-      var dpsList = [0, 0.08, 0.16, 0.25, 0.35, 0.45, clamp(0.5 * (1 - Math.min(M, 1 / Math.max(M, 0.05))), 0, 0.45)];
+      var dpsList = fastGrid ? [0, 0.14, 0.28, 0.42, clamp(0.5 * (1 - Math.min(M, 1 / Math.max(M, 0.05))), 0, 0.45)] : [0, 0.08, 0.16, 0.25, 0.35, 0.45, clamp(0.5 * (1 - Math.min(M, 1 / Math.max(M, 0.05))), 0, 0.45)];
       for (var di = 0; di < dpsList.length; di++) dPairs.push([dpsList[di], dpsList[di]]);
     } else {
-      var d1Grid = [0, 0.16, 0.32, 0.48, 0.66];
-      var d2Grid = [0, 0.16, 0.32, 0.48];
+      var d1Grid = fastGrid ? [0, 0.24, 0.50] : [0, 0.16, 0.32, 0.48, 0.66];
+      var d2Grid = fastGrid ? [0, 0.20, 0.42] : [0, 0.16, 0.32, 0.48];
       for (var i1 = 0; i1 < d1Grid.length; i1++) {
         for (var i2 = 0; i2 < d2Grid.length; i2++) {
           dPairs.push([d1Grid[i1], d2Grid[i2]]);
@@ -1748,9 +1842,14 @@
       }
       dPairs.push([M < 1 ? clamp(1 - M, 0, 0.80) : 0, M > 1 ? clamp(1 - 1 / M, 0, 0.80) : 0]);
     }
+    if (prevMod && typeof prevMod.d1 === 'number') {
+      dPairs.push([prevMod.d1, prevMod.d2 || 0]);
+    }
 
     var optMode = params.optMode;
     var pAbsTarget = Math.abs(base.pTarget);
+    var useSmooth = !!params.smoothTrajectory && !!prevMod;
+    var wSmooth = Math.max(params.smoothWeight || 1.0, 0.05);
 
     function evalCandidate(d1, d2, fsCand) {
       d1 = clamp(d1, 0, 0.84);
@@ -1762,7 +1861,7 @@
       else fsCand = fsCur;
 
       var sol = solveOuterDPhi(params, base.vacSafe, base.pTarget, d1, d2, fsCand);
-      var cyc = solveSwitchingCycle(params, thetaDeg, 72, {
+      var cyc = solveSwitchingCycle(params, thetaDeg, fastGrid ? 48 : 72, {
         d1: d1, d2: d2, dPhi: sol.dPhi, fsUsed: fsCand, powerLimited: sol.powerLimited
       });
       var loss = computeCycleLosses(cyc, params, true);
@@ -1770,12 +1869,19 @@
       var pErr = Math.max(pAbsTarget - Math.abs(cyc.metrics.pAvgCycle), 0);
       var powerPenalty = sol.powerLimited ? (2000 + pErr * 5) : (pErr > pAbsTarget * 0.15 ? pErr * 0.5 : 0);
 
+      var smoothPen = 0;
+      if (useSmooth) {
+        var dJump = Math.hypot(d1 - (prevMod.d1 || 0), d2 - (prevMod.d2 || 0));
+        var fJump = allowVarFs ? Math.abs(fsCand - (prevMod.fsUsed || fsCur)) / Math.max(fsHi - fsLo, 1e3) : 0;
+        smoothPen = wSmooth * (180 * dJump * dJump + 140 * fJump * fJump);
+      }
+
       var score = 0;
       if (optMode === 'max_eff') {
-        score = loss.totalLoss + powerPenalty;
+        score = loss.totalLoss + powerPenalty + smoothPen;
       } else if (optMode === 'min_rms') {
         var rmsMetric = Math.sqrt(cyc.metrics.irRms * cyc.metrics.irRms + Math.pow(params.n * cyc.metrics.ipRms, 2));
-        score = rmsMetric * 100 + loss.totalLoss * 0.05 + powerPenalty;
+        score = rmsMetric * 100 + loss.totalLoss * 0.05 + powerPenalty + smoothPen * 1.2;
       } else {
         // max_zvs: maximize full ZVS count (pri + sec active switches), then partial ZVS, then margin, tie-break by low loss
         var zvsScore = 0;
@@ -1789,7 +1895,7 @@
             zvsScore += 400 * z.zvsPartialFrac;
           }
         }
-        score = -zvsScore + loss.totalLoss * 0.3 + powerPenalty;
+        score = -zvsScore + loss.totalLoss * 0.3 + powerPenalty + smoothPen * 2.5;
       }
 
       return {
@@ -1807,8 +1913,8 @@
     }
 
     // 2-stage local coordinate refinement
-    var stepsD = [0.06, 0.02];
-    var stepsF = allowVarFs ? [0.08 * (fsHi - fsLo), 0.03 * (fsHi - fsLo)] : [0, 0];
+    var stepsD = fastGrid ? [0.05] : [0.06, 0.02];
+    var stepsF = allowVarFs ? (fastGrid ? [0.06 * (fsHi - fsLo)] : [0.08 * (fsHi - fsLo), 0.03 * (fsHi - fsLo)]) : [0, 0];
     for (var stg = 0; stg < stepsD.length; stg++) {
       var sd = stepsD[stg];
       var sf = stepsF[stg];
@@ -1837,7 +1943,65 @@
     base.dPhi = best.dPhi;
     base.fsUsed = best.fsUsed;
     base.powerLimited = best.powerLimited;
-    return base;
+    return applyZeroCrossStrategy(params, base);
+  }
+
+  function buildHalfCycleMods(params, halfSteps, fastGrid) {
+    var steps = halfSteps || 18;
+    var mods = new Array(steps);
+    var isOpt = params.optMode === 'max_eff' || params.optMode === 'min_rms' || params.optMode === 'max_zvs';
+    var prevMod = null;
+
+    for (var i = 0; i < steps; i++) {
+      var theta = (180 / steps) * (i + 0.5);
+      var m = isOpt ? optimizeAtAngle(params, theta, params.smoothTrajectory ? prevMod : null, fastGrid) : computeModulationAtAngle(params, theta);
+      mods[i] = {
+        theta: theta,
+        vac: m.vac,
+        vacAbs: m.vacAbs,
+        vacSafe: m.vacSafe,
+        pTarget: m.pTarget,
+        d1: m.d1,
+        d2: m.d2,
+        dPhi: m.dPhi,
+        fsUsed: m.fsUsed,
+        powerLimited: m.powerLimited,
+        burstDuty: m.burstDuty,
+        pPulse: m.pPulse,
+        zcActive: m.zcActive
+      };
+      prevMod = mods[i];
+    }
+
+    // 3-point weighted smoothing pass for continuous non-burst segments when smoothTrajectory is enabled
+    if (isOpt && params.smoothTrajectory && steps >= 5) {
+      var d1Sm = new Array(steps);
+      var d2Sm = new Array(steps);
+      var fsSm = new Array(steps);
+      for (i = 0; i < steps; i++) {
+        if (i === 0 || i === steps - 1 || mods[i].zcActive === 'burst' || mods[i - 1].zcActive === 'burst' || mods[i + 1].zcActive === 'burst') {
+          d1Sm[i] = mods[i].d1;
+          d2Sm[i] = mods[i].d2;
+          fsSm[i] = mods[i].fsUsed;
+        } else {
+          d1Sm[i] = 0.22 * mods[i - 1].d1 + 0.56 * mods[i].d1 + 0.22 * mods[i + 1].d1;
+          d2Sm[i] = 0.22 * mods[i - 1].d2 + 0.56 * mods[i].d2 + 0.22 * mods[i + 1].d2;
+          fsSm[i] = 0.22 * mods[i - 1].fsUsed + 0.56 * mods[i].fsUsed + 0.22 * mods[i + 1].fsUsed;
+        }
+      }
+      for (i = 0; i < steps; i++) {
+        if (mods[i].zcActive === 'burst') continue;
+        mods[i].d1 = d1Sm[i];
+        mods[i].d2 = d2Sm[i];
+        mods[i].fsUsed = fsSm[i];
+        if (mods[i].vacAbs >= 0.5 && Math.abs(mods[i].pTarget) >= 1e-3) {
+          var solRe = solveOuterDPhi(params, mods[i].vacSafe, mods[i].pTarget, mods[i].d1, mods[i].d2, mods[i].fsUsed);
+          mods[i].dPhi = solRe.dPhi;
+          mods[i].powerLimited = solRe.powerLimited;
+        }
+      }
+    }
+    return mods;
   }
 
   function solveLineCycle(params) {
@@ -1852,6 +2016,7 @@
     var d1Arr = new Float64Array(numSteps);
     var d2Arr = new Float64Array(numSteps);
     var fsArr = new Float64Array(numSteps);
+    var burstDutyArr = new Float64Array(numSteps);
     var pLossArr = new Float64Array(numSteps);
     var zvsPriArr = new Float64Array(numSteps);
     var zvsSecArr = new Float64Array(numSteps);
@@ -1885,25 +2050,15 @@
     var maxIpPk = 0, maxIrPk = 0, maxVcrPk = 0;
     var anyPowerLimited = false;
     var repLoss = null;
+    var burstAnglesCount = 0;
+    var zcActiveAnglesCount = 0;
 
-    var isOpt = params.optMode === 'max_eff' || params.optMode === 'min_rms' || params.optMode === 'max_zvs';
-    var halfMods = new Array(18);
+    var halfMods = buildHalfCycleMods(params, 18, false);
 
     for (var i = 0; i < numSteps; i++) {
       var theta = 5 + i * 10;
-      var cyc;
-      if (isOpt) {
-        if (i < 18) {
-          var optM = optimizeAtAngle(params, theta);
-          halfMods[i] = { d1: optM.d1, d2: optM.d2, dPhi: optM.dPhi, fsUsed: optM.fsUsed, powerLimited: optM.powerLimited };
-          cyc = solveSwitchingCycle(params, theta, fastN, halfMods[i]);
-        } else {
-          // Exploit half-cycle symmetry (theta + 180 deg)
-          cyc = solveSwitchingCycle(params, theta, fastN, halfMods[i - 18]);
-        }
-      } else {
-        cyc = solveSwitchingCycle(params, theta, fastN);
-      }
+      var modRef = halfMods[i < 18 ? i : (i - 18)];
+      var cyc = solveSwitchingCycle(params, theta, fastN, modRef);
       var loss = computeCycleLosses(cyc, params, true);
       if (i === 8) repLoss = computeCycleLosses(cyc, params, false);
 
@@ -1916,11 +2071,14 @@
       d1Arr[i] = cyc.mod.d1;
       d2Arr[i] = cyc.mod.d2;
       fsArr[i] = cyc.fsUsed;
+      burstDutyArr[i] = typeof cyc.mod.burstDuty === 'number' ? cyc.mod.burstDuty : 1.0;
       pLossArr[i] = loss.totalLoss;
       zvsPriArr[i] = cyc.metrics.priZvsRatio * 100;
       zvsSecArr[i] = cyc.metrics.secZvsRatio * 100;
       irRmsArr[i] = cyc.metrics.irRms;
 
+      if (cyc.mod.zcActive === 'burst') burstAnglesCount++;
+      if (cyc.mod.zcActive && cyc.mod.zcActive !== 'none') zcActiveAnglesCount++;
       if (cyc.mod.powerLimited) anyPowerLimited = true;
       sumP += Math.abs(cyc.metrics.pAvgCycle);
       sumLoss += loss.totalLoss;
@@ -1951,6 +2109,16 @@
       for (k in avgMechs) avgMechs[k] += loss.mechanisms[k];
     }
 
+    var maxDeltaD1 = 0, maxDeltaD2 = 0, maxDeltaFsKhz = 0;
+    for (i = 1; i < 18; i++) {
+      var dd1 = Math.abs(d1Arr[i] - d1Arr[i - 1]);
+      var dd2 = Math.abs(d2Arr[i] - d2Arr[i - 1]);
+      var dfs = Math.abs(fsArr[i] - fsArr[i - 1]) / 1000;
+      if (dd1 > maxDeltaD1) maxDeltaD1 = dd1;
+      if (dd2 > maxDeltaD2) maxDeltaD2 = dd2;
+      if (dfs > maxDeltaFsKhz) maxDeltaFsKhz = dfs;
+    }
+
     var inv = 1 / numSteps;
     for (sIdx = 0; sIdx < ALL_SWITCH_NAMES.length; sIdx++) {
       nm = ALL_SWITCH_NAMES[sIdx];
@@ -1979,7 +2147,7 @@
       tank: tc,
       profile: {
         angles: angles, vac: vacArr, iac: iacArr, pTarget: pTargetArr, pActual: pActualArr,
-        dPhi: dPhiArr, d1: d1Arr, d2: d2Arr, fsArr: fsArr, pLoss: pLossArr,
+        dPhi: dPhiArr, d1: d1Arr, d2: d2Arr, fsArr: fsArr, burstDutyArr: burstDutyArr, pLoss: pLossArr,
         zvsPri: zvsPriArr, zvsSec: zvsSecArr, irRms: irRmsArr
       },
       summary: {
@@ -2001,6 +2169,11 @@
         idcAvg: sumIdc * inv,
         priZvsPct: (sumZvsPri * inv) * 100,
         secZvsPct: (sumZvsSec * inv) * 100,
+        maxDeltaD1: maxDeltaD1,
+        maxDeltaD2: maxDeltaD2,
+        maxDeltaFsKhz: maxDeltaFsKhz,
+        burstAnglesCount: burstAnglesCount,
+        zcActiveAnglesCount: zcActiveAnglesCount,
         anyPowerLimited: anyPowerLimited
       },
       avgLoss: {
@@ -2597,6 +2770,351 @@
     };
   }
 
+  // (P, theta_g) 2D Efficiency, ZVS Zone, vCr Stress, and Backflow Map
+  function computeOperatingMap2D(params, cfg) {
+    cfg = cfg || {};
+    var pRows = clamp(Math.round(cfg.pRows || 10), 4, 14);
+    var thetaCols = clamp(Math.round(cfg.thetaCols || 18), 6, 36);
+    var pRated = Math.max(params.pOut || 3680, 50);
+    var vCrRated = Math.max((params.mag && params.mag.vCrRated) || 630, 50);
+
+    var pAxis = [];
+    var loadPctAxis = [];
+    for (var r = 0; r < pRows; r++) {
+      var frac = 0.10 + 0.90 * (r / Math.max(pRows - 1, 1));
+      loadPctAxis.push(frac * 100);
+      pAxis.push(frac * pRated);
+    }
+
+    var thetaAxis = [];
+    for (var c = 0; c < thetaCols; c++) {
+      thetaAxis.push((180 / thetaCols) * (c + 0.5));
+    }
+
+    var isOpt = params.optMode === 'max_eff' || params.optMode === 'min_rms' || params.optMode === 'max_zvs';
+    var nSample = isOpt ? 64 : 96;
+    var cells = [];
+    var fullZvsCount = 0, priZvsCount = 0, secZvsCount = 0, vcrWarnCount = 0, burstCount = 0;
+    var sumEff = 0, maxEff = 0, minEff = 100, maxVcr = 0, maxBackflow = 0;
+
+    for (r = 0; r < pRows; r++) {
+      var rowArr = [];
+      var work = JSON.parse(JSON.stringify(params));
+      work.useFrozenPoint = false;
+      work.pOut = pAxis[r];
+      work.pInst = pAxis[r];
+
+      var halfMods = buildHalfCycleMods(work, thetaCols, true);
+      for (c = 0; c < thetaCols; c++) {
+        var th = thetaAxis[c];
+        var cyc = solveSwitchingCycle(work, th, nSample, halfMods[c]);
+        var loss = computeCycleLosses(cyc, work, true);
+        var priZ = cyc.metrics.priZvsRatio * 100;
+        var secZ = cyc.metrics.secZvsRatio * 100;
+        var zone = (priZ >= 75 && secZ >= 75) ? 3 : (priZ >= 75 ? 2 : (secZ >= 75 ? 1 : 0));
+        var vcrPk = cyc.metrics.vcrPk;
+        var vcrW = vcrPk > 0.85 * vCrRated;
+        var bfPct = cyc.metrics.backflowPriPct;
+        var eta = loss.efficiency;
+
+        if (zone === 3) fullZvsCount++;
+        if (priZ >= 75) priZvsCount++;
+        if (secZ >= 75) secZvsCount++;
+        if (vcrW) vcrWarnCount++;
+        if (cyc.mod.zcActive === 'burst') burstCount++;
+
+        sumEff += eta;
+        if (eta > maxEff) maxEff = eta;
+        if (eta < minEff) minEff = eta;
+        if (vcrPk > maxVcr) maxVcr = vcrPk;
+        if (bfPct > maxBackflow) maxBackflow = bfPct;
+
+        rowArr.push({
+          row: r,
+          col: c,
+          pLoad: pAxis[r],
+          loadPct: loadPctAxis[r],
+          thetaDeg: th,
+          vac: cyc.mod.vac,
+          efficiency: eta,
+          totalLoss: loss.totalLoss,
+          priZvsPct: priZ,
+          secZvsPct: secZ,
+          zvsZone: zone,
+          vcrPk: vcrPk,
+          vcrWarn: vcrW,
+          backflowPriPct: bfPct,
+          d1: cyc.mod.d1,
+          d2: cyc.mod.d2,
+          dPhi: cyc.mod.dPhi,
+          fsKhz: cyc.fsUsed / 1000,
+          burstDuty: typeof cyc.mod.burstDuty === 'number' ? cyc.mod.burstDuty : 1.0,
+          zcActive: cyc.mod.zcActive || 'none'
+        });
+      }
+      cells.push(rowArr);
+    }
+
+    var totalCells = pRows * thetaCols;
+    return {
+      pRows: pRows,
+      thetaCols: thetaCols,
+      pAxis: pAxis,
+      loadPctAxis: loadPctAxis,
+      thetaAxis: thetaAxis,
+      vCrRated: vCrRated,
+      cells: cells,
+      summary: {
+        totalCells: totalCells,
+        fullZvsAreaPct: (fullZvsCount / totalCells) * 100,
+        priZvsAreaPct: (priZvsCount / totalCells) * 100,
+        secZvsAreaPct: (secZvsCount / totalCells) * 100,
+        avgMapEff: sumEff / totalCells,
+        maxMapEff: maxEff,
+        minMapEff: minEff,
+        maxVcrPk: maxVcr,
+        maxBackflowPct: maxBackflow,
+        vcrOverLimitCells: vcrWarnCount,
+        burstCells: burstCount
+      }
+    };
+  }
+
+  // Generate 2D DSP/MCU Control Lookup Table (.h C99 header with bilinear lookup + .csv)
+  function generateDspLut(params, cfg) {
+    cfg = cfg || {};
+    var pLevels = clamp(Math.round(cfg.pLevels || 6), 3, 12);
+    var thetaSteps = clamp(Math.round(cfg.thetaSteps || 36), 12, 91);
+    var rawName = String(cfg.tableName || 'DAB_CYCLO').replace(/[^A-Za-z0-9_]/g, '_').toUpperCase();
+    if (!rawName || /^[0-9]/.test(rawName)) rawName = 'DAB_' + rawName;
+
+    var pRated = Math.max(params.pOut || 3680, 50);
+    var pAxis = [];
+    var loadPctAxis = [];
+    for (var r = 0; r < pLevels; r++) {
+      var frac = 0.10 + 0.90 * (r / Math.max(pLevels - 1, 1));
+      loadPctAxis.push(frac * 100);
+      pAxis.push(frac * pRated);
+    }
+
+    var thetaAxis = [];
+    for (var c = 0; c < thetaSteps; c++) {
+      thetaAxis.push((180 * c) / Math.max(thetaSteps - 1, 1));
+    }
+
+    var anchorSteps = 18;
+    var anchorRows = [];
+    for (r = 0; r < pLevels; r++) {
+      var work = JSON.parse(JSON.stringify(params));
+      work.useFrozenPoint = false;
+      work.pOut = pAxis[r];
+      work.pInst = pAxis[r];
+
+      var halfMods = buildHalfCycleMods(work, anchorSteps, true);
+      var anchorPts = [];
+      for (var k = 0; k < anchorSteps; k++) {
+        var cycA = solveSwitchingCycle(work, halfMods[k].theta, 72, halfMods[k]);
+        var lossA = computeCycleLosses(cycA, work, true);
+        anchorPts.push({
+          theta: halfMods[k].theta,
+          d1: cycA.mod.d1,
+          d2: cycA.mod.d2,
+          dPhi: cycA.mod.dPhi,
+          fsKhz: cycA.fsUsed / 1000,
+          burstDuty: typeof cycA.mod.burstDuty === 'number' ? cycA.mod.burstDuty : 1.0,
+          zcActive: cycA.mod.zcActive || 'none',
+          eta: lossA.efficiency,
+          priZvs: cycA.metrics.priZvsRatio * 100,
+          secZvs: cycA.metrics.secZvsRatio * 100
+        });
+      }
+      anchorRows.push(anchorPts);
+    }
+
+    function interpAnchorRow(rowPts, thDeg) {
+      if (thDeg <= rowPts[0].theta) {
+        var f0 = rowPts[0];
+        var edgeScale = thDeg < 1.0 ? thDeg / Math.max(f0.theta, 1) : 1.0;
+        return {
+          d1: f0.d1, d2: f0.d2, dPhi: f0.dPhi * edgeScale, fsKhz: f0.fsKhz,
+          burstDuty: thDeg < 0.5 && f0.zcActive === 'burst' ? 0.05 : f0.burstDuty,
+          zcActive: f0.zcActive, eta: f0.eta, priZvs: f0.priZvs, secZvs: f0.secZvs
+        };
+      }
+      var last = rowPts[rowPts.length - 1];
+      if (thDeg >= last.theta) {
+        var tailScale = thDeg > 179.0 ? (180 - thDeg) / Math.max(180 - last.theta, 1) : 1.0;
+        return {
+          d1: last.d1, d2: last.d2, dPhi: last.dPhi * tailScale, fsKhz: last.fsKhz,
+          burstDuty: thDeg > 179.5 && last.zcActive === 'burst' ? 0.05 : last.burstDuty,
+          zcActive: last.zcActive, eta: last.eta, priZvs: last.priZvs, secZvs: last.secZvs
+        };
+      }
+      for (var m = 0; m < rowPts.length - 1; m++) {
+        var a = rowPts[m], b = rowPts[m + 1];
+        if (thDeg >= a.theta && thDeg <= b.theta) {
+          var t = (thDeg - a.theta) / Math.max(b.theta - a.theta, 1e-6);
+          return {
+            d1: a.d1 + t * (b.d1 - a.d1),
+            d2: a.d2 + t * (b.d2 - a.d2),
+            dPhi: a.dPhi + t * (b.dPhi - a.dPhi),
+            fsKhz: a.fsKhz + t * (b.fsKhz - a.fsKhz),
+            burstDuty: a.burstDuty + t * (b.burstDuty - a.burstDuty),
+            zcActive: t < 0.5 ? a.zcActive : b.zcActive,
+            eta: a.eta + t * (b.eta - a.eta),
+            priZvs: a.priZvs + t * (b.priZvs - a.priZvs),
+            secZvs: a.secZvs + t * (b.secZvs - a.secZvs)
+          };
+        }
+      }
+      return rowPts[0];
+    }
+
+    var table = [];
+    var maxDeltaD1 = 0, maxDeltaD2 = 0, maxDeltaFsKhz = 0, burstEntryCount = 0;
+    var csvLines = ['P_W,Load_Pct,Theta_deg,Vac_V,D1_pu,D2_pu,Dphi_pu,fs_kHz,Burst_Duty,ZC_Mode,Eta_pct,PriZVS_pct,SecZVS_pct'];
+
+    for (r = 0; r < pLevels; r++) {
+      var rowEntries = [];
+      for (c = 0; c < thetaSteps; c++) {
+        var th = thetaAxis[c];
+        var vac = Math.SQRT2 * params.vacRms * Math.sin(th * Math.PI / 180);
+        var pt = interpAnchorRow(anchorRows[r], th);
+        rowEntries.push(pt);
+        if (pt.zcActive === 'burst' || pt.burstDuty < 0.995) burstEntryCount++;
+        if (c > 0) {
+          var prevPt = rowEntries[c - 1];
+          maxDeltaD1 = Math.max(maxDeltaD1, Math.abs(pt.d1 - prevPt.d1));
+          maxDeltaD2 = Math.max(maxDeltaD2, Math.abs(pt.d2 - prevPt.d2));
+          maxDeltaFsKhz = Math.max(maxDeltaFsKhz, Math.abs(pt.fsKhz - prevPt.fsKhz));
+        }
+        csvLines.push([
+          pAxis[r].toFixed(1),
+          loadPctAxis[r].toFixed(1),
+          th.toFixed(2),
+          vac.toFixed(2),
+          pt.d1.toFixed(5),
+          pt.d2.toFixed(5),
+          pt.dPhi.toFixed(5),
+          pt.fsKhz.toFixed(2),
+          pt.burstDuty.toFixed(4),
+          pt.zcActive,
+          pt.eta.toFixed(2),
+          pt.priZvs.toFixed(1),
+          pt.secZvs.toFixed(1)
+        ].join(','));
+      }
+      table.push(rowEntries);
+    }
+
+    var lowerName = rawName.toLowerCase();
+    var cLines = [
+      '/*',
+      ' * Auto-generated by Secondary-Resonant DAB Cycloconverter Workbench',
+      ' * Topology: Vdc=' + params.vdc + 'V <-> Vac=' + params.vacRms + 'Vrms (' + (params.dir >= 0 ? 'DC->AC' : 'AC->DC') + '), Prated=' + pRated + 'W, n=1:' + (1 / params.n).toFixed(2),
+      ' * Tank: Lr=' + (params.lr * 1e6).toFixed(1) + 'uH, Cr=' + (params.cr * 1e9).toFixed(1) + 'nF, Mode=' + params.modMode + ' / ' + params.optMode + ', Smooth=' + (params.smoothTrajectory ? 'ON' : 'OFF') + ', ZC=' + (params.zeroCrossMode || 'none'),
+      ' */',
+      '#ifndef ' + rawName + '_LUT_H',
+      '#define ' + rawName + '_LUT_H',
+      '',
+      '#include <stdint.h>',
+      '',
+      '#define ' + rawName + '_P_LEVELS     (' + pLevels + 'u)',
+      '#define ' + rawName + '_THETA_STEPS  (' + thetaSteps + 'u)',
+      '',
+      'typedef struct {',
+      '  float d1_pu;',
+      '  float d2_pu;',
+      '  float dphi_pu;',
+      '  float fs_khz;',
+      '  float burst_duty;',
+      '} ' + rawName + '_Point_t;',
+      '',
+      'static const float ' + rawName + '_P_AXIS[' + rawName + '_P_LEVELS] = {',
+      '  ' + pAxis.map(function (v) { return v.toFixed(1) + 'f'; }).join(', '),
+      '};',
+      '',
+      'static const float ' + rawName + '_THETA_AXIS[' + rawName + '_THETA_STEPS] = {',
+      '  ' + thetaAxis.map(function (v) { return v.toFixed(2) + 'f'; }).join(', '),
+      '};',
+      '',
+      'static const ' + rawName + '_Point_t ' + rawName + '_LUT[' + rawName + '_P_LEVELS][' + rawName + '_THETA_STEPS] = {'
+    ];
+
+    for (r = 0; r < pLevels; r++) {
+      cLines.push('  { /* P = ' + pAxis[r].toFixed(0) + ' W (' + loadPctAxis[r].toFixed(0) + '%) */');
+      for (c = 0; c < thetaSteps; c++) {
+        var e = table[r][c];
+        var comma = (c < thetaSteps - 1) ? ',' : '';
+        cLines.push('    {' + e.d1.toFixed(5) + 'f, ' + e.d2.toFixed(5) + 'f, ' + e.dPhi.toFixed(5) + 'f, ' + e.fsKhz.toFixed(2) + 'f, ' + e.burstDuty.toFixed(4) + 'f}' + comma);
+      }
+      cLines.push('  }' + (r < pLevels - 1 ? ',' : ''));
+    }
+    cLines.push('};', '');
+    cLines.push(
+      '/* Bilinear lookup on half-cycle theta_deg in [0, 180] (wrap 180..360 to 0..180 before calling) */',
+      'static inline ' + rawName + '_Point_t ' + lowerName + '_lut_lookup(float p_watt, float theta_deg) {',
+      '  if (p_watt < 0.0f) p_watt = -p_watt;',
+      '  while (theta_deg < 0.0f) theta_deg += 180.0f;',
+      '  while (theta_deg > 180.0f) theta_deg -= 180.0f;',
+      '  uint32_t r0 = 0u, r1 = 0u;',
+      '  float tp = 0.0f;',
+      '  if (p_watt <= ' + rawName + '_P_AXIS[0]) {',
+      '    r0 = 0u; r1 = 0u;',
+      '  } else if (p_watt >= ' + rawName + '_P_AXIS[' + rawName + '_P_LEVELS - 1u]) {',
+      '    r0 = ' + rawName + '_P_LEVELS - 1u; r1 = r0;',
+      '  } else {',
+      '    for (uint32_t i = 0u; i < ' + rawName + '_P_LEVELS - 1u; i++) {',
+      '      if (p_watt >= ' + rawName + '_P_AXIS[i] && p_watt <= ' + rawName + '_P_AXIS[i + 1u]) {',
+      '        r0 = i; r1 = i + 1u;',
+      '        tp = (p_watt - ' + rawName + '_P_AXIS[i]) / (' + rawName + '_P_AXIS[i + 1u] - ' + rawName + '_P_AXIS[i]);',
+      '        break;',
+      '      }',
+      '    }',
+      '  }',
+      '  float th_step = 180.0f / (float)(' + rawName + '_THETA_STEPS - 1u);',
+      '  float fc = theta_deg / th_step;',
+      '  uint32_t c0 = (uint32_t)fc;',
+      '  if (c0 >= ' + rawName + '_THETA_STEPS - 1u) c0 = ' + rawName + '_THETA_STEPS - 2u;',
+      '  uint32_t c1 = c0 + 1u;',
+      '  float tt = fc - (float)c0;',
+      '  if (tt < 0.0f) tt = 0.0f; else if (tt > 1.0f) tt = 1.0f;',
+      '  const ' + rawName + '_Point_t p00 = ' + rawName + '_LUT[r0][c0];',
+      '  const ' + rawName + '_Point_t p01 = ' + rawName + '_LUT[r0][c1];',
+      '  const ' + rawName + '_Point_t p10 = ' + rawName + '_LUT[r1][c0];',
+      '  const ' + rawName + '_Point_t p11 = ' + rawName + '_LUT[r1][c1];',
+      '  ' + rawName + '_Point_t out;',
+      '  float w00 = (1.0f - tp) * (1.0f - tt), w01 = (1.0f - tp) * tt, w10 = tp * (1.0f - tt), w11 = tp * tt;',
+      '  out.d1_pu      = w00 * p00.d1_pu + w01 * p01.d1_pu + w10 * p10.d1_pu + w11 * p11.d1_pu;',
+      '  out.d2_pu      = w00 * p00.d2_pu + w01 * p01.d2_pu + w10 * p10.d2_pu + w11 * p11.d2_pu;',
+      '  out.dphi_pu    = w00 * p00.dphi_pu + w01 * p01.dphi_pu + w10 * p10.dphi_pu + w11 * p11.dphi_pu;',
+      '  out.fs_khz     = w00 * p00.fs_khz + w01 * p01.fs_khz + w10 * p10.fs_khz + w11 * p11.fs_khz;',
+      '  out.burst_duty = w00 * p00.burst_duty + w01 * p01.burst_duty + w10 * p10.burst_duty + w11 * p11.burst_duty;',
+      '  return out;',
+      '}',
+      '',
+      '#endif /* ' + rawName + '_LUT_H */',
+      ''
+    );
+
+    var totalEntries = pLevels * thetaSteps;
+    return {
+      tableName: rawName,
+      pLevels: pLevels,
+      thetaSteps: thetaSteps,
+      totalEntries: totalEntries,
+      flashBytes: totalEntries * 20,
+      maxDeltaD1: maxDeltaD1,
+      maxDeltaD2: maxDeltaD2,
+      maxDeltaFsKhz: maxDeltaFsKhz,
+      burstEntryCount: burstEntryCount,
+      pAxis: pAxis,
+      thetaAxis: thetaAxis,
+      cHeader: cLines.join('\n'),
+      csvText: csvLines.join('\n')
+    };
+  }
+
   DABCyclo.Physics = {
     STATE_CODES: STATE_CODES,
     ALL_SWITCH_NAMES: ALL_SWITCH_NAMES,
@@ -2616,6 +3134,8 @@
     computeLoadEfficiencyCurve: computeLoadEfficiencyCurve,
     runParameterSweep: runParameterSweep,
     computeFilterBodeAndGridQuality: computeFilterBodeAndGridQuality,
+    computeOperatingMap2D: computeOperatingMap2D,
+    generateDspLut: generateDspLut,
     compareOptimizationModes: compareOptimizationModes
   };
 })(window);

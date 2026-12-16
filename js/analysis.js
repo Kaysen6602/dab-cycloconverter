@@ -4,6 +4,7 @@
   var DABCyclo = global.DABCyclo = global.DABCyclo || {};
 
   var ANA_PAD = { left: 60, right: 60, top: 34, bottom: 30 };
+  var MAP_PAD = { left: 64, right: 92, top: 34, bottom: 34 };
 
   function setupCanvas(canvas) {
     if (!canvas) return null;
@@ -630,8 +631,208 @@
     return '';
   }
 
+  function lerpRgb(stops, t) {
+    var tt = t < 0 ? 0 : (t > 1 ? 1 : t);
+    var seg = tt * (stops.length - 1);
+    var idx = Math.min(Math.floor(seg), stops.length - 2);
+    var f = seg - idx;
+    var a = stops[idx], b = stops[idx + 1];
+    var r = Math.round(a[0] + f * (b[0] - a[0]));
+    var g = Math.round(a[1] + f * (b[1] - a[1]));
+    var bl = Math.round(a[2] + f * (b[2] - a[2]));
+    return 'rgb(' + r + ',' + g + ',' + bl + ')';
+  }
+
+  var EFF_STOPS = [[30, 58, 138], [6, 182, 212], [16, 185, 129], [250, 204, 21]];
+  var STRESS_STOPS = [[16, 185, 129], [245, 158, 11], [239, 68, 68]];
+  var ZVS_ZONE_COLORS = ['#f43f5e', '#a855f7', '#0ea5e9', '#10b981']; // 0:Hard, 1:SecOnly, 2:PriOnly, 3:FullZVS
+
+  // 5. (P, theta_g) 2D Operating Map Heatmap
+  function renderOperatingMap2D(canvas, mapData, metric, hoverCell) {
+    var setup = setupCanvas(canvas);
+    if (!setup || !mapData || !mapData.cells || !mapData.cells.length) return;
+    var ctx = setup.ctx, W = setup.w, H = setup.h;
+    var C = getTheme();
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = C.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    var R = mapData.pRows;
+    var K = mapData.thetaCols;
+    var mKey = metric || 'efficiency';
+    var plotX = MAP_PAD.left;
+    var plotY = MAP_PAD.top;
+    var plotW = W - MAP_PAD.left - MAP_PAD.right;
+    var plotH = H - MAP_PAD.top - MAP_PAD.bottom;
+    var cellW = plotW / K;
+    var cellH = plotH / R;
+
+    var valMin = 0, valMax = 100;
+    if (mKey === 'efficiency') {
+      valMin = Math.max(Math.floor((mapData.summary.minMapEff - 1) / 2) * 2, 55);
+      valMax = Math.min(Math.ceil((mapData.summary.maxMapEff + 0.5) * 2) / 2, 100);
+      if (valMax - valMin < 5) valMin = Math.max(valMax - 5, 0);
+    } else if (mKey === 'vcr') {
+      valMin = 0;
+      valMax = Math.max(mapData.vCrRated || 630, mapData.summary.maxVcrPk || 630);
+    } else if (mKey === 'backflow') {
+      valMin = 0;
+      valMax = Math.min(Math.max(mapData.summary.maxBackflowPct || 40, 20), 100);
+    }
+
+    var titleTxt = mKey === 'efficiency'
+      ? '效率 η (%) 二维工作图谱 (横轴 θg · 纵轴负载率 P/Prated)'
+      : (mKey === 'zvs'
+        ? '原/副边 ZVS 软开关分区云图 (斜线=过零 Burst 脉冲区)'
+        : (mKey === 'vcr' ? '谐振电容峰值电压 vCr,pk 应力分布 (V)' : '原边无功回流功率占比 Pref (%) 分布'));
+    ctx.fillStyle = C.textStrong;
+    ctx.font = '600 11.5px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(titleTxt, plotX, 16);
+
+    for (var r = 0; r < R; r++) {
+      var y = plotY + plotH - (r + 1) * cellH;
+      for (var c = 0; c < K; c++) {
+        var cell = mapData.cells[r][c];
+        var x = plotX + c * cellW;
+        var fillCol;
+        if (mKey === 'efficiency') {
+          var tE = (cell.efficiency - valMin) / Math.max(valMax - valMin, 1e-3);
+          fillCol = lerpRgb(EFF_STOPS, tE);
+        } else if (mKey === 'zvs') {
+          fillCol = ZVS_ZONE_COLORS[cell.zvsZone] || ZVS_ZONE_COLORS[0];
+        } else if (mKey === 'vcr') {
+          fillCol = lerpRgb(STRESS_STOPS, cell.vcrPk / Math.max(valMax, 1));
+        } else {
+          fillCol = lerpRgb(STRESS_STOPS, cell.backflowPriPct / Math.max(valMax, 1));
+        }
+
+        ctx.fillStyle = fillCol;
+        ctx.fillRect(x + 0.5, y + 0.5, Math.max(cellW - 1, 1), Math.max(cellH - 1, 1));
+
+        // Hatch overlay for Burst zero-crossing cells
+        if (cell.zcActive === 'burst') {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(x + 2, y + cellH - 2);
+          ctx.lineTo(x + cellW - 2, y + 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Cell numeric text when cell is wide enough
+        if (cellW >= 28 && cellH >= 20) {
+          var lbl = '';
+          if (mKey === 'efficiency') lbl = cell.efficiency.toFixed(1);
+          else if (mKey === 'vcr') lbl = cell.vcrPk.toFixed(0) + (cell.vcrWarn ? '!' : '');
+          else if (mKey === 'backflow') lbl = cell.backflowPriPct.toFixed(0);
+          else lbl = cell.zvsZone === 3 ? '全' : (cell.zvsZone === 2 ? '原' : (cell.zvsZone === 1 ? '副' : '硬'));
+          ctx.fillStyle = (mKey === 'efficiency' && cell.efficiency > (valMin + 0.65 * (valMax - valMin))) ? '#0f172a' : '#f8fafc';
+          ctx.font = '600 9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(lbl, x + cellW * 0.5, y + cellH * 0.5);
+        }
+      }
+    }
+
+    // Hover highlight
+    if (hoverCell && hoverCell.row >= 0 && hoverCell.row < R && hoverCell.col >= 0 && hoverCell.col < K) {
+      var hx = plotX + hoverCell.col * cellW;
+      var hy = plotY + plotH - (hoverCell.row + 1) * cellH;
+      ctx.save();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.2;
+      ctx.strokeRect(hx + 1, hy + 1, cellW - 2, cellH - 2);
+      ctx.restore();
+    }
+
+    ctx.strokeStyle = C.axis;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(plotX, plotY, plotW, plotH);
+
+    // Y-axis ticks (Load %)
+    ctx.fillStyle = C.text;
+    ctx.font = '10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    for (r = 0; r < R; r++) {
+      if (R > 8 && r % 2 === 1 && r !== R - 1) continue;
+      var ty = plotY + plotH - (r + 0.5) * cellH;
+      ctx.fillText(mapData.loadPctAxis[r].toFixed(0) + '%', plotX - 6, ty);
+    }
+
+    // X-axis ticks (theta_g deg)
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    for (c = 0; c < K; c++) {
+      if (K > 12 && c % 2 === 1 && c !== K - 1) continue;
+      var tx = plotX + (c + 0.5) * cellW;
+      ctx.fillText(mapData.thetaAxis[c].toFixed(0) + '°', tx, plotY + plotH + 6);
+    }
+
+    // Right colorbar / ZVS legend
+    var barX = plotX + plotW + 14;
+    if (mKey === 'zvs') {
+      var zItems = [
+        { lbl: '全 ZVS 软开关', col: ZVS_ZONE_COLORS[3] },
+        { lbl: '仅原边 ZVS', col: ZVS_ZONE_COLORS[2] },
+        { lbl: '仅副边 ZVS', col: ZVS_ZONE_COLORS[1] },
+        { lbl: '硬开关区', col: ZVS_ZONE_COLORS[0] }
+      ];
+      for (var zi = 0; zi < zItems.length; zi++) {
+        var zy = plotY + 14 + zi * 32;
+        ctx.fillStyle = zItems[zi].col;
+        ctx.fillRect(barX, zy, 12, 12);
+        ctx.fillStyle = C.textStrong;
+        ctx.font = '10.5px system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(zItems[zi].lbl, barX + 16, zy + 6);
+      }
+    } else {
+      var barW = 14;
+      var stops = mKey === 'efficiency' ? EFF_STOPS : STRESS_STOPS;
+      var steps = 40;
+      for (var si = 0; si < steps; si++) {
+        var frac = 1 - si / (steps - 1);
+        ctx.fillStyle = lerpRgb(stops, frac);
+        ctx.fillRect(barX, plotY + (si / steps) * plotH, barW, Math.ceil(plotH / steps) + 1);
+      }
+      ctx.strokeStyle = C.axis;
+      ctx.strokeRect(barX, plotY, barW, plotH);
+      ctx.fillStyle = C.textStrong;
+      ctx.font = '10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      var suffix = mKey === 'vcr' ? 'V' : '%';
+      for (var ti = 0; ti <= 4; ti++) {
+        var tv = valMax - ((valMax - valMin) * ti) / 4;
+        ctx.fillText(tv.toFixed(mKey === 'efficiency' ? 1 : 0) + suffix, barX + barW + 6, plotY + (ti / 4) * plotH);
+      }
+    }
+  }
+
+  function formatMap2DTooltip(mapData, r, c) {
+    if (!mapData || !mapData.cells || !mapData.cells[r] || !mapData.cells[r][c]) return '';
+    var d = mapData.cells[r][c];
+    var zoneTxt = d.zvsZone === 3 ? '全 ZVS' : (d.zvsZone === 2 ? '仅原边 ZVS' : (d.zvsZone === 1 ? '仅副边 ZVS' : '硬开关'));
+    return '<div class="tip-head">P=' + d.pLoad.toFixed(0) + 'W (' + d.loadPct.toFixed(0) + '%) · θg=' + d.thetaDeg.toFixed(1) + '° (vac=' + d.vac.toFixed(0) + 'V)</div>' +
+      '<div class="tip-row"><span style="color:#10b981">● 效率 η / 损耗</span><strong>' + d.efficiency.toFixed(2) + '% / ' + d.totalLoss.toFixed(1) + ' W</strong></div>' +
+      '<div class="tip-row"><span style="color:#0ea5e9">● ZVS (' + zoneTxt + ')</span><strong>' + d.priZvsPct.toFixed(0) + '% / ' + d.secZvsPct.toFixed(0) + '%</strong></div>' +
+      '<div class="tip-row"><span style="color:#f59e0b">● vCr,pk / 回流</span><strong>' + d.vcrPk.toFixed(0) + ' V / ' + d.backflowPriPct.toFixed(1) + '%</strong></div>' +
+      '<div class="tip-row"><span>D1 / D2 / Dφ / fs</span><strong>' + d.d1.toFixed(2) + ' / ' + d.d2.toFixed(2) + ' / ' + d.dPhi.toFixed(3) + ' / ' + d.fsKhz.toFixed(0) + 'k</strong></div>' +
+      (d.zcActive === 'burst' ? '<div class="tip-row"><span style="color:#f59e0b">● 过零 Burst 占空比</span><strong>' + (d.burstDuty * 100).toFixed(1) + '%</strong></div>' : '') +
+      '<div style="margin-top:4px; font-size:10px; color:#38bdf8;">点击该网格直接跳转至此工况观察波形 →</div>';
+  }
+
   DABCyclo.Analysis = {
     ANA_PAD: ANA_PAD,
+    MAP_PAD: MAP_PAD,
     renderLoadEfficiencyChart: renderLoadEfficiencyChart,
     formatLoadEffTooltip: formatLoadEffTooltip,
     renderParamSweepChart: renderParamSweepChart,
@@ -639,6 +840,8 @@
     renderFilterBodeChart: renderFilterBodeChart,
     formatBodeTooltip: formatBodeTooltip,
     renderGridFftChart: renderGridFftChart,
-    formatFftTooltip: formatFftTooltip
+    formatFftTooltip: formatFftTooltip,
+    renderOperatingMap2D: renderOperatingMap2D,
+    formatMap2DTooltip: formatMap2DTooltip
   };
 })(window);

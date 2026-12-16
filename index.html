@@ -236,6 +236,32 @@
             </div>
           </div>
 
+          <div class="zc-subbox">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:6px;">
+              <label class="checkbox-line" style="margin:0;">
+                <input type="checkbox" id="chk-smooth-traj">
+                <span>工频轨迹平滑约束</span>
+              </label>
+              <select class="param-select" id="sel-smooth-weight" style="width:86px; height:24px; font-size:11px;" title="轨迹平滑惩罚权重">
+                <option value="0.3">轻度 (0.3)</option>
+                <option value="1.0" selected>标准 (1.0)</option>
+                <option value="3.0">强平滑 (3.0)</option>
+              </select>
+            </div>
+            <div class="param-label-line" style="margin-bottom:4px;">
+              <span class="param-label" style="font-size:11.5px;">过零区混合调制</span>
+              <select class="param-select" id="sel-zc-mode" style="width:162px; height:25px; font-size:11px;">
+                <option value="none">常规连续调制</option>
+                <option value="pfm_tps">过零升频降宽 (PFM+TPS)</option>
+                <option value="burst">过零间歇 Burst 跳跃</option>
+              </select>
+            </div>
+            <div class="mag-grid-2 hidden" id="row-zc-params">
+              <label class="mag-cell"><span>过零门槛 |vac| (V)</span><input class="param-num" id="num-zc-vth" type="number" min="10" max="150" step="5" value="45"></label>
+              <label class="mag-cell"><span>Burst 最小功率 (W)</span><input class="param-num" id="num-burst-pmin" type="number" min="50" max="1500" step="25" value="350"></label>
+            </div>
+          </div>
+
           <div class="opt-banner" id="opt-result-banner">当前模式: 固定参数功率追踪</div>
 
           <div class="param-row">
@@ -980,6 +1006,8 @@
               <button class="tab-btn active" data-ana-tab="load" type="button">全负载效率曲线 (ηEU/ηCEC)</button>
               <button class="tab-btn" data-ana-tab="sweep" type="button">多参数扫参 (帕累托权衡)</button>
               <button class="tab-btn" data-ana-tab="bode" type="button">两级滤波波特图 & PF/FFT</button>
+              <button class="tab-btn" data-ana-tab="map2d" type="button">★ (P, θg) 二维云图</button>
+              <button class="tab-btn" data-ana-tab="lut" type="button">★ DSP 查找表 (.h/.csv)</button>
             </div>
           </div>
         </div>
@@ -1083,6 +1111,75 @@
           </div>
           <div class="diag-list" id="bode-diagnostics"></div>
         </div>
+
+        <!-- Tab D: (P, theta_g) 2D Efficiency & ZVS Region Map -->
+        <div id="ana-pane-map2d" class="hidden">
+          <div class="ana-toolbar">
+            <div class="ana-sweep-ctrls">
+              <label>云图图层
+                <select class="param-select" id="sel-map-metric" style="width:170px">
+                  <option value="efficiency">整机效率 η (%) 热力图</option>
+                  <option value="zvs">原/副边 ZVS 软开关分区</option>
+                  <option value="vcr">电容峰值电压 vCr,pk (V)</option>
+                  <option value="backflow">原边无功回流占比 Pref (%)</option>
+                </select>
+              </label>
+              <label>网格密度
+                <select class="param-select" id="sel-map-grid" style="width:128px">
+                  <option value="10x18">10×18 (推荐)</option>
+                  <option value="8x18">8×18 (快速)</option>
+                </select>
+              </label>
+            </div>
+            <button class="btn-primary" id="btn-run-map2d" type="button">生成 (P, θg) 二维云图</button>
+          </div>
+          <div class="ana-kpi-grid" id="map2d-kpis"></div>
+          <div class="scope-wrap" id="map2d-pane">
+            <div class="canvas-box">
+              <canvas id="canvas-op-map" class="canvas-map2d" style="cursor:crosshair"></canvas>
+            </div>
+            <div id="map2d-tooltip" class="scope-tooltip hidden"></div>
+          </div>
+          <div class="map-jump-note" id="map2d-jump-note">提示：鼠标悬停查看单元格明细，点击任意 (P, θg) 网格可直接跳转至该工况更新主拓扑与示波器。</div>
+        </div>
+
+        <!-- Tab E: DSP Control LUT Generator (.h / .csv) -->
+        <div id="ana-pane-lut" class="hidden">
+          <div class="ana-toolbar">
+            <div class="ana-sweep-ctrls">
+              <label>功率档位
+                <select class="param-select" id="sel-lut-p" style="width:92px">
+                  <option value="6">6 档</option>
+                  <option value="8" selected>8 档</option>
+                  <option value="10">10 档</option>
+                </select>
+              </label>
+              <label>半周期点数 (0–180°)
+                <select class="param-select" id="sel-lut-theta" style="width:118px">
+                  <option value="19">19 点 (10°步)</option>
+                  <option value="37" selected>37 点 (5°步)</option>
+                  <option value="91">91 点 (2°步)</option>
+                </select>
+              </label>
+              <label>表前缀 <input class="param-num" id="inp-lut-name" type="text" value="DAB_CYCLO" style="width:105px; text-align:left;"></label>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button class="btn-primary" id="btn-gen-lut" type="button">生成控制查找表</button>
+              <button class="btn-outline" id="btn-dl-lut-h" type="button">下载 .h (C99)</button>
+              <button class="btn-outline" id="btn-dl-lut-csv" type="button">下载 .csv</button>
+              <button class="btn-outline" id="btn-copy-lut" type="button">复制代码</button>
+            </div>
+          </div>
+          <div class="ana-kpi-grid" id="lut-kpis"></div>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:8px; flex-wrap:wrap;">
+            <div class="seg-control" style="max-width:280px;">
+              <button class="seg-btn active" id="lut-tab-c" type="button">C 头文件 (.h · 双线性插值)</button>
+              <button class="seg-btn" id="lut-tab-csv" type="button">CSV 数据表</button>
+            </div>
+            <span class="ana-hint" id="lut-status-note">按当前调制/优化/平滑与过零策略生成固件查表数组</span>
+          </div>
+          <textarea class="lut-code-box" id="lut-preview-code" rows="15" readonly></textarea>
+        </div>
       </section>
     </main>
   </div>
@@ -1125,6 +1222,13 @@ ZVS 双判据: Qdel ≥ Qreq 且 Eind = ½Leq·I² ≥ Ereq → 残压 Vds(ton) 
         <h4>4. 导通热修正与 Steinmetz 磁芯铁损</h4>
         <div class="formula-code">Rds(on)(Tj) = Rds(on),25°C · [1 + αT · (Tj − 25)]
 Pcore = Ve · k · (fs/1000)^α · Bpk^β   (Tr 与 Ls 分别按伏秒积与脉动磁密 ΔB 计算)</div>
+      </div>
+
+      <div class="formula-block">
+        <h4>5. 平滑轨迹寻优、过零 Burst 折算与 DSP 双线性查表</h4>
+        <div class="formula-code">J_smooth = J_loss + w_sm · [180·(ΔD1² + ΔD2²) + 140·(Δfs / Δfs_range)²]
+Burst 宏平均 (|p*| &lt; Pmin): D_burst = |p*| / Pmin ,  P_loss_avg = D_burst · P_loss(Pmin)
+DSP LUT: (P_watt, θg_0..180) ↦ dab_lut_lookup() 双线性插值输出 (D1, D2, Dφ, fs, D_burst)</div>
       </div>
     </div>
   </div>

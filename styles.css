@@ -1984,3 +1984,41 @@ html, body {
 tr.sweep-best-row {
   background: rgba(245, 158, 11, 0.12);
 }
+
+.zc-subbox {
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 7px 9px;
+  margin-bottom: 8px;
+}
+
+.canvas-map2d {
+  width: 100%;
+  height: 360px;
+  display: block;
+  border-radius: 6px;
+}
+
+.map-jump-note {
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  padding: 6px 10px;
+  background: var(--bg-inset);
+  border-radius: 6px;
+  border-left: 3px solid var(--accent);
+}
+
+.lut-code-box {
+  width: 100%;
+  background: var(--bg-inset);
+  color: var(--text-main);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  resize: vertical;
+}

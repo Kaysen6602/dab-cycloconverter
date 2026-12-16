@@ -21,6 +21,11 @@
     loadEffData: null,
     sweepData: null,
     bodeData: null,
+    map2dData: null,
+    map2dMetric: 'efficiency',
+    map2dHoverCell: null,
+    lutData: null,
+    lutPreviewMode: 'c',
     tauCursor: 0.12,
     selectedSwitch: 'S1',
     activeWaveTab: 'hf',   // hf | device | line
@@ -170,6 +175,12 @@
     if ($('chk-var-fs')) $('chk-var-fs').checked = !!p.allowVarFs;
     if ($('num-fs-min')) $('num-fs-min').value = ((p.fsMin || 82e3) / 1000).toFixed(0);
     if ($('num-fs-max')) $('num-fs-max').value = ((p.fsMax || 300e3) / 1000).toFixed(0);
+    if ($('chk-smooth-traj')) $('chk-smooth-traj').checked = !!p.smoothTrajectory;
+    if ($('sel-smooth-weight')) $('sel-smooth-weight').value = String(p.smoothWeight || 1.0);
+    if ($('sel-zc-mode')) $('sel-zc-mode').value = p.zeroCrossMode || 'none';
+    if ($('row-zc-params')) $('row-zc-params').classList.toggle('hidden', (p.zeroCrossMode || 'none') === 'none');
+    if ($('num-zc-vth')) $('num-zc-vth').value = (p.zcVacThresh || 45).toFixed(0);
+    if ($('num-burst-pmin')) $('num-burst-pmin').value = (p.burstMinPower || 350).toFixed(0);
 
     // Direction buttons & Debugger bar
     $('dir-inv').classList.toggle('active', p.dir >= 0);
@@ -444,6 +455,8 @@
   function recomputeAll() {
     state.loadEffData = null;
     state.sweepData = null;
+    state.map2dData = null;
+    state.lutData = null;
     if (state.params.thermalMode === 'coupled' && Physics.solveElectroThermal) {
       state.thermalResult = Physics.solveElectroThermal(state.params);
       state.params.tjPri = state.thermalResult.tjPri;
@@ -499,9 +512,12 @@
         min_rms: '最小电流有效值优化 (' + state.params.modMode + ')',
         max_zvs: '最大可能 ZVS 优化 (' + state.params.modMode + ')'
       };
+      var zcStr = m.zcActive === 'burst'
+        ? (' · Burst=' + ((m.burstDuty || 1) * 100).toFixed(0) + '%')
+        : (m.zcActive === 'pfm_tps' ? ' · 过零升频降宽' : '');
       banner.textContent = (modeNames[state.params.optMode] || '') +
         ' · fs=' + (state.cycle.fsUsed / 1000).toFixed(1) + 'kHz · D1=' + m.d1.toFixed(2) +
-        ' D2=' + m.d2.toFixed(2) + ' Dφ=' + (m.dPhi >= 0 ? '+' : '') + m.dPhi.toFixed(3);
+        ' D2=' + m.d2.toFixed(2) + ' Dφ=' + (m.dPhi >= 0 ? '+' : '') + m.dPhi.toFixed(3) + zcStr;
     }
 
     renderAll();
@@ -790,10 +806,77 @@
     }
   }
 
+  function runMap2dNow() {
+    if (!Physics.computeOperatingMap2D) return;
+    var gridStr = $('sel-map-grid') ? $('sel-map-grid').value : '10x18';
+    var parts = gridStr.split('x');
+    var pRows = parseInt(parts[0], 10) || 10;
+    var thetaCols = parseInt(parts[1], 10) || 18;
+    state.map2dData = Physics.computeOperatingMap2D(state.params, { pRows: pRows, thetaCols: thetaCols });
+    renderMap2dPane();
+  }
+
+  function renderMap2dPane() {
+    var mp = state.map2dData;
+    if (!mp || !Analysis) return;
+    var s = mp.summary;
+    if ($('map2d-kpis')) {
+      $('map2d-kpis').innerHTML =
+        '<div class="mini-stat"><span>全 ZVS 覆盖面积占比</span><strong style="color:#10b981">' + s.fullZvsAreaPct.toFixed(1) + '%</strong></div>' +
+        '<div class="mini-stat"><span>原边 / 副边 ZVS 覆盖</span><strong>' + s.priZvsAreaPct.toFixed(0) + '% / ' + s.secZvsAreaPct.toFixed(0) + '%</strong></div>' +
+        '<div class="mini-stat"><span>全域平均 / 峰值效率</span><strong>' + s.avgMapEff.toFixed(2) + '% / ' + s.maxMapEff.toFixed(2) + '%</strong></div>' +
+        '<div class="mini-stat"><span>Cr 超裕量格 / Burst 格</span><strong class="' + (s.vcrOverLimitCells > 0 ? 'warn-text' : '') + '">' + s.vcrOverLimitCells + ' 格 / ' + s.burstCells + ' 格</strong></div>';
+    }
+    Analysis.renderOperatingMap2D($('canvas-op-map'), mp, state.map2dMetric, state.map2dHoverCell);
+  }
+
+  function runLutGenNow() {
+    if (!Physics.generateDspLut) return;
+    var pLevels = parseInt($('sel-lut-p') ? $('sel-lut-p').value : '8', 10) || 8;
+    var thetaSteps = parseInt($('sel-lut-theta') ? $('sel-lut-theta').value : '37', 10) || 37;
+    var tblName = ($('inp-lut-name') ? $('inp-lut-name').value : 'DAB_CYCLO').trim() || 'DAB_CYCLO';
+    state.lutData = Physics.generateDspLut(state.params, { pLevels: pLevels, thetaSteps: thetaSteps, tableName: tblName });
+    renderLutPane();
+  }
+
+  function renderLutPane() {
+    var lut = state.lutData;
+    if (!lut) return;
+    if ($('lut-kpis')) {
+      $('lut-kpis').innerHTML =
+        '<div class="mini-stat"><span>二维表尺寸 (P × θg)</span><strong>' + lut.pLevels + ' × ' + lut.thetaSteps + ' (' + lut.totalEntries + ' 点)</strong></div>' +
+        '<div class="mini-stat"><span>MCU Flash 占用</span><strong>' + (lut.flashBytes / 1024).toFixed(2) + ' KB (' + lut.flashBytes + ' B)</strong></div>' +
+        '<div class="mini-stat"><span>相邻步最大跳变 ΔD1 / Δfs</span><strong>' + lut.maxDeltaD1.toFixed(3) + ' / ' + lut.maxDeltaFsKhz.toFixed(1) + ' kHz</strong></div>' +
+        '<div class="mini-stat"><span>过零 Burst 节点数</span><strong>' + lut.burstEntryCount + ' / ' + lut.totalEntries + '</strong></div>';
+    }
+    if ($('lut-tab-c')) $('lut-tab-c').classList.toggle('active', state.lutPreviewMode === 'c');
+    if ($('lut-tab-csv')) $('lut-tab-csv').classList.toggle('active', state.lutPreviewMode === 'csv');
+    if ($('lut-preview-code')) {
+      $('lut-preview-code').value = state.lutPreviewMode === 'c' ? lut.cHeader : lut.csvText;
+    }
+    if ($('lut-status-note')) {
+      $('lut-status-note').textContent = '已生成 ' + lut.tableName + '_LUT[' + lut.pLevels + '][' + lut.thetaSteps + '] · 含 dab_lut_lookup() 双线性插值';
+    }
+  }
+
+  function downloadTextFile(filename, text, mime) {
+    var blob = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
   function renderAnaTab() {
     if (state.activeAnaTab === 'load') renderLoadEffPane();
     else if (state.activeAnaTab === 'sweep') renderSweepPane();
     else if (state.activeAnaTab === 'bode') renderBodePane();
+    else if (state.activeAnaTab === 'map2d') renderMap2dPane();
+    else if (state.activeAnaTab === 'lut') renderLutPane();
   }
 
   function setAnaTab(tabName) {
@@ -805,7 +888,11 @@
     if ($('ana-pane-load')) $('ana-pane-load').classList.toggle('hidden', tabName !== 'load');
     if ($('ana-pane-sweep')) $('ana-pane-sweep').classList.toggle('hidden', tabName !== 'sweep');
     if ($('ana-pane-bode')) $('ana-pane-bode').classList.toggle('hidden', tabName !== 'bode');
+    if ($('ana-pane-map2d')) $('ana-pane-map2d').classList.toggle('hidden', tabName !== 'map2d');
+    if ($('ana-pane-lut')) $('ana-pane-lut').classList.toggle('hidden', tabName !== 'lut');
     if (tabName === 'sweep' && !state.sweepData) runSweepNow();
+    else if (tabName === 'map2d' && !state.map2dData) runMap2dNow();
+    else if (tabName === 'lut' && !state.lutData) runLutGenNow();
     else renderAnaTab();
   }
 
@@ -1221,6 +1308,27 @@
         scheduleRecompute();
       }
     });
+    if ($('chk-smooth-traj')) {
+      $('chk-smooth-traj').addEventListener('change', function () {
+        state.params.smoothTrajectory = this.checked;
+        recomputeAll();
+      });
+    }
+    if ($('sel-smooth-weight')) {
+      $('sel-smooth-weight').addEventListener('change', function () {
+        state.params.smoothWeight = parseFloat(this.value) || 1.0;
+        if (state.params.smoothTrajectory) recomputeAll();
+      });
+    }
+    if ($('sel-zc-mode')) {
+      $('sel-zc-mode').addEventListener('change', function () {
+        state.params.zeroCrossMode = this.value;
+        if ($('row-zc-params')) $('row-zc-params').classList.toggle('hidden', this.value === 'none');
+        recomputeAll();
+      });
+    }
+    bindParamFloat('num-zc-vth', 'zcVacThresh', 1, 5);
+    bindParamFloat('num-burst-pmin', 'burstMinPower', 1, 50);
 
     bindPair('num-dphi', 'rng-dphi', null, function (v) {
       state.params.dPhi = v;
@@ -1730,6 +1838,134 @@
       },
       function (idx) { return Analysis ? Analysis.formatFftTooltip(state.bodeData, idx) : ''; }
     );
+
+    // Stage 3: (P, theta_g) 2D Operating Map Controls, Hover & Click-Jump + DSP LUT Controls
+    if ($('sel-map-metric')) {
+      $('sel-map-metric').addEventListener('change', function () {
+        state.map2dMetric = this.value;
+        renderMap2dPane();
+      });
+    }
+    if ($('sel-map-grid')) {
+      $('sel-map-grid').addEventListener('change', runMap2dNow);
+    }
+    if ($('btn-run-map2d')) {
+      $('btn-run-map2d').addEventListener('click', runMap2dNow);
+    }
+    (function () {
+      var mapCvs = $('canvas-op-map'), mapPane = $('map2d-pane'), mapTip = $('map2d-tooltip');
+      if (!mapCvs || !mapPane || !mapTip) return;
+      function locateMapCell(e) {
+        var mp = state.map2dData;
+        if (!mp) return null;
+        var rect = mapCvs.getBoundingClientRect();
+        var pad = Analysis ? Analysis.MAP_PAD : { left: 64, right: 92, top: 34, bottom: 34 };
+        var plotW = rect.width - pad.left - pad.right;
+        var plotH = rect.height - pad.top - pad.bottom;
+        var lx = e.clientX - rect.left;
+        var ly = e.clientY - rect.top;
+        if (plotW <= 10 || plotH <= 10 || lx < pad.left || lx > rect.width - pad.right || ly < pad.top || ly > rect.height - pad.bottom) {
+          return null;
+        }
+        var col = Math.min(Math.max(Math.floor(((lx - pad.left) / plotW) * mp.thetaCols), 0), mp.thetaCols - 1);
+        var rowFromTop = Math.floor(((ly - pad.top) / plotH) * mp.pRows);
+        var row = Math.min(Math.max(mp.pRows - 1 - rowFromTop, 0), mp.pRows - 1);
+        return { row: row, col: col };
+      }
+      function hideMapTip() {
+        mapTip.classList.add('hidden');
+        if (state.map2dHoverCell) {
+          state.map2dHoverCell = null;
+          if (state.map2dData && Analysis) Analysis.renderOperatingMap2D(mapCvs, state.map2dData, state.map2dMetric, null);
+        }
+      }
+      mapCvs.addEventListener('mousemove', function (e) {
+        var cellPos = locateMapCell(e);
+        if (!cellPos) { hideMapTip(); return; }
+        state.map2dHoverCell = cellPos;
+        if (Analysis) {
+          Analysis.renderOperatingMap2D(mapCvs, state.map2dData, state.map2dMetric, cellPos);
+          mapTip.innerHTML = Analysis.formatMap2DTooltip(state.map2dData, cellPos.row, cellPos.col);
+        }
+        mapTip.classList.remove('hidden');
+        var pRect = mapPane.getBoundingClientRect();
+        var tw = mapTip.offsetWidth || 230, th = mapTip.offsetHeight || 165;
+        var tx = e.clientX - pRect.left + 14, ty = e.clientY - pRect.top + 12;
+        if (tx + tw > pRect.width - 6) tx = e.clientX - pRect.left - tw - 14;
+        if (ty + th > pRect.height - 4) ty = e.clientY - pRect.top - th - 12;
+        mapTip.style.left = Math.max(6, tx) + 'px';
+        mapTip.style.top = Math.max(6, ty) + 'px';
+      });
+      mapCvs.addEventListener('mouseleave', hideMapTip);
+      mapCvs.addEventListener('click', function (e) {
+        var cellPos = locateMapCell(e);
+        if (!cellPos || !state.map2dData) return;
+        var cell = state.map2dData.cells[cellPos.row][cellPos.col];
+        if (!cell) return;
+        state.params.useFrozenPoint = false;
+        state.params.opPointPreset = 'custom';
+        state.params.pOut = Math.max(10, Math.round(cell.pLoad));
+        state.params.pInst = state.params.pOut;
+        state.params.thetaDeg = cell.thetaDeg;
+        syncInputsFromParams();
+        var savedMap = state.map2dData;
+        recomputeAll();
+        state.map2dData = savedMap; // preserve map view while updating workbench
+        renderMap2dPane();
+        if ($('map2d-jump-note')) {
+          $('map2d-jump-note').textContent = '已跳转至工况 P=' + cell.pLoad.toFixed(0) + ' W (' + cell.loadPct.toFixed(0) + '%), θg=' + cell.thetaDeg.toFixed(1) + '° (vac=' + cell.vac.toFixed(0) + 'V) — 上方主拓扑与示波器已同步刷新！';
+        }
+      });
+    })();
+
+    if ($('btn-gen-lut')) $('btn-gen-lut').addEventListener('click', runLutGenNow);
+    if ($('sel-lut-p')) $('sel-lut-p').addEventListener('change', runLutGenNow);
+    if ($('sel-lut-theta')) $('sel-lut-theta').addEventListener('change', runLutGenNow);
+    if ($('lut-tab-c')) {
+      $('lut-tab-c').addEventListener('click', function () {
+        state.lutPreviewMode = 'c';
+        renderLutPane();
+      });
+    }
+    if ($('lut-tab-csv')) {
+      $('lut-tab-csv').addEventListener('click', function () {
+        state.lutPreviewMode = 'csv';
+        renderLutPane();
+      });
+    }
+    if ($('btn-dl-lut-h')) {
+      $('btn-dl-lut-h').addEventListener('click', function () {
+        if (!state.lutData) runLutGenNow();
+        if (!state.lutData) return;
+        downloadTextFile(state.lutData.tableName.toLowerCase() + '_lut.h', state.lutData.cHeader, 'text/plain;charset=utf-8');
+      });
+    }
+    if ($('btn-dl-lut-csv')) {
+      $('btn-dl-lut-csv').addEventListener('click', function () {
+        if (!state.lutData) runLutGenNow();
+        if (!state.lutData) return;
+        downloadTextFile(state.lutData.tableName.toLowerCase() + '_lut.csv', state.lutData.csvText, 'text/csv;charset=utf-8');
+      });
+    }
+    if ($('btn-copy-lut')) {
+      $('btn-copy-lut').addEventListener('click', function () {
+        if (!state.lutData) runLutGenNow();
+        if (!state.lutData) return;
+        var txt = state.lutPreviewMode === 'c' ? state.lutData.cHeader : state.lutData.csvText;
+        var note = $('lut-status-note');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(function () {
+            if (note) note.textContent = '已成功复制 ' + (state.lutPreviewMode === 'c' ? 'C99 头文件' : 'CSV 表格') + ' 到剪贴板！';
+          }).catch(function () {
+            if ($('lut-preview-code')) { $('lut-preview-code').select(); document.execCommand('copy'); }
+          });
+        } else if ($('lut-preview-code')) {
+          $('lut-preview-code').select();
+          document.execCommand('copy');
+          if (note) note.textContent = '已复制代码到剪贴板！';
+        }
+      });
+    }
 
     // Cascading Core Material Selectors & Custom Core Modal
     var coreModalTarget = 'tr';
