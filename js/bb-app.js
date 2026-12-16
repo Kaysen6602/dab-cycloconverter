@@ -1,0 +1,1186 @@
+(function (global) {
+  'use strict';
+
+  var DABCyclo = global.DABCyclo = global.DABCyclo || {};
+  var DABPresets = DABCyclo.Presets;
+  var BBPresets = DABCyclo.BBPresets;
+  var BBPhysics = DABCyclo.BBPhysics;
+  var BBTopology = DABCyclo.BBTopology;
+  var BBWaveforms = DABCyclo.BBWaveforms;
+  var BBLosses = DABCyclo.BBLosses;
+  var BBAnalysis = DABCyclo.BBAnalysis;
+  var Datasheets = DABCyclo.DatasheetParser;
+
+  var DAB_BRAND = {
+    badge: 'DAB',
+    title: '副边谐振型全桥 DAB 周波变换器交互式研究平台',
+    sub: 'Secondary-Series-Resonant DAB Cycloconverter · 双向励磁切换、12管状态与实时电流路径'
+  };
+
+  var BB_BRAND = {
+    badge: 'B/B',
+    title: '双向多相交错并联 Buck / Boost 波形与损耗分析平台',
+    sub: '2~4路交错 · 19.2V↔50V 4kW · 100V TOLT / DFN5×6 · 0.3mΩ电感后采样 · CCM / TCM / 最优效率'
+  };
+
+  var state = {
+    activePresetId: 'bb_4kw_boost_4ph_tolt',
+    params: null,
+    sol: null,
+    loadData: null,
+    sweepData: null,
+    matrixData: null,
+    tauCursor: 0.18,
+    selectedSwitch: 'QH1',
+    activeWaveTab: 'hf', // hf | device | ripple
+    activeAnaTab: 'load', // load | sweep | matrix
+    playingHf: false,
+    lastFrameTs: 0,
+    topoHeight: 380,
+    hfHoverTau: null,
+    devHoverTau: null,
+    rippleHoverD: null,
+    loadHoverIdx: null,
+    allExpOpen: false
+  };
+
+  function $(id) {
+    return document.getElementById(id);
+  }
+
+  function updateHeaderStatusPill() {
+    var pill = $('op-status-pill');
+    if (!pill || DABCyclo.activeBranch !== 'buckboost' || !state.sol) return;
+    var cyc = state.sol.cycle;
+    var los = state.sol.losses;
+    var warn = cyc.voltageWarn || los.corePh.satWarn || (los.thermal && los.thermal.overTemp);
+    pill.classList.toggle('warn', !!warn);
+    if (cyc.voltageWarn) {
+      pill.textContent = '压差过小 · VH 须 > VL';
+    } else if (los.corePh.satWarn) {
+      pill.textContent = '⚠ 电感磁密接近饱和 (' + (cyc.bPkTot * 1e3).toFixed(0) + 'mT)';
+    } else if (los.thermal && los.thermal.overTemp) {
+      pill.textContent = '⚠ 结温偏高 (' + Math.max(los.thermal.tjH, los.thermal.tjL).toFixed(0) + '°C)';
+    } else {
+      var zvsTxt = (cyc.zvs.qh.zvs && cyc.zvs.ql.zvs) ? '全ZVS' : (cyc.zvs.qh.zvs ? 'QH ZVS' : (cyc.zvs.ql.zvs ? 'QL ZVS' : '硬开关'));
+      pill.textContent = (cyc.isBoost ? 'Boost ' : 'Buck ') + cyc.nActive + '相 · ' + state.sol.subMode + ' · ' + zvsTxt + ' · ' + los.efficiency.toFixed(2) + '%';
+    }
+  }
+
+  function switchBranch(branch) {
+    var isBB = branch === 'buckboost';
+    DABCyclo.activeBranch = isBB ? 'buckboost' : 'dab';
+
+    if ($('branch-btn-dab')) $('branch-btn-dab').classList.toggle('active', !isBB);
+    if ($('branch-btn-bb')) $('branch-btn-bb').classList.toggle('active', isBB);
+    if ($('workspace-dab')) $('workspace-dab').classList.toggle('hidden', isBB);
+    if ($('workspace-bb')) $('workspace-bb').classList.toggle('hidden', !isBB);
+    if ($('preset-strip')) $('preset-strip').classList.toggle('hidden', isBB);
+    if ($('bb-preset-strip')) $('bb-preset-strip').classList.toggle('hidden', !isBB);
+
+    var b = isBB ? BB_BRAND : DAB_BRAND;
+    if ($('main-brand-badge')) {
+      $('main-brand-badge').textContent = b.badge;
+      $('main-brand-badge').classList.toggle('bb-badge', isBB);
+    }
+    if ($('main-brand-title')) $('main-brand-title').textContent = b.title;
+    if ($('main-brand-sub')) $('main-brand-sub').textContent = b.sub;
+
+    try {
+      if (global.history && global.history.replaceState) {
+        global.history.replaceState(null, '', isBB ? '#buckboost' : '#dab');
+      }
+    } catch (e) { /* ignore */ }
+
+    if (isBB) {
+      applyTopoHeight(state.topoHeight, false);
+      renderAll();
+      updateHeaderStatusPill();
+    } else {
+      state.playingHf = false;
+      if ($('bb-btn-play-hf')) $('bb-btn-play-hf').textContent = '▶ 高频慢放 (2Ts)';
+      if (DABCyclo.DABApp && DABCyclo.DABApp.redraw) DABCyclo.DABApp.redraw();
+    }
+  }
+
+  function applyTopoHeight(h, persist) {
+    var clamped = Math.round(Math.max(250, Math.min(650, h || 380)));
+    state.topoHeight = clamped;
+    var vp = $('bb-topo-viewport');
+    if (vp) vp.style.height = clamped + 'px';
+    if ($('bb-rng-topo-height')) $('bb-rng-topo-height').value = clamped;
+    if ($('bb-lbl-topo-height')) $('bb-lbl-topo-height').textContent = clamped + 'px';
+    if (persist) {
+      try { global.localStorage.setItem('bb_topo_height', String(clamped)); } catch (e) { /* ignore */ }
+    }
+  }
+
+  function populatePresets() {
+    var strip = $('bb-preset-strip');
+    if (!strip) return;
+    strip.innerHTML = BBPresets.BB_OPERATING_PRESETS.map(function (p) {
+      return '<button type="button" class="preset-btn' + (p.id === state.activePresetId ? ' active' : '') +
+        '" data-bb-preset="' + p.id + '" title="' + p.desc + '">' + p.label + '</button>';
+    }).join('');
+  }
+
+  function populateDeviceSelects() {
+    var devs = BBPresets.getDevices();
+    var keys = Object.keys(devs);
+    ['bb-sel-qh', 'bb-sel-ql'].forEach(function (selId) {
+      var sel = $(selId);
+      if (!sel) return;
+      sel.innerHTML = keys.map(function (k) {
+        var d = devs[k];
+        return '<option value="' + k + '">' + d.name + '</option>';
+      }).join('');
+    });
+    if ($('bb-sel-qh')) $('bb-sel-qh').value = state.params.qhDevId;
+    if ($('bb-sel-ql')) $('bb-sel-ql').value = state.params.qlDevId;
+    if ($('bb-btn-del-qh')) {
+      $('bb-btn-del-qh').classList.toggle('hidden', !BBPresets.isCustomDevice(state.params.qhDevId));
+    }
+  }
+
+  function populateSwitchPills() {
+    var bar = $('bb-sw-pill-bar');
+    if (!bar || !state.params) return;
+    var nPh = state.params.nPhases;
+    var list = [];
+    for (var ph = 1; ph <= nPh; ph++) {
+      list.push('QH' + ph);
+      list.push('QL' + ph);
+    }
+    if (list.indexOf(state.selectedSwitch) < 0) state.selectedSwitch = 'QH1';
+    bar.innerHTML = list.map(function (sw) {
+      return '<button type="button" class="sw-pill' + (sw === state.selectedSwitch ? ' active' : '') +
+        '" data-bb-sw="' + sw + '">' + sw + '</button>';
+    }).join('');
+  }
+
+  function syncCoreDropdowns() {
+    var m = state.params.mag;
+    var catSel = $('bb-sel-core-cat');
+    var venSel = $('bb-sel-core-vendor');
+    var grdSel = $('bb-sel-core-grade');
+    if (!catSel || !venSel || !grdSel) return;
+
+    var cats = DABPresets.getCoreCategories();
+    catSel.innerHTML = cats.map(function (c) {
+      return '<option value="' + c.id + '">' + c.label + '</option>';
+    }).join('');
+    if (!m.coreCat) m.coreCat = 'ferrite';
+    catSel.value = m.coreCat;
+
+    var vens = DABPresets.getCoreVendors(m.coreCat);
+    venSel.innerHTML = vens.map(function (v) { return '<option value="' + v + '">' + v + '</option>'; }).join('');
+    if (vens.indexOf(m.coreVendor) < 0 && vens.length) m.coreVendor = vens[0];
+    venSel.value = m.coreVendor;
+
+    var grades = DABPresets.getCoreGrades(m.coreCat, m.coreVendor);
+    grdSel.innerHTML = grades.map(function (g) { return '<option value="' + g.grade + '">' + g.grade + '</option>'; }).join('');
+    if (!grades.some(function (g) { return g.grade === m.coreGrade; }) && grades.length) {
+      m.coreGrade = grades[0].grade;
+    }
+    grdSel.value = m.coreGrade;
+  }
+
+  function applyCoreMaterialSelection(recompute) {
+    var m = state.params.mag;
+    var mat = DABPresets.findCoreMaterial(m.coreCat, m.coreVendor, m.coreGrade);
+    if (mat) {
+      m.k = mat.k;
+      m.alpha = mat.alpha;
+      m.beta = mat.beta;
+      m.bsat = mat.bsat;
+      if ($('bb-num-stein-k')) $('bb-num-stein-k').value = mat.k;
+      if ($('bb-num-stein-a')) $('bb-num-stein-a').value = mat.alpha;
+      if ($('bb-num-stein-b')) $('bb-num-stein-b').value = mat.beta;
+      if ($('bb-num-bsat')) $('bb-num-bsat').value = mat.bsat;
+      if (recompute) recomputeAll();
+    }
+  }
+
+  function syncInputsFromParams() {
+    var p = state.params;
+    var isBoost = p.mode !== 'buck';
+    if ($('bb-mode-boost')) $('bb-mode-boost').classList.toggle('active', isBoost);
+    if ($('bb-mode-buck')) $('bb-mode-buck').classList.toggle('active', !isBoost);
+
+    var setVal = function (id, val) { var el = $(id); if (el) el.value = val; };
+    setVal('bb-num-vl', p.vL.toFixed(1));
+    setVal('bb-rng-vl', Math.min(Math.max(p.vL, 10), 60));
+    setVal('bb-num-vh', p.vH.toFixed(1));
+    setVal('bb-rng-vh', Math.min(Math.max(p.vH, 24), 85));
+    setVal('bb-num-pout', p.pOut.toFixed(0));
+    setVal('bb-rng-pout', Math.min(Math.max(p.pOut, 100), 6000));
+    setVal('bb-num-l', (p.L * 1e6).toFixed(2).replace(/\.00$/, ''));
+    setVal('bb-rng-l', Math.min(Math.max(p.L * 1e6, 0.5), 20));
+    setVal('bb-num-td', (p.td * 1e9).toFixed(0));
+    setVal('bb-rng-td', Math.min(Math.max(p.td * 1e9, 10), 300));
+    setVal('bb-num-fs', (p.fs / 1e3).toFixed(1).replace(/\.0$/, ''));
+    setVal('bb-rng-fs', Math.min(Math.max(p.fs / 1e3, 20), 300));
+    setVal('bb-num-fs-min', (p.fsMin / 1e3).toFixed(0));
+    setVal('bb-num-fs-max', (p.fsMax / 1e3).toFixed(0));
+    setVal('bb-num-irev', p.tcmIrevMargin.toFixed(1));
+    setVal('bb-rng-irev', Math.min(Math.max(p.tcmIrevMargin, 0), 15));
+
+    if ($('bb-chk-shed')) $('bb-chk-shed').checked = p.optAllowPhaseShed !== false;
+    if ($('bb-chk-opt-tcm')) $('bb-chk-opt-tcm').checked = p.optAllowTcm !== false;
+
+    // Phase buttons
+    var phBtns = document.querySelectorAll('#bb-phase-group [data-bb-ph]');
+    for (var i = 0; i < phBtns.length; i++) {
+      phBtns[i].classList.toggle('active', parseInt(phBtns[i].getAttribute('data-bb-ph'), 10) === p.nPhases);
+    }
+
+    // Ctrl buttons
+    var cBtns = document.querySelectorAll('#bb-ctrl-group [data-bb-ctrl]');
+    for (i = 0; i < cBtns.length; i++) {
+      cBtns[i].classList.toggle('active', cBtns[i].getAttribute('data-bb-ctrl') === p.ctrlMode);
+    }
+    if ($('bb-row-fs')) $('bb-row-fs').classList.toggle('hidden', p.ctrlMode === 'TCM');
+    if ($('bb-tcm-opts')) $('bb-tcm-opts').classList.toggle('hidden', p.ctrlMode !== 'TCM');
+    if ($('bb-opt-opts')) $('bb-opt-opts').classList.toggle('hidden', p.ctrlMode !== 'OPT_EFF');
+
+    // Quick bar
+    setVal('bb-op-mode', p.mode);
+    setVal('bb-op-ctrl', p.ctrlMode);
+    setVal('bb-op-phases', String(p.nPhases));
+    setVal('bb-op-pkg', p.pkgPreset);
+    setVal('bb-op-pout', p.pOut.toFixed(0));
+
+    // Devices & thermal
+    if ($('bb-pkg-tolt')) $('bb-pkg-tolt').classList.toggle('active', p.pkgPreset === 'TOLT');
+    if ($('bb-pkg-dfn56')) $('bb-pkg-dfn56').classList.toggle('active', p.pkgPreset === 'DFN5x6');
+    if ($('bb-chk-link-dev')) $('bb-chk-link-dev').checked = p.linkDevices !== false;
+    if ($('bb-ql-custom-box')) $('bb-ql-custom-box').classList.toggle('hidden', p.linkDevices !== false);
+    if ($('bb-sel-qh')) $('bb-sel-qh').value = p.qhDevId;
+    if ($('bb-sel-ql')) $('bb-sel-ql').value = p.qlDevId;
+    if ($('bb-btn-del-qh')) $('bb-btn-del-qh').classList.toggle('hidden', !BBPresets.isCustomDevice(p.qhDevId));
+
+    setVal('bb-num-npar-h', p.nParH);
+    setVal('bb-num-npar-l', p.nParL);
+    setVal('bb-num-qh-rds', (p.qhDev.rds25 * 1e3).toFixed(2));
+    setVal('bb-num-qh-coss', (p.qhDev.coss * 1e12).toFixed(0));
+    setVal('bb-num-qh-tr', (p.qhDev.tr * 1e9).toFixed(1));
+    setVal('bb-num-qh-tf', (p.qhDev.tf * 1e9).toFixed(1));
+    setVal('bb-num-qh-qrr', (p.qhDev.qrr * 1e9).toFixed(0));
+    setVal('bb-num-qh-qg', (p.qhDev.qg * 1e9).toFixed(0));
+    setVal('bb-num-qh-vf', p.qhDev.vf.toFixed(2));
+    setVal('bb-num-qh-vgs', p.qhDev.vgs.toFixed(1));
+
+    setVal('bb-num-ql-rds', (p.qlDev.rds25 * 1e3).toFixed(2));
+    setVal('bb-num-ql-coss', (p.qlDev.coss * 1e12).toFixed(0));
+    setVal('bb-num-ql-qrr', (p.qlDev.qrr * 1e9).toFixed(0));
+    setVal('bb-num-ql-qg', (p.qlDev.qg * 1e9).toFixed(0));
+
+    if ($('bb-chk-nlzvs')) $('bb-chk-nlzvs').checked = p.useNonlinearZvs !== false;
+    if ($('bb-therm-manual')) $('bb-therm-manual').classList.toggle('active', p.thermalMode !== 'coupled');
+    if ($('bb-therm-coupled')) $('bb-therm-coupled').classList.toggle('active', p.thermalMode === 'coupled');
+    if ($('bb-pane-therm-manual')) $('bb-pane-therm-manual').classList.toggle('hidden', p.thermalMode === 'coupled');
+    if ($('bb-pane-therm-coupled')) $('bb-pane-therm-coupled').classList.toggle('hidden', p.thermalMode !== 'coupled');
+    setVal('bb-num-tj', p.tj);
+    setVal('bb-rng-tj', p.tj);
+    setVal('bb-num-tamb', p.tAmb);
+    setVal('bb-num-rth-hs', p.rthHs);
+    setVal('bb-num-rth-h', p.rthJhsH);
+    setVal('bb-num-rth-l', p.rthJhsL);
+    setVal('bb-num-rth-ind', p.rthInd);
+
+    // Passives
+    setVal('bb-num-shunt', (p.rShunt * 1e3).toFixed(2));
+    setVal('bb-num-cl-uf', (p.cap.cLUnit * 1e6).toFixed(0));
+    setVal('bb-num-cl-cnt', p.cap.cLCount);
+    setVal('bb-num-cl-esr', (p.cap.esrLUnit * 1e3).toFixed(1));
+    setVal('bb-num-cl-irip', p.cap.iRipLUnit.toFixed(1));
+    setVal('bb-num-ch-uf', (p.cap.cHUnit * 1e6).toFixed(0));
+    setVal('bb-num-ch-cnt', p.cap.cHCount);
+    setVal('bb-num-ch-esr', (p.cap.esrHUnit * 1e3).toFixed(1));
+    setVal('bb-num-ch-irip', p.cap.iRipHUnit.toFixed(1));
+    setVal('bb-num-rbus-l', (p.cap.rBusL * 1e3).toFixed(2));
+    setVal('bb-num-rbus-h', (p.cap.rBusH * 1e3).toFixed(2));
+
+    syncCoreDropdowns();
+    setVal('bb-num-ae', (p.mag.ae * 1e6).toFixed(0));
+    setVal('bb-num-ve', (p.mag.ve * 1e9).toFixed(0));
+    setVal('bb-num-le', (p.mag.le * 1e3).toFixed(0));
+    setVal('bb-num-turns', p.mag.turns);
+    setVal('bb-num-stein-k', p.mag.k);
+    setVal('bb-num-stein-a', p.mag.alpha);
+    setVal('bb-num-stein-b', p.mag.beta);
+    setVal('bb-num-bsat', p.mag.bsat);
+    setVal('bb-sel-wire', p.mag.wireType);
+    setVal('bb-num-tcu', p.mag.tcu);
+    setVal('bb-num-scu', p.mag.scu);
+    setVal('bb-num-lcu', p.mag.lcu);
+    setVal('bb-num-dim', p.mag.dim);
+    setVal('bb-num-layers', p.mag.layers);
+
+    populateSwitchPills();
+  }
+
+  function recomputeAll() {
+    if (!state.params) return;
+    state.sol = BBPhysics.solveOperatingPoint(state.params);
+    if (DABCyclo.activeBranch === 'buckboost') {
+      renderAll();
+      updateHeaderStatusPill();
+    }
+  }
+
+  function updateReadoutsAndKpis() {
+    var sol = state.sol;
+    if (!sol) return;
+    var cyc = sol.cycle;
+    var los = sol.losses;
+
+    if ($('bb-stat-il')) $('bb-stat-il').textContent = (cyc.iLTotDc >= 0 ? '+' : '') + cyc.iLTotDc.toFixed(1) + ' A';
+    if ($('bb-stat-ih')) $('bb-stat-ih').textContent = (cyc.iHTotDc >= 0 ? '+' : '') + cyc.iHTotDc.toFixed(1) + ' A';
+    if ($('bb-stat-vsense-dc')) $('bb-stat-vsense-dc').textContent = los.vSenseAvgMv.toFixed(1) + ' mV';
+    if ($('bb-stat-pshunt')) $('bb-stat-pshunt').textContent = los.pShuntTot.toFixed(2) + ' W';
+    if ($('bb-shunt-pill')) $('bb-shunt-pill').textContent = (cyc.rShunt * 1e3).toFixed(2) + 'mΩ 采样 · Vs=' + los.vSenseAvgMv.toFixed(1) + 'mV (' + los.pShuntTot.toFixed(2) + 'W)';
+    if ($('bb-badge-ind-cu')) $('bb-badge-ind-cu').textContent = 'Rdc=' + (los.copperPh.rdc * 1e3).toFixed(2) + 'mΩ · FR=' + los.copperPh.frEff.toFixed(2);
+
+    if ($('bb-opt-banner')) {
+      if (sol.ctrlMode === 'CCM') {
+        $('bb-opt-banner').textContent = '当前控制: CCM 定频交错 (' + (cyc.fs / 1e3).toFixed(1) + ' kHz · ' + cyc.nActive + '相)';
+      } else if (sol.ctrlMode === 'TCM') {
+        var clampStr = sol.tcmInfo && sol.tcmInfo.clamped ? (' [已钳位:' + sol.tcmInfo.clamped + ']') : '';
+        $('bb-opt-banner').textContent = 'TCM 变频软开关: fs=' + (cyc.fs / 1e3).toFixed(1) + ' kHz' + clampStr + ' · Ival=' + cyc.iMin.toFixed(1) + 'A';
+      } else if (sol.optInfo) {
+        var oi = sol.optInfo;
+        $('bb-opt-banner').textContent = '★ 最优效率: ' + oi.chosenPhases + '/' + oi.totalPhases + '相 · ' + oi.chosenSubMode + ' @ ' + (oi.chosenFs / 1e3).toFixed(1) + 'kHz (比定频CCM降损 ' + oi.lossSavedW.toFixed(1) + 'W)';
+      }
+    }
+
+    if ($('bb-thermal-live')) {
+      if (los.thermal) {
+        $('bb-thermal-live').innerHTML =
+          '<span class="mini-stat"><span>散热器 Ths</span><strong>' + los.thermal.tHs.toFixed(1) + '°C</strong></span>' +
+          '<span class="mini-stat"><span>QH / QL 结温</span><strong>' + los.thermal.tjH.toFixed(1) + ' / ' + los.thermal.tjL.toFixed(1) + '°C</strong></span>' +
+          '<span class="mini-stat"><span>电感温度 TL</span><strong>' + los.thermal.tInd.toFixed(1) + '°C</strong></span>';
+      } else {
+        $('bb-thermal-live').innerHTML = '';
+      }
+    }
+
+    // 6 KPI Cards
+    if ($('bb-kpi-eff')) $('bb-kpi-eff').textContent = los.efficiency.toFixed(2) + '%';
+    if ($('bb-kpi-eff-sub')) $('bb-kpi-eff-sub').textContent = sol.subMode + ' · ' + cyc.nActive + '/' + cyc.nPhasesTotal + '相 · ' + (cyc.fs / 1e3).toFixed(1) + ' kHz';
+    if ($('bb-kpi-loss')) $('bb-kpi-loss').textContent = los.totalLoss.toFixed(1) + ' W';
+    if ($('bb-kpi-loss-sub')) $('bb-kpi-loss-sub').textContent = 'MOS ' + los.mosTot.toFixed(1) + 'W · 电感 ' + los.indTot.toFixed(1) + 'W · 采样+电容 ' + (los.pShuntTot + los.capTot + los.pBusTot).toFixed(1) + 'W';
+    if ($('bb-kpi-il')) $('bb-kpi-il').textContent = (cyc.iLPhDc >= 0 ? '+' : '') + cyc.iLPhDc.toFixed(1) + ' A';
+    if ($('bb-kpi-il-sub')) $('bb-kpi-il-sub').textContent = '谷~峰: ' + cyc.iMin.toFixed(1) + ' ~ ' + cyc.iMax.toFixed(1) + ' A (ΔIL=' + cyc.deltaILPh.toFixed(1) + 'A)';
+    if ($('bb-kpi-cancel')) $('bb-kpi-cancel').textContent = 'K = ' + cyc.kCancel.toFixed(3);
+    if ($('bb-kpi-cancel-sub')) $('bb-kpi-cancel-sub').textContent = 'iCH=' + cyc.iChRms.toFixed(1) + 'A · ΔVH=' + (cyc.deltaVHpp * 1e3).toFixed(0) + 'mV';
+    if ($('bb-kpi-zvs')) {
+      var sH = cyc.zvs.qh.zvs ? 'ZVS' : (cyc.zvs.qh.partial ? '准ZVS' : '硬');
+      var sL = cyc.zvs.ql.zvs ? 'ZVS' : (cyc.zvs.ql.partial ? '准ZVS' : '硬');
+      $('bb-kpi-zvs').textContent = 'QH:' + sH + ' / QL:' + sL;
+    }
+    if ($('bb-kpi-zvs-sub')) $('bb-kpi-zvs-sub').textContent = 'td=' + (cyc.td * 1e9).toFixed(0) + 'ns · 占空比 D=' + (cyc.dutyH * 100).toFixed(1) + '%';
+    if ($('bb-kpi-sense')) $('bb-kpi-sense').textContent = los.vSenseAvgMv.toFixed(1) + ' mV';
+    if ($('bb-kpi-sense-sub')) {
+      var tjMax = los.thermal ? Math.max(los.thermal.tjH, los.thermal.tjL) : Math.max(cyc.temps.tjH, cyc.temps.tjL);
+      $('bb-kpi-sense-sub').textContent = 'Pshunt=' + los.pShuntTot.toFixed(2) + 'W · Tj,max=' + tjMax.toFixed(0) + '°C';
+    }
+  }
+
+  function updateTauReadout() {
+    if (!state.sol) return;
+    var us = state.tauCursor * state.sol.cycle.Ts * 1e6;
+    if ($('bb-rng-tau')) $('bb-rng-tau').value = state.tauCursor.toFixed(3);
+    if ($('bb-lbl-tau-readout')) $('bb-lbl-tau-readout').textContent = state.tauCursor.toFixed(3) + ' Ts (' + us.toFixed(2) + ' µs)';
+  }
+
+  function renderWaveTab() {
+    if (!state.sol) return;
+    if (state.activeWaveTab === 'hf') {
+      var opts = {
+        showItot: $('bb-chk-show-itot') ? $('bb-chk-show-itot').checked : true,
+        showVsense: $('bb-chk-show-vsense') ? $('bb-chk-show-vsense').checked : true,
+        showDv: $('bb-chk-show-dv') ? $('bb-chk-show-dv').checked : false
+      };
+      BBWaveforms.renderHfScope($('bb-canvas-hf-scope'), state.sol, state.tauCursor, opts, state.hfHoverTau);
+      BBWaveforms.renderPwmTimeline($('bb-canvas-pwm-states'), state.sol, state.tauCursor);
+    } else if (state.activeWaveTab === 'device') {
+      BBWaveforms.renderDeviceInspector($('bb-canvas-dev-inspector'), state.sol, state.selectedSwitch, state.tauCursor, state.devHoverTau);
+      var sumEl = $('bb-inspector-summary');
+      if (sumEl) {
+        var cyc = state.sol.cycle;
+        var los = state.sol.losses;
+        var isH = /^QH/.test(state.selectedSwitch);
+        var swL = isH ? los.qhPh : los.qlPh;
+        var zi = isH ? cyc.zvs.qh : cyc.zvs.ql;
+        sumEl.innerHTML =
+          '<span class="mini-stat"><span>选中器件</span><strong>' + state.selectedSwitch + ' (' + state.params.pkgPreset + ')</strong></span>' +
+          '<span class="mini-stat"><span>开通状态</span><strong>' + zi.status + ' (Vrem=' + zi.vRem.toFixed(1) + 'V)</strong></span>' +
+          '<span class="mini-stat"><span>沟道导通 / 开关</span><strong>' + swL.pCond.toFixed(2) + 'W / ' + (swL.pOn + swL.pOff).toFixed(2) + 'W</strong></span>' +
+          '<span class="mini-stat"><span>单相该管总损</span><strong>' + swL.total.toFixed(2) + ' W</strong></span>';
+      }
+    } else if (state.activeWaveTab === 'ripple') {
+      BBWaveforms.renderRippleCurves($('bb-canvas-ripple-curves'), state.sol, state.rippleHoverD);
+    }
+  }
+
+  function renderAll() {
+    if (!state.sol) return;
+    updateReadoutsAndKpis();
+    updateTauReadout();
+    BBTopology.update(state.sol, state.params, state.tauCursor, false);
+    renderWaveTab();
+    BBLosses.renderDonutChart($('bb-canvas-loss-donut'), state.sol);
+    BBLosses.renderMechanismChart($('bb-canvas-loss-mech'), state.sol);
+    BBLosses.renderTables(state.sol, state.params);
+  }
+
+  function setWaveTab(tab) {
+    state.activeWaveTab = tab;
+    var btns = document.querySelectorAll('[data-bb-wave-tab]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('active', btns[i].getAttribute('data-bb-wave-tab') === tab);
+    }
+    if ($('bb-wave-pane-hf')) $('bb-wave-pane-hf').classList.toggle('hidden', tab !== 'hf');
+    if ($('bb-wave-pane-device')) $('bb-wave-pane-device').classList.toggle('hidden', tab !== 'device');
+    if ($('bb-wave-pane-ripple')) $('bb-wave-pane-ripple').classList.toggle('hidden', tab !== 'ripple');
+    renderWaveTab();
+  }
+
+  function setAnaTab(tab) {
+    state.activeAnaTab = tab;
+    var btns = document.querySelectorAll('[data-bb-ana-tab]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('active', btns[i].getAttribute('data-bb-ana-tab') === tab);
+    }
+    if ($('bb-ana-pane-load')) $('bb-ana-pane-load').classList.toggle('hidden', tab !== 'load');
+    if ($('bb-ana-pane-sweep')) $('bb-ana-pane-sweep').classList.toggle('hidden', tab !== 'sweep');
+    if ($('bb-ana-pane-matrix')) $('bb-ana-pane-matrix').classList.toggle('hidden', tab !== 'matrix');
+
+    if (tab === 'load' && !state.loadData) runLoadCurves();
+    if (tab === 'sweep' && !state.sweepData) runSweep();
+    if (tab === 'matrix' && !state.matrixData) runMatrix();
+    if (tab === 'load' && state.loadData) BBAnalysis.renderLoadEffChart($('bb-canvas-load-eff'), state.loadData, state.loadHoverIdx);
+    if (tab === 'sweep' && state.sweepData) BBAnalysis.renderSweepChart($('bb-canvas-sweep'), state.sweepData, null);
+  }
+
+  function runLoadCurves() {
+    state.loadData = BBPhysics.computeLoadEfficiencyCurves(state.params);
+    BBAnalysis.renderLoadEffChart($('bb-canvas-load-eff'), state.loadData, state.loadHoverIdx);
+    var tbody = $('bb-load-eff-body');
+    if (tbody) {
+      tbody.innerHTML = state.loadData.points.map(function (pt) {
+        var saved = pt.ccm.losses.totalLoss - pt.opt.losses.totalLoss;
+        return '<tr>' +
+          '<td><strong>' + pt.pct + '%</strong></td>' +
+          '<td>' + pt.pOut.toFixed(0) + ' W</td>' +
+          '<td>' + pt.ccm.losses.efficiency.toFixed(2) + '% (' + pt.ccm.losses.totalLoss.toFixed(1) + 'W)</td>' +
+          '<td>' + pt.tcm.losses.efficiency.toFixed(2) + '% (' + (pt.tcm.cycle.fs / 1e3).toFixed(0) + 'kHz)</td>' +
+          '<td class="num-bold">' + pt.opt.losses.efficiency.toFixed(2) + '% (' + pt.opt.losses.totalLoss.toFixed(1) + 'W)</td>' +
+          '<td>' + pt.opt.cycle.nActive + '相 · ' + pt.opt.subMode + ' @ ' + (pt.opt.cycle.fs / 1e3).toFixed(1) + 'kHz</td>' +
+          '<td style="color:var(--emerald); font-weight:600;">-' + saved.toFixed(2) + ' W</td></tr>';
+      }).join('');
+    }
+  }
+
+  function runSweep() {
+    var varKey = $('bb-sel-sweep-var') ? $('bb-sel-sweep-var').value : 'fs';
+    var minV = parseFloat($('bb-num-sweep-min').value) || 40;
+    var maxV = parseFloat($('bb-num-sweep-max').value) || 220;
+    var steps = parseInt($('bb-num-sweep-steps').value, 10) || 9;
+    state.sweepData = BBPhysics.runParameterSweep(state.params, varKey, minV, maxV, steps);
+    BBAnalysis.renderSweepChart($('bb-canvas-sweep'), state.sweepData, null);
+    var tbody = $('bb-sweep-body');
+    if (tbody) {
+      tbody.innerHTML = state.sweepData.points.map(function (pt) {
+        var c = pt.sol.cycle;
+        var l = pt.sol.losses;
+        return '<tr>' +
+          '<td><strong>' + pt.xLabel + '</strong></td>' +
+          '<td class="num-bold">' + l.efficiency.toFixed(2) + '%</td>' +
+          '<td>' + l.totalLoss.toFixed(2) + ' W</td>' +
+          '<td>' + l.mosTot.toFixed(1) + ' / ' + l.indTot.toFixed(1) + ' / ' + l.capTot.toFixed(1) + '</td>' +
+          '<td>' + c.deltaILPh.toFixed(1) + ' A</td>' +
+          '<td>' + c.deltaILTot.toFixed(1) + ' A (K=' + c.kCancel.toFixed(3) + ')</td>' +
+          '<td>' + (c.zvs.qh.zvs ? 'QH:ZVS' : 'QH:硬') + ' / ' + (c.zvs.ql.zvs ? 'QL:ZVS' : 'QL:硬') + '</td></tr>';
+      }).join('');
+    }
+  }
+
+  function runMatrix() {
+    state.matrixData = BBPhysics.computeSelectionMatrix(state.params);
+    BBAnalysis.renderSelectionMatrix($('bb-matrix-body'), state.matrixData);
+  }
+
+  function runCompareStrategies() {
+    var rows = BBPhysics.compareStrategies(state.params);
+    var tbody = $('bb-compare-body');
+    if (!tbody) return;
+    tbody.innerHTML = rows.map(function (r, idx) {
+      var c = r.sol.cycle;
+      var l = r.sol.losses;
+      return '<tr style="cursor:pointer" data-bb-cmp="' + idx + '">' +
+        '<td><strong>' + r.label + '</strong></td>' +
+        '<td class="num-bold">' + l.efficiency.toFixed(2) + '%</td>' +
+        '<td>' + l.totalLoss.toFixed(2) + ' W</td>' +
+        '<td>' + (c.fs / 1e3).toFixed(1) + ' kHz · ' + c.nActive + '/' + c.nPhasesTotal + '相</td>' +
+        '<td>' + c.iMin.toFixed(1) + ' ~ ' + c.iMax.toFixed(1) + ' A (' + c.deltaILPh.toFixed(1) + 'A)</td>' +
+        '<td>' + c.deltaILTot.toFixed(1) + ' A (K=' + c.kCancel.toFixed(3) + ')</td>' +
+        '<td>' + (c.zvs.qh.zvs ? 'QH:ZVS' : 'QH:硬') + ' / ' + (c.zvs.ql.zvs ? 'QL:ZVS' : 'QL:硬') + '</td></tr>';
+    }).join('');
+    tbody._cmpRows = rows;
+  }
+
+  function animLoop(ts) {
+    if (!state.playingHf || DABCyclo.activeBranch !== 'buckboost') return;
+    var dt = state.lastFrameTs ? Math.min((ts - state.lastFrameTs) / 1000, 0.05) : 0.016;
+    state.lastFrameTs = ts;
+    state.tauCursor = (state.tauCursor + dt * 0.28) % 2.0;
+    updateTauReadout();
+    BBTopology.update(state.sol, state.params, state.tauCursor, true);
+    renderWaveTab();
+    global.requestAnimationFrame(animLoop);
+  }
+
+  function togglePlayHf() {
+    state.playingHf = !state.playingHf;
+    state.lastFrameTs = 0;
+    if ($('bb-btn-play-hf')) $('bb-btn-play-hf').textContent = state.playingHf ? '⏸ 暂停慢放' : '▶ 高频慢放 (2Ts)';
+    if (state.playingHf) global.requestAnimationFrame(animLoop);
+  }
+
+  function exportJson() {
+    if (!state.sol) return;
+    var payload = {
+      branch: 'bidirectional_interleaved_buck_boost',
+      timestamp: new Date().toISOString(),
+      params: state.params,
+      summary: {
+        mode: state.sol.cycle.mode,
+        ctrlMode: state.sol.ctrlMode,
+        subMode: state.sol.subMode,
+        nPhasesTotal: state.sol.cycle.nPhasesTotal,
+        nActive: state.sol.cycle.nActive,
+        fsHz: state.sol.cycle.fs,
+        dutyH: state.sol.cycle.dutyH,
+        efficiencyPct: state.sol.losses.efficiency,
+        totalLossW: state.sol.losses.totalLoss,
+        shuntLossW: state.sol.losses.pShuntTot,
+        kCancel: state.sol.cycle.kCancel
+      }
+    };
+    var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'buck-boost-' + state.params.mode + '-' + state.params.nPhases + 'ph-report.json';
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function bindNumRng(numId, rngId, prop, scale) {
+    scale = scale || 1;
+    var num = $(numId), rng = $(rngId);
+    if (num) {
+      num.addEventListener('input', function () {
+        var v = parseFloat(num.value);
+        if (!isFinite(v)) return;
+        if (rng) rng.value = v;
+        state.params[prop] = v * scale;
+        recomputeAll();
+      });
+    }
+    if (rng) {
+      rng.addEventListener('input', function () {
+        var v = parseFloat(rng.value);
+        if (!isFinite(v)) return;
+        if (num) num.value = v;
+        state.params[prop] = v * scale;
+        recomputeAll();
+      });
+    }
+  }
+
+  function applyPkgPreset(pkg) {
+    var p = state.params;
+    p.pkgPreset = pkg;
+    var defId = pkg === 'DFN5x6' ? 'dfn56_100_2m6' : 'tolt_100_1m4';
+    var dev = BBPresets.getDevice(defId);
+    p.qhDevId = defId;
+    p.qhDev = BBPresets.cloneObj(dev);
+    p.rthJhsH = dev.rthJhs || (pkg === 'DFN5x6' ? 0.95 : 0.45);
+    if (p.linkDevices) {
+      p.qlDevId = defId;
+      p.qlDev = BBPresets.cloneObj(dev);
+      p.rthJhsL = p.rthJhsH;
+    }
+    syncInputsFromParams();
+    recomputeAll();
+  }
+
+  function wireEvents() {
+    if ($('branch-btn-dab')) $('branch-btn-dab').addEventListener('click', function () { switchBranch('dab'); });
+    if ($('branch-btn-bb')) $('branch-btn-bb').addEventListener('click', function () { switchBranch('buckboost'); });
+
+    // Presets
+    if ($('bb-preset-strip')) {
+      $('bb-preset-strip').addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-bb-preset]');
+        if (!btn) return;
+        var id = btn.getAttribute('data-bb-preset');
+        state.activePresetId = id;
+        state.params = BBPresets.createParams(id);
+        state.loadData = null;
+        state.sweepData = null;
+        state.matrixData = null;
+        populatePresets();
+        syncInputsFromParams();
+        recomputeAll();
+      });
+    }
+
+    // Sidebar tabs
+    var sTabs = document.querySelectorAll('[data-bb-side-tab]');
+    for (var i = 0; i < sTabs.length; i++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          var t = btn.getAttribute('data-bb-side-tab');
+          for (var j = 0; j < sTabs.length; j++) sTabs[j].classList.toggle('active', sTabs[j] === btn);
+          ['port', 'device', 'passives'].forEach(function (k) {
+            var pane = $('bb-side-pane-' + k);
+            if (pane) pane.classList.toggle('hidden', k !== t);
+          });
+        });
+      })(sTabs[i]);
+    }
+
+    // Boost / Buck buttons
+    if ($('bb-mode-boost')) {
+      $('bb-mode-boost').addEventListener('click', function () {
+        state.params.mode = 'boost';
+        syncInputsFromParams();
+        recomputeAll();
+      });
+    }
+    if ($('bb-mode-buck')) {
+      $('bb-mode-buck').addEventListener('click', function () {
+        state.params.mode = 'buck';
+        syncInputsFromParams();
+        recomputeAll();
+      });
+    }
+
+    bindNumRng('bb-num-vl', 'bb-rng-vl', 'vL', 1);
+    bindNumRng('bb-num-vh', 'bb-rng-vh', 'vH', 1);
+    bindNumRng('bb-num-pout', 'bb-rng-pout', 'pOut', 1);
+    bindNumRng('bb-num-l', 'bb-rng-l', 'L', 1e-6);
+    bindNumRng('bb-num-td', 'bb-rng-td', 'td', 1e-9);
+    bindNumRng('bb-num-fs', 'bb-rng-fs', 'fs', 1e3);
+    bindNumRng('bb-num-irev', 'bb-rng-irev', 'tcmIrevMargin', 1);
+
+    if ($('bb-num-pout')) {
+      $('bb-num-pout').addEventListener('input', function () {
+        if ($('bb-op-pout')) $('bb-op-pout').value = this.value;
+      });
+    }
+    if ($('bb-rng-pout')) {
+      $('bb-rng-pout').addEventListener('input', function () {
+        if ($('bb-op-pout')) $('bb-op-pout').value = this.value;
+      });
+    }
+    if ($('bb-num-fs-min')) {
+      $('bb-num-fs-min').addEventListener('input', function () {
+        var v = parseFloat(this.value);
+        if (isFinite(v)) { state.params.fsMin = v * 1e3; recomputeAll(); }
+      });
+    }
+    if ($('bb-num-fs-max')) {
+      $('bb-num-fs-max').addEventListener('input', function () {
+        var v = parseFloat(this.value);
+        if (isFinite(v)) { state.params.fsMax = v * 1e3; recomputeAll(); }
+      });
+    }
+    if ($('bb-chk-shed')) {
+      $('bb-chk-shed').addEventListener('change', function () {
+        state.params.optAllowPhaseShed = this.checked;
+        recomputeAll();
+      });
+    }
+    if ($('bb-chk-opt-tcm')) {
+      $('bb-chk-opt-tcm').addEventListener('change', function () {
+        state.params.optAllowTcm = this.checked;
+        recomputeAll();
+      });
+    }
+
+    // Phase group & Ctrl mode group
+    var phBtns = document.querySelectorAll('#bb-phase-group [data-bb-ph]');
+    for (i = 0; i < phBtns.length; i++) {
+      (function (b) {
+        b.addEventListener('click', function () {
+          state.params.nPhases = parseInt(b.getAttribute('data-bb-ph'), 10);
+          syncInputsFromParams();
+          recomputeAll();
+        });
+      })(phBtns[i]);
+    }
+    var ctrlBtns = document.querySelectorAll('#bb-ctrl-group [data-bb-ctrl]');
+    for (i = 0; i < ctrlBtns.length; i++) {
+      (function (b) {
+        b.addEventListener('click', function () {
+          state.params.ctrlMode = b.getAttribute('data-bb-ctrl');
+          syncInputsFromParams();
+          recomputeAll();
+        });
+      })(ctrlBtns[i]);
+    }
+
+    // Quick Operating Bar
+    if ($('bb-op-mode')) $('bb-op-mode').addEventListener('change', function () { state.params.mode = this.value; syncInputsFromParams(); recomputeAll(); });
+    if ($('bb-op-ctrl')) $('bb-op-ctrl').addEventListener('change', function () { state.params.ctrlMode = this.value; syncInputsFromParams(); recomputeAll(); });
+    if ($('bb-op-phases')) $('bb-op-phases').addEventListener('change', function () { state.params.nPhases = parseInt(this.value, 10); syncInputsFromParams(); recomputeAll(); });
+    if ($('bb-op-pkg')) $('bb-op-pkg').addEventListener('change', function () { applyPkgPreset(this.value); });
+    if ($('bb-op-pout')) {
+      $('bb-op-pout').addEventListener('input', function () {
+        var v = parseFloat(this.value);
+        if (isFinite(v) && v >= 50) {
+          state.params.pOut = v;
+          if ($('bb-num-pout')) $('bb-num-pout').value = v;
+          if ($('bb-rng-pout')) $('bb-rng-pout').value = Math.min(Math.max(v, 100), 6000);
+          recomputeAll();
+        }
+      });
+    }
+
+    // Package & MOSFET device selection
+    if ($('bb-pkg-tolt')) $('bb-pkg-tolt').addEventListener('click', function () { applyPkgPreset('TOLT'); });
+    if ($('bb-pkg-dfn56')) $('bb-pkg-dfn56').addEventListener('click', function () { applyPkgPreset('DFN5x6'); });
+    if ($('bb-chk-link-dev')) {
+      $('bb-chk-link-dev').addEventListener('change', function () {
+        state.params.linkDevices = this.checked;
+        if (this.checked) {
+          state.params.qlDevId = state.params.qhDevId;
+          state.params.qlDev = BBPresets.cloneObj(state.params.qhDev);
+          state.params.rthJhsL = state.params.rthJhsH;
+        }
+        syncInputsFromParams();
+        recomputeAll();
+      });
+    }
+    if ($('bb-sel-qh')) {
+      $('bb-sel-qh').addEventListener('change', function () {
+        var dev = BBPresets.getDevice(this.value);
+        state.params.qhDevId = this.value;
+        state.params.qhDev = BBPresets.cloneObj(dev);
+        state.params.pkgPreset = dev.pkg || state.params.pkgPreset;
+        state.params.rthJhsH = dev.rthJhs || 0.45;
+        if (state.params.linkDevices) {
+          state.params.qlDevId = this.value;
+          state.params.qlDev = BBPresets.cloneObj(dev);
+          state.params.rthJhsL = state.params.rthJhsH;
+        }
+        syncInputsFromParams();
+        recomputeAll();
+      });
+    }
+    if ($('bb-sel-ql')) {
+      $('bb-sel-ql').addEventListener('change', function () {
+        var dev = BBPresets.getDevice(this.value);
+        state.params.qlDevId = this.value;
+        state.params.qlDev = BBPresets.cloneObj(dev);
+        state.params.rthJhsL = dev.rthJhs || 0.45;
+        syncInputsFromParams();
+        recomputeAll();
+      });
+    }
+
+    // Device manual parameter inputs
+    function bindDevField(id, target, key, scale) {
+      var el = $(id);
+      if (!el) return;
+      el.addEventListener('input', function () {
+        var v = parseFloat(el.value);
+        if (!isFinite(v)) return;
+        var val = v * (scale || 1);
+        if (target === 'qh') {
+          state.params.qhDev[key] = val;
+          if (state.params.linkDevices) state.params.qlDev[key] = val;
+        } else if (target === 'ql') {
+          state.params.qlDev[key] = val;
+        } else {
+          state.params[target][key] = val;
+        }
+        recomputeAll();
+      });
+    }
+
+    if ($('bb-num-npar-h')) $('bb-num-npar-h').addEventListener('input', function () { state.params.nParH = Math.max(1, parseInt(this.value, 10) || 1); recomputeAll(); });
+    if ($('bb-num-npar-l')) $('bb-num-npar-l').addEventListener('input', function () { state.params.nParL = Math.max(1, parseInt(this.value, 10) || 1); recomputeAll(); });
+    bindDevField('bb-num-qh-rds', 'qh', 'rds25', 1e-3);
+    bindDevField('bb-num-qh-coss', 'qh', 'coss', 1e-12);
+    bindDevField('bb-num-qh-tr', 'qh', 'tr', 1e-9);
+    bindDevField('bb-num-qh-tf', 'qh', 'tf', 1e-9);
+    bindDevField('bb-num-qh-qrr', 'qh', 'qrr', 1e-9);
+    bindDevField('bb-num-qh-qg', 'qh', 'qg', 1e-9);
+    bindDevField('bb-num-qh-vf', 'qh', 'vf', 1);
+    bindDevField('bb-num-qh-vgs', 'qh', 'vgs', 1);
+    bindDevField('bb-num-ql-rds', 'ql', 'rds25', 1e-3);
+    bindDevField('bb-num-ql-coss', 'ql', 'coss', 1e-12);
+    bindDevField('bb-num-ql-qrr', 'ql', 'qrr', 1e-9);
+    bindDevField('bb-num-ql-qg', 'ql', 'qg', 1e-9);
+
+    // Save / delete custom 100V MOSFET & PDF dropzone
+    if ($('bb-btn-save-qh')) {
+      $('bb-btn-save-qh').addEventListener('click', function () {
+        var res = {
+          device: BBPresets.cloneObj(state.params.qhDev),
+          fieldHits: { vdsMax: true, rds25: true, tr: true, tf: true, coss: true, qrr: true, qg: true, vf: true },
+          engineUsed: '手动参数核对'
+        };
+        if (DABCyclo.DABApp && DABCyclo.DABApp.openMosImportModal) {
+          DABCyclo.DABApp.openMosImportModal('bb', '自定义 100V MOS', res, function (base) {
+            base.pkg = state.params.pkgPreset;
+            var saved = BBPresets.saveCustomDevice(base);
+            populateDeviceSelects();
+            state.params.qhDevId = saved.id;
+            state.params.qhDev = BBPresets.cloneObj(saved);
+            if (state.params.linkDevices) {
+              state.params.qlDevId = saved.id;
+              state.params.qlDev = BBPresets.cloneObj(saved);
+            }
+            syncInputsFromParams();
+            recomputeAll();
+          });
+        }
+      });
+    }
+    if ($('bb-btn-del-qh')) {
+      $('bb-btn-del-qh').addEventListener('click', function () {
+        if (BBPresets.deleteCustomDevice(state.params.qhDevId)) {
+          populateDeviceSelects();
+          applyPkgPreset(state.params.pkgPreset);
+        }
+      });
+    }
+    if ($('bb-drop-mos') && $('bb-file-mos')) {
+      var dropEl = $('bb-drop-mos');
+      var fileEl = $('bb-file-mos');
+      var handleFile = function (file) {
+        if (!file || !Datasheets) return;
+        if ($('bb-status-drop')) $('bb-status-drop').textContent = '正在解析规格书: ' + file.name + ' ...';
+        Datasheets.parseFile(file).then(function (res) {
+          if (DABCyclo.DABApp && DABCyclo.DABApp.openMosImportModal) {
+            DABCyclo.DABApp.openMosImportModal('bb', file.name, res, function (base) {
+              base.pkg = (String(base.name || '').toUpperCase().indexOf('DFN') >= 0) ? 'DFN5x6' : state.params.pkgPreset;
+              var saved = BBPresets.saveCustomDevice(base);
+              populateDeviceSelects();
+              state.params.qhDevId = saved.id;
+              state.params.qhDev = BBPresets.cloneObj(saved);
+              if (state.params.linkDevices) {
+                state.params.qlDevId = saved.id;
+                state.params.qlDev = BBPresets.cloneObj(saved);
+              }
+              syncInputsFromParams();
+              recomputeAll();
+              if ($('bb-status-drop')) $('bb-status-drop').textContent = '已导入至 100V 库: ' + saved.name;
+            });
+          }
+        });
+      };
+      dropEl.addEventListener('click', function () { fileEl.click(); });
+      fileEl.addEventListener('change', function () { if (fileEl.files && fileEl.files[0]) handleFile(fileEl.files[0]); });
+      dropEl.addEventListener('dragover', function (e) { e.preventDefault(); dropEl.classList.add('dragover'); });
+      dropEl.addEventListener('dragleave', function () { dropEl.classList.remove('dragover'); });
+      dropEl.addEventListener('drop', function (e) {
+        e.preventDefault();
+        dropEl.classList.remove('dragover');
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+      });
+    }
+
+    // Thermal & ZVS options
+    if ($('bb-chk-nlzvs')) $('bb-chk-nlzvs').addEventListener('change', function () { state.params.useNonlinearZvs = this.checked; recomputeAll(); });
+    if ($('bb-therm-manual')) $('bb-therm-manual').addEventListener('click', function () { state.params.thermalMode = 'manual'; syncInputsFromParams(); recomputeAll(); });
+    if ($('bb-therm-coupled')) $('bb-therm-coupled').addEventListener('click', function () { state.params.thermalMode = 'coupled'; syncInputsFromParams(); recomputeAll(); });
+    bindNumRng('bb-num-tj', 'bb-rng-tj', 'tj', 1);
+    ['bb-num-tamb', 'bb-num-rth-hs', 'bb-num-rth-h', 'bb-num-rth-l', 'bb-num-rth-ind'].forEach(function (id, idx) {
+      var keys = ['tAmb', 'rthHs', 'rthJhsH', 'rthJhsL', 'rthInd'];
+      var el = $(id);
+      if (el) el.addEventListener('input', function () { var v = parseFloat(this.value); if (isFinite(v)) { state.params[keys[idx]] = v; recomputeAll(); } });
+    });
+
+    // Shunt, electrolytic caps & busbars
+    if ($('bb-num-shunt')) $('bb-num-shunt').addEventListener('input', function () { var v = parseFloat(this.value); if (isFinite(v)) { state.params.rShunt = v * 1e-3; recomputeAll(); } });
+    bindDevField('bb-num-cl-uf', 'cap', 'cLUnit', 1e-6);
+    bindDevField('bb-num-cl-cnt', 'cap', 'cLCount', 1);
+    bindDevField('bb-num-cl-esr', 'cap', 'esrLUnit', 1e-3);
+    bindDevField('bb-num-cl-irip', 'cap', 'iRipLUnit', 1);
+    bindDevField('bb-num-ch-uf', 'cap', 'cHUnit', 1e-6);
+    bindDevField('bb-num-ch-cnt', 'cap', 'cHCount', 1);
+    bindDevField('bb-num-ch-esr', 'cap', 'esrHUnit', 1e-3);
+    bindDevField('bb-num-ch-irip', 'cap', 'iRipHUnit', 1);
+    bindDevField('bb-num-rbus-l', 'cap', 'rBusL', 1e-3);
+    bindDevField('bb-num-rbus-h', 'cap', 'rBusH', 1e-3);
+
+    // Core cascading & magnetics
+    if ($('bb-sel-core-cat')) {
+      $('bb-sel-core-cat').addEventListener('change', function () {
+        state.params.mag.coreCat = this.value;
+        syncCoreDropdowns();
+        applyCoreMaterialSelection(true);
+      });
+    }
+    if ($('bb-sel-core-vendor')) {
+      $('bb-sel-core-vendor').addEventListener('change', function () {
+        state.params.mag.coreVendor = this.value;
+        syncCoreDropdowns();
+        applyCoreMaterialSelection(true);
+      });
+    }
+    if ($('bb-sel-core-grade')) {
+      $('bb-sel-core-grade').addEventListener('change', function () {
+        state.params.mag.coreGrade = this.value;
+        applyCoreMaterialSelection(true);
+      });
+    }
+    if ($('bb-btn-add-core')) {
+      $('bb-btn-add-core').addEventListener('click', function () {
+        var m = state.params.mag;
+        if (DABCyclo.DABApp && DABCyclo.DABApp.openCoreMaterialModal) {
+          DABCyclo.DABApp.openCoreMaterialModal({
+            cat: m.coreCat, vendor: m.coreVendor, k: m.k, alpha: m.alpha, beta: m.beta, bsat: m.bsat
+          }, function (saved) {
+            m.coreCat = saved.cat;
+            m.coreVendor = saved.vendor;
+            m.coreGrade = saved.grade;
+            syncCoreDropdowns();
+            applyCoreMaterialSelection(true);
+          });
+        }
+      });
+    }
+
+    bindDevField('bb-num-ae', 'mag', 'ae', 1e-6);
+    bindDevField('bb-num-ve', 'mag', 've', 1e-9);
+    bindDevField('bb-num-le', 'mag', 'le', 1e-3);
+    bindDevField('bb-num-turns', 'mag', 'turns', 1);
+    bindDevField('bb-num-stein-k', 'mag', 'k', 1);
+    bindDevField('bb-num-stein-a', 'mag', 'alpha', 1);
+    bindDevField('bb-num-stein-b', 'mag', 'beta', 1);
+    bindDevField('bb-num-bsat', 'mag', 'bsat', 1);
+    if ($('bb-sel-wire')) $('bb-sel-wire').addEventListener('change', function () { state.params.mag.wireType = this.value; recomputeAll(); });
+    bindDevField('bb-num-tcu', 'mag', 'tcu', 1);
+    bindDevField('bb-num-scu', 'mag', 'scu', 1);
+    bindDevField('bb-num-lcu', 'mag', 'lcu', 1);
+    bindDevField('bb-num-dim', 'mag', 'dim', 1);
+    bindDevField('bb-num-layers', 'mag', 'layers', 1);
+
+    // Topo size, scrubber & play
+    if ($('bb-rng-topo-height')) $('bb-rng-topo-height').addEventListener('input', function () { applyTopoHeight(parseFloat(this.value), true); });
+    if ($('bb-btn-topo-reset')) $('bb-btn-topo-reset').addEventListener('click', function () { applyTopoHeight(380, true); });
+    if ($('bb-btn-play-hf')) $('bb-btn-play-hf').addEventListener('click', togglePlayHf);
+    if ($('bb-btn-hf-prev')) $('bb-btn-hf-prev').addEventListener('click', function () { state.tauCursor = (state.tauCursor - 0.02 + 2) % 2; renderAll(); });
+    if ($('bb-btn-hf-next')) $('bb-btn-hf-next').addEventListener('click', function () { state.tauCursor = (state.tauCursor + 0.02) % 2; renderAll(); });
+    if ($('bb-rng-tau')) {
+      $('bb-rng-tau').addEventListener('input', function () {
+        state.tauCursor = parseFloat(this.value) || 0;
+        updateTauReadout();
+        BBTopology.update(state.sol, state.params, state.tauCursor, false);
+        renderWaveTab();
+      });
+    }
+
+    // Wave tabs & checkboxes
+    var wTabs = document.querySelectorAll('[data-bb-wave-tab]');
+    for (i = 0; i < wTabs.length; i++) {
+      (function (b) { b.addEventListener('click', function () { setWaveTab(b.getAttribute('data-bb-wave-tab')); }); })(wTabs[i]);
+    }
+    ['bb-chk-show-itot', 'bb-chk-show-vsense', 'bb-chk-show-dv'].forEach(function (id) {
+      if ($(id)) $(id).addEventListener('change', renderWaveTab);
+    });
+    if ($('bb-sw-pill-bar')) {
+      $('bb-sw-pill-bar').addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-bb-sw]');
+        if (!btn) return;
+        state.selectedSwitch = btn.getAttribute('data-bb-sw');
+        BBTopology.setSelectedSwitch(state.selectedSwitch);
+        populateSwitchPills();
+        renderWaveTab();
+      });
+    }
+
+    // Interactive HF scope hover & drag cursor
+    var hfCanvas = $('bb-canvas-hf-scope');
+    var hfTip = $('bb-hf-tooltip');
+    if (hfCanvas) {
+      var draggingHf = false;
+      var updateHfFromEvt = function (e) {
+        var rect = hfCanvas.getBoundingClientRect();
+        var pad = BBWaveforms.HF_PAD;
+        var pw = Math.max(rect.width - pad.left - pad.right, 10);
+        var rel = Math.max(0, Math.min(1, (e.clientX - rect.left - pad.left) / pw));
+        var tau2 = rel * 2;
+        state.hfHoverTau = tau2;
+        if (draggingHf) {
+          state.tauCursor = tau2;
+          updateTauReadout();
+          BBTopology.update(state.sol, state.params, state.tauCursor, false);
+        }
+        renderWaveTab();
+        if (hfTip && state.sol) {
+          var cyc = state.sol.cycle;
+          var N = cyc.tau.length;
+          var idx = Math.min(Math.floor(((tau2 % 1) + 1) % 1 * N), N - 1);
+          var phList = [];
+          for (var k = 0; k < cyc.nActive; k++) phList.push('iL' + (k + 1) + '=' + cyc.iPh[k][idx].toFixed(1) + 'A');
+          hfTip.innerHTML = '<strong>τ = ' + tau2.toFixed(3) + ' Ts</strong><br>' +
+            phList.join(' · ') + '<br>' +
+            'iL_tot=' + cyc.iLTotArr[idx].toFixed(1) + 'A · vsense1=' + (cyc.vSensePh[0][idx] * 1e3).toFixed(1) + 'mV<br>' +
+            'iCL=' + cyc.iClArr[idx].toFixed(1) + 'A · iCH=' + cyc.iChArr[idx].toFixed(1) + 'A';
+          hfTip.classList.remove('hidden');
+          hfTip.style.left = Math.min(rect.width - 210, Math.max(8, e.clientX - rect.left + 12)) + 'px';
+          hfTip.style.top = Math.max(8, e.clientY - rect.top - 52) + 'px';
+        }
+      };
+      hfCanvas.addEventListener('pointerdown', function (e) { draggingHf = true; updateHfFromEvt(e); });
+      hfCanvas.addEventListener('pointermove', updateHfFromEvt);
+      window.addEventListener('pointerup', function () { draggingHf = false; });
+      hfCanvas.addEventListener('mouseleave', function () {
+        state.hfHoverTau = null;
+        if (hfTip) hfTip.classList.add('hidden');
+        renderWaveTab();
+      });
+    }
+
+    // Losses table expand & jump
+    ['bb-loss-mos-body', 'bb-loss-mag-body', 'bb-loss-pass-body'].forEach(function (tbodyId) {
+      var tb = $(tbodyId);
+      if (!tb) return;
+      tb.addEventListener('click', function (evt) {
+        var inspectBtn = evt.target.closest('button[data-inspect-sw]');
+        if (inspectBtn) {
+          evt.stopPropagation();
+          state.selectedSwitch = inspectBtn.getAttribute('data-inspect-sw');
+          BBTopology.setSelectedSwitch(state.selectedSwitch);
+          populateSwitchPills();
+          setWaveTab('device');
+          return;
+        }
+        var tr = evt.target.closest('tr[data-exp-key]');
+        if (!tr) return;
+        BBLosses.toggleRow(tr.getAttribute('data-exp-key'));
+        BBLosses.renderTables(state.sol, state.params);
+      });
+    });
+
+    if ($('bb-btn-toggle-exp')) {
+      $('bb-btn-toggle-exp').addEventListener('click', function () {
+        state.allExpOpen = !state.allExpOpen;
+        BBLosses.setAllExpanded(state.allExpOpen);
+        this.textContent = state.allExpOpen ? '收起全部计算过程' : '展开全部计算过程';
+        BBLosses.renderTables(state.sol, state.params);
+      });
+    }
+
+    // Strategy compare
+    if ($('bb-btn-compare')) $('bb-btn-compare').addEventListener('click', runCompareStrategies);
+    if ($('bb-compare-body')) {
+      $('bb-compare-body').addEventListener('click', function (e) {
+        var tr = e.target.closest('tr[data-bb-cmp]');
+        if (!tr || !this._cmpRows) return;
+        var row = this._cmpRows[parseInt(tr.getAttribute('data-bb-cmp'), 10)];
+        if (!row) return;
+        if (row.id === 'CCM') state.params.ctrlMode = 'CCM';
+        else if (row.id === 'TCM') state.params.ctrlMode = 'TCM';
+        else if (row.id === 'OPT_FULL') { state.params.ctrlMode = 'OPT_EFF'; state.params.optAllowPhaseShed = false; }
+        else if (row.id === 'OPT_EFF') { state.params.ctrlMode = 'OPT_EFF'; state.params.optAllowPhaseShed = true; }
+        else if (row.id === 'ALT_PKG') { applyPkgPreset(row.altPkg); return; }
+        syncInputsFromParams();
+        recomputeAll();
+      });
+    }
+
+    // Analysis tabs & buttons
+    var aTabs = document.querySelectorAll('[data-bb-ana-tab]');
+    for (i = 0; i < aTabs.length; i++) {
+      (function (b) { b.addEventListener('click', function () { setAnaTab(b.getAttribute('data-bb-ana-tab')); }); })(aTabs[i]);
+    }
+    if ($('bb-btn-run-load')) $('bb-btn-run-load').addEventListener('click', runLoadCurves);
+    if ($('bb-btn-run-sweep')) $('bb-btn-run-sweep').addEventListener('click', runSweep);
+    if ($('bb-btn-run-matrix')) $('bb-btn-run-matrix').addEventListener('click', runMatrix);
+    if ($('bb-sel-sweep-var')) {
+      $('bb-sel-sweep-var').addEventListener('change', function () {
+        var v = this.value;
+        var defaults = { fs: [40, 220, 9], L: [1.5, 10, 8], nPhases: [2, 4, 3], nPar: [1, 4, 4], vL: [12, 36, 7] };
+        var d = defaults[v] || [40, 220, 9];
+        if ($('bb-num-sweep-min')) $('bb-num-sweep-min').value = d[0];
+        if ($('bb-num-sweep-max')) $('bb-num-sweep-max').value = d[1];
+        if ($('bb-num-sweep-steps')) $('bb-num-sweep-steps').value = d[2];
+      });
+    }
+    if ($('bb-matrix-body')) {
+      $('bb-matrix-body').addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-apply-matrix]');
+        if (!btn || !state.matrixData) return;
+        var row = state.matrixData[parseInt(btn.getAttribute('data-apply-matrix'), 10)];
+        if (!row) return;
+        state.params.nPhases = row.nPhases;
+        applyPkgPreset(row.pkg);
+      });
+    }
+
+    // Buck/Boost formula modal close
+    if ($('bb-btn-close-modal')) {
+      $('bb-btn-close-modal').addEventListener('click', function () {
+        if ($('bb-formula-modal')) $('bb-formula-modal').classList.add('hidden');
+      });
+    }
+    if ($('bb-formula-modal')) {
+      $('bb-formula-modal').addEventListener('click', function (e) {
+        if (e.target === $('bb-formula-modal')) $('bb-formula-modal').classList.add('hidden');
+      });
+    }
+  }
+
+  function bootstrap() {
+    try {
+      var savedH = parseFloat(global.localStorage.getItem('bb_topo_height'));
+      if (isFinite(savedH) && savedH >= 250 && savedH <= 650) state.topoHeight = Math.round(savedH);
+    } catch (e) { /* ignore */ }
+
+    state.params = BBPresets.createParams(state.activePresetId);
+    populatePresets();
+    populateDeviceSelects();
+    BBTopology.init('bb-topology-container', function (sw) {
+      state.selectedSwitch = sw;
+      populateSwitchPills();
+      setWaveTab('device');
+    });
+    applyTopoHeight(state.topoHeight, false);
+    syncInputsFromParams();
+    wireEvents();
+    state.sol = BBPhysics.solveOperatingPoint(state.params);
+
+    if (DABCyclo.activeBranch === 'buckboost') {
+      switchBranch('buckboost');
+    }
+  }
+
+  DABCyclo.BBApp = {
+    switchBranch: switchBranch,
+    redraw: function () {
+      applyTopoHeight(state.topoHeight, false);
+      renderAll();
+      if (state.loadData && state.activeAnaTab === 'load') BBAnalysis.renderLoadEffChart($('bb-canvas-load-eff'), state.loadData, state.loadHoverIdx);
+      if (state.sweepData && state.activeAnaTab === 'sweep') BBAnalysis.renderSweepChart($('bb-canvas-sweep'), state.sweepData, null);
+    },
+    exportJson: exportJson,
+    togglePlayHf: togglePlayHf
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootstrap);
+  } else {
+    bootstrap();
+  }
+})(window);

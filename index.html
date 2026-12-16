@@ -10,14 +10,20 @@
   <!-- Header -->
   <header class="app-header">
     <div class="brand-block">
-      <div class="brand-badge">DAB</div>
+      <div class="brand-badge" id="main-brand-badge">DAB</div>
       <div>
-        <h1 class="brand-title">副边谐振型全桥 DAB 周波变换器交互式研究平台</h1>
-        <div class="brand-sub">Secondary-Series-Resonant DAB Cycloconverter · 双向励磁切换、12管状态与实时电流路径</div>
+        <h1 class="brand-title" id="main-brand-title">副边谐振型全桥 DAB 周波变换器交互式研究平台</h1>
+        <div class="brand-sub" id="main-brand-sub">Secondary-Series-Resonant DAB Cycloconverter · 双向励磁切换、12管状态与实时电流路径</div>
       </div>
     </div>
 
+    <div class="branch-switcher" role="tablist" aria-label="拓扑分支切换">
+      <button class="branch-btn active" id="branch-btn-dab" type="button">DAB 周波变换器</button>
+      <button class="branch-btn" id="branch-btn-bb" type="button">双向交错 Buck / Boost</button>
+    </div>
+
     <div class="preset-strip" id="preset-strip"></div>
+    <div class="preset-strip hidden" id="bb-preset-strip"></div>
 
     <div class="header-actions">
       <span class="status-pill" id="op-status-pill">正常运行 · ZVS</span>
@@ -27,7 +33,7 @@
     </div>
   </header>
 
-  <div class="workspace-layout">
+  <div class="workspace-layout" id="workspace-dab">
     <!-- Left Parameter Sidebar -->
     <aside class="sidebar">
       <div class="sidebar-tabs">
@@ -1267,6 +1273,758 @@
     </main>
   </div>
 
+  <!-- Bidirectional Interleaved Buck / Boost Branch Workspace -->
+  <div class="workspace-layout hidden" id="workspace-bb">
+    <!-- Left Parameter Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-tabs" id="bb-sidebar-tabs">
+        <button class="sidebar-tab-btn active" data-bb-side-tab="port" type="button">端口与控制</button>
+        <button class="sidebar-tab-btn" data-bb-side-tab="device" type="button">100V MOS器件</button>
+        <button class="sidebar-tab-btn" data-bb-side-tab="passives" type="button">电感/采样/电容</button>
+      </div>
+
+      <!-- BB Tab 1: Port, Interleaving & Control Mode -->
+      <div class="sidebar-scroll" id="bb-side-pane-port">
+        <div class="param-group">
+          <div class="param-group-title">功率流向与端口参数</div>
+          <div class="seg-control">
+            <button class="seg-btn active" id="bb-mode-boost" type="button">Boost (19.2V → 50V)</button>
+            <button class="seg-btn" id="bb-mode-buck" type="button">Buck (50V → 19.2V)</button>
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">低压侧电压 VL</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="bb-num-vl" type="number" min="8" max="75" step="0.1" value="19.2">
+                <span class="param-unit">V</span>
+              </div>
+            </div>
+            <input class="param-slider" id="bb-rng-vl" type="range" min="10" max="60" step="0.2" value="19.2">
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">高压侧电压 VH</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="bb-num-vh" type="number" min="20" max="90" step="0.5" value="50">
+                <span class="param-unit">V</span>
+              </div>
+            </div>
+            <input class="param-slider" id="bb-rng-vh" type="range" min="24" max="85" step="0.5" value="50">
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">传输功率 Pout</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="bb-num-pout" type="number" min="100" max="8000" step="50" value="4000">
+                <span class="param-unit">W</span>
+              </div>
+            </div>
+            <input class="param-slider" id="bb-rng-pout" type="range" min="100" max="6000" step="50" value="4000">
+          </div>
+
+          <div class="readout-grid">
+            <div class="mini-stat">
+              <span>低压侧总电流 IL,tot</span>
+              <strong id="bb-stat-il">+208.3 A</strong>
+            </div>
+            <div class="mini-stat">
+              <span>高压侧总电流 IH,tot</span>
+              <strong id="bb-stat-ih">+80.0 A</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="param-group">
+          <div class="param-group-title">多相交错并联与电感参数</div>
+          <div class="seg-control bb-phase-seg" id="bb-phase-group">
+            <button class="seg-btn" data-bb-ph="2" type="button">2 路交错</button>
+            <button class="seg-btn" data-bb-ph="3" type="button">3 路交错</button>
+            <button class="seg-btn active" data-bb-ph="4" type="button">4 路交错</button>
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">单相电感 L</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="bb-num-l" type="number" min="0.4" max="50" step="0.1" value="4.7">
+                <span class="param-unit">µH</span>
+              </div>
+            </div>
+            <input class="param-slider" id="bb-rng-l" type="range" min="0.5" max="20" step="0.1" value="4.7">
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">开关死区时间 td</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="bb-num-td" type="number" min="10" max="400" step="5" value="60">
+                <span class="param-unit">ns</span>
+              </div>
+            </div>
+            <input class="param-slider" id="bb-rng-td" type="range" min="10" max="300" step="5" value="60">
+          </div>
+        </div>
+
+        <div class="param-group">
+          <div class="param-group-title">控制模式与优化策略</div>
+          <div class="bb-ctrl-grid" id="bb-ctrl-group">
+            <button class="opt-btn active" data-bb-ctrl="CCM" type="button">CCM 定频</button>
+            <button class="opt-btn" data-bb-ctrl="TCM" type="button">TCM 软开关</button>
+            <button class="opt-btn" data-bb-ctrl="OPT_EFF" type="button">★ 最优效率</button>
+          </div>
+
+          <div class="param-row" id="bb-row-fs">
+            <div class="param-label-line">
+              <span class="param-label">CCM 开关频率 fs</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="bb-num-fs" type="number" min="15" max="400" step="2" value="100">
+                <span class="param-unit">kHz</span>
+              </div>
+            </div>
+            <input class="param-slider" id="bb-rng-fs" type="range" min="20" max="300" step="2" value="100">
+          </div>
+
+          <div class="fs-range-row" id="bb-row-fs-bounds">
+            <span>变频范围 (kHz):</span>
+            <div class="param-input-wrap">
+              <input class="param-num" id="bb-num-fs-min" type="number" min="10" max="200" step="2" value="20" style="width:54px">
+              <span>~</span>
+              <input class="param-num" id="bb-num-fs-max" type="number" min="30" max="400" step="5" value="250" style="width:54px">
+            </div>
+          </div>
+
+          <div id="bb-tcm-opts" class="hidden" style="margin-top:8px;">
+            <div class="param-row">
+              <div class="param-label-line">
+                <span class="param-label">TCM 反向 ZVS 电流裕量</span>
+                <div class="param-input-wrap">
+                  <input class="param-num" id="bb-num-irev" type="number" min="0" max="20" step="0.5" value="3.0">
+                  <span class="param-unit">A</span>
+                </div>
+              </div>
+              <input class="param-slider" id="bb-rng-irev" type="range" min="0" max="15" step="0.5" value="3.0">
+            </div>
+          </div>
+
+          <div id="bb-opt-opts" class="hidden" style="margin-top:8px;">
+            <label class="checkbox-line">
+              <input type="checkbox" id="bb-chk-shed" checked>
+              <span>允许自动切相 (1 ~ N相动态投入)</span>
+            </label>
+            <label class="checkbox-line">
+              <input type="checkbox" id="bb-chk-opt-tcm" checked>
+              <span>允许在 CCM 与 TCM 间自动择优</span>
+            </label>
+          </div>
+
+          <div class="opt-banner" id="bb-opt-banner">当前控制: CCM 定频交错 (100.0 kHz)</div>
+        </div>
+      </div>
+
+      <!-- BB Tab 2: 100V MOSFET Devices (TOLT / DFN5x6) + Thermal -->
+      <div class="sidebar-scroll hidden" id="bb-side-pane-device">
+        <div class="param-group">
+          <div class="param-group-title">100V MOSFET 封装快速选择</div>
+          <div class="seg-control" style="margin-bottom:8px;">
+            <button class="seg-btn active" id="bb-pkg-tolt" type="button">100V TOLT (默认顶部散热)</button>
+            <button class="seg-btn" id="bb-pkg-dfn56" type="button">100V DFN5×6 (可选)</button>
+          </div>
+
+          <label class="checkbox-line" style="margin-bottom:8px;">
+            <input type="checkbox" id="bb-chk-link-dev" checked>
+            <span>上下管 QH / QL 共用同一型号器件</span>
+          </label>
+
+          <div class="param-group-title" style="margin-top:6px;">上管 QH 器件型号与参数</div>
+          <div class="dev-select-row">
+            <select class="param-select" id="bb-sel-qh"></select>
+            <button type="button" class="btn-mini" id="bb-btn-save-qh">存为备用</button>
+            <button type="button" class="btn-mini hidden" id="bb-btn-del-qh">删除</button>
+          </div>
+          <div class="dropzone" id="bb-drop-mos">
+            <input type="file" id="bb-file-mos" accept=".pdf,.txt,.csv,.json,.html" hidden>
+            <div class="dropzone-main">📄 拖入 100V MOS 规格书 (PDF/TXT) 或 <span>点击导入</span></div>
+            <div class="drop-status" id="bb-status-drop">自动解析参数并存入 100V Buck/Boost 器件库</div>
+          </div>
+
+          <div class="mag-grid-2">
+            <label class="mag-cell"><span>QH 并联管数</span><input class="param-num" id="bb-num-npar-h" type="number" min="1" max="6" step="1" value="2"></label>
+            <label class="mag-cell"><span>QL 并联管数</span><input class="param-num" id="bb-num-npar-l" type="number" min="1" max="6" step="1" value="2"></label>
+            <label class="mag-cell"><span>QH Rds25 (mΩ)</span><input class="param-num" id="bb-num-qh-rds" type="number" min="0.2" max="50" step="0.1" value="1.4"></label>
+            <label class="mag-cell"><span>QH Coss (pF)</span><input class="param-num" id="bb-num-qh-coss" type="number" min="50" max="10000" step="20" value="1550"></label>
+            <label class="mag-cell"><span>QH tr / tf (ns)</span>
+              <div style="display:flex; gap:4px;">
+                <input class="param-num" id="bb-num-qh-tr" type="number" min="2" max="150" step="1" value="16" style="width:50%">
+                <input class="param-num" id="bb-num-qh-tf" type="number" min="2" max="150" step="1" value="13" style="width:50%">
+              </div>
+            </label>
+            <label class="mag-cell"><span>QH Qrr / Qg (nC)</span>
+              <div style="display:flex; gap:4px;">
+                <input class="param-num" id="bb-num-qh-qrr" type="number" min="0" max="500" step="2" value="78" style="width:50%">
+                <input class="param-num" id="bb-num-qh-qg" type="number" min="2" max="500" step="2" value="118" style="width:50%">
+              </div>
+            </label>
+            <label class="mag-cell"><span>QH Vf (V)</span><input class="param-num" id="bb-num-qh-vf" type="number" min="0.3" max="4" step="0.05" value="0.85"></label>
+            <label class="mag-cell"><span>Vgs 驱动 (V)</span><input class="param-num" id="bb-num-qh-vgs" type="number" min="4" max="20" step="0.5" value="10"></label>
+          </div>
+
+          <div id="bb-ql-custom-box" class="hidden" style="margin-top:8px;">
+            <div class="param-group-title">下管 QL 独立型号与参数</div>
+            <div class="dev-select-row">
+              <select class="param-select" id="bb-sel-ql"></select>
+            </div>
+            <div class="mag-grid-2">
+              <label class="mag-cell"><span>QL Rds25 (mΩ)</span><input class="param-num" id="bb-num-ql-rds" type="number" min="0.2" max="50" step="0.1" value="1.4"></label>
+              <label class="mag-cell"><span>QL Coss (pF)</span><input class="param-num" id="bb-num-ql-coss" type="number" min="50" max="10000" step="20" value="1550"></label>
+              <label class="mag-cell"><span>QL Qrr (nC)</span><input class="param-num" id="bb-num-ql-qrr" type="number" min="0" max="500" step="2" value="78"></label>
+              <label class="mag-cell"><span>QL Qg (nC)</span><input class="param-num" id="bb-num-ql-qg" type="number" min="2" max="500" step="2" value="118"></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="param-group">
+          <div class="param-group-title">ZVS 非线性 Coss 模型与电-热耦合</div>
+          <label class="checkbox-line" style="margin-bottom:8px;">
+            <input type="checkbox" id="bb-chk-nlzvs" checked>
+            <span>启用 L–Coss(V) 死区谐振与非线性结电容积分</span>
+          </label>
+          <div class="seg-control" style="margin-bottom:8px;">
+            <button class="seg-btn active" id="bb-therm-manual" type="button">手动固定结温</button>
+            <button class="seg-btn" id="bb-therm-coupled" type="button">电-热闭环迭代</button>
+          </div>
+          <div id="bb-pane-therm-manual">
+            <div class="param-row">
+              <div class="param-label-line">
+                <span class="param-label">统一结温 Tj</span>
+                <div class="param-input-wrap">
+                  <input class="param-num" id="bb-num-tj" type="number" min="25" max="150" step="5" value="85">
+                  <span class="param-unit">°C</span>
+                </div>
+              </div>
+              <input class="param-slider" id="bb-rng-tj" type="range" min="25" max="150" step="5" value="85">
+            </div>
+          </div>
+          <div id="bb-pane-therm-coupled" class="hidden">
+            <div class="mag-grid-2">
+              <label class="mag-cell"><span>环境 Tamb (°C)</span><input class="param-num" id="bb-num-tamb" type="number" min="-20" max="85" step="5" value="40"></label>
+              <label class="mag-cell"><span>散热器 Rth,hs</span><input class="param-num" id="bb-num-rth-hs" type="number" min="0.05" max="5" step="0.05" value="0.35"></label>
+              <label class="mag-cell"><span>QH Rth,j-hs</span><input class="param-num" id="bb-num-rth-h" type="number" min="0.1" max="5" step="0.05" value="0.45"></label>
+              <label class="mag-cell"><span>QL Rth,j-hs</span><input class="param-num" id="bb-num-rth-l" type="number" min="0.1" max="5" step="0.05" value="0.45"></label>
+              <label class="mag-cell"><span>电感 Rth,ind</span><input class="param-num" id="bb-num-rth-ind" type="number" min="0.2" max="10" step="0.1" value="1.8"></label>
+            </div>
+            <div class="thermal-live-grid" id="bb-thermal-live"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BB Tab 3: Inductor Magnetics, 0.3mOhm Shunt & Input/Output Electrolytic Capacitors -->
+      <div class="sidebar-scroll hidden" id="bb-side-pane-passives">
+        <div class="param-group">
+          <div class="param-group-title">电感电流采样电阻 (位于电感后方 VL 侧)</div>
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">每相采样电阻 Rshunt</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="bb-num-shunt" type="number" min="0.05" max="5" step="0.05" value="0.30">
+                <span class="param-unit">mΩ</span>
+              </div>
+            </div>
+          </div>
+          <div class="readout-grid">
+            <div class="mini-stat">
+              <span>单相直流采样压降</span>
+              <strong id="bb-stat-vsense-dc">15.6 mV</strong>
+            </div>
+            <div class="mini-stat">
+              <span>总采样电阻损耗</span>
+              <strong id="bb-stat-pshunt">3.30 W</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="param-group">
+          <div class="param-group-title">输入/输出电解电容与母排</div>
+          <div class="mag-subbox">
+            <div class="mag-sub-title">低压侧电解电容组 CL (19.2V侧)</div>
+            <div class="mag-grid-2">
+              <label class="mag-cell"><span>单颗容值 (µF)</span><input class="param-num" id="bb-num-cl-uf" type="number" min="100" max="10000" step="100" value="1000"></label>
+              <label class="mag-cell"><span>并联颗数</span><input class="param-num" id="bb-num-cl-cnt" type="number" min="1" max="24" step="1" value="6"></label>
+              <label class="mag-cell"><span>单颗 ESR (mΩ)</span><input class="param-num" id="bb-num-cl-esr" type="number" min="1" max="200" step="1" value="24"></label>
+              <label class="mag-cell"><span>单颗额定纹波 (A)</span><input class="param-num" id="bb-num-cl-irip" type="number" min="0.5" max="20" step="0.5" value="3.5"></label>
+            </div>
+          </div>
+          <div class="mag-subbox">
+            <div class="mag-sub-title">高压侧电解电容组 CH (50V侧)</div>
+            <div class="mag-grid-2">
+              <label class="mag-cell"><span>单颗容值 (µF)</span><input class="param-num" id="bb-num-ch-uf" type="number" min="100" max="10000" step="100" value="680"></label>
+              <label class="mag-cell"><span>并联颗数</span><input class="param-num" id="bb-num-ch-cnt" type="number" min="1" max="24" step="1" value="6"></label>
+              <label class="mag-cell"><span>单颗 ESR (mΩ)</span><input class="param-num" id="bb-num-ch-esr" type="number" min="1" max="200" step="1" value="28"></label>
+              <label class="mag-cell"><span>单颗额定纹波 (A)</span><input class="param-num" id="bb-num-ch-irip" type="number" min="0.5" max="20" step="0.5" value="3.2"></label>
+            </div>
+          </div>
+          <div class="mag-grid-2">
+            <label class="mag-cell"><span>低压母排 Rbus,L (mΩ)</span><input class="param-num" id="bb-num-rbus-l" type="number" min="0" max="5" step="0.05" value="0.15"></label>
+            <label class="mag-cell"><span>高压母排 Rbus,H (mΩ)</span><input class="param-num" id="bb-num-rbus-h" type="number" min="0" max="5" step="0.05" value="0.30"></label>
+          </div>
+        </div>
+
+        <div class="param-group">
+          <div class="param-group-title">储能电感 Lk 磁芯与绕组 (铁损 iGSE + 铜损 Dowell)</div>
+          <div class="mag-subbox">
+            <div class="core-select-grid">
+              <label class="mag-cell"><span>材料类型</span><select class="param-select" id="bb-sel-core-cat"></select></label>
+              <label class="mag-cell"><span>生产厂家</span><select class="param-select" id="bb-sel-core-vendor"></select></label>
+              <label class="mag-cell"><span>材料牌号</span><select class="param-select" id="bb-sel-core-grade"></select></label>
+            </div>
+            <div class="core-actions-row">
+              <button type="button" class="btn-mini" id="bb-btn-add-core">+ 新建磁芯材料</button>
+            </div>
+            <div class="mag-grid-2">
+              <label class="mag-cell"><span>Ae (mm²)</span><input class="param-num" id="bb-num-ae" type="number" min="10" max="5000" step="5" value="220"></label>
+              <label class="mag-cell"><span>Ve (mm³)</span><input class="param-num" id="bb-num-ve" type="number" min="500" max="500000" step="500" value="24000"></label>
+              <label class="mag-cell"><span>Le (mm)</span><input class="param-num" id="bb-num-le" type="number" min="10" max="1000" step="1" value="109"></label>
+              <label class="mag-cell"><span>匝数 N</span><input class="param-num" id="bb-num-turns" type="number" min="1" max="100" step="1" value="5"></label>
+            </div>
+            <div class="mag-grid-4">
+              <label class="mag-cell"><span>k</span><input class="param-num" id="bb-num-stein-k" type="number" min="0.1" max="500" step="0.5" value="24.5"></label>
+              <label class="mag-cell"><span>α</span><input class="param-num" id="bb-num-stein-a" type="number" min="0.2" max="3" step="0.02" value="1.42"></label>
+              <label class="mag-cell"><span>β</span><input class="param-num" id="bb-num-stein-b" type="number" min="0.5" max="4" step="0.05" value="2.68"></label>
+              <label class="mag-cell"><span>Bsat (T)</span><input class="param-num" id="bb-num-bsat" type="number" min="0.05" max="2.5" step="0.01" value="0.41"></label>
+            </div>
+          </div>
+          <div class="mag-subbox">
+            <div class="mag-sub-title">Lk 绕组铜线 <span class="mag-live-badge" id="bb-badge-ind-cu">Rdc=0.6mΩ</span></div>
+            <div class="mag-grid-2">
+              <label class="mag-cell"><span>铜线类型</span>
+                <select class="param-select" id="bb-sel-wire">
+                  <option value="flat">扁铜线</option>
+                  <option value="litz">利兹线</option>
+                  <option value="round">圆铜线</option>
+                  <option value="pcb">PCB铜箔</option>
+                </select>
+              </label>
+              <label class="mag-cell"><span>温度 Tcu (°C)</span><input class="param-num" id="bb-num-tcu" type="number" min="20" max="180" step="5" value="90"></label>
+              <label class="mag-cell"><span>截面积 Scu (mm²)</span><input class="param-num" id="bb-num-scu" type="number" min="0.2" max="200" step="0.5" value="12.0"></label>
+              <label class="mag-cell"><span>长度 Lcu (m)</span><input class="param-num" id="bb-num-lcu" type="number" min="0.05" max="20" step="0.02" value="0.42"></label>
+              <label class="mag-cell"><span>厚/股径 (mm)</span><input class="param-num" id="bb-num-dim" type="number" min="0.02" max="5" step="0.02" value="0.50"></label>
+              <label class="mag-cell"><span>等效层数 m</span><input class="param-num" id="bb-num-layers" type="number" min="0.5" max="20" step="0.5" value="1.5"></label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Buck/Boost Workbench -->
+    <main class="main-content">
+      <!-- Quick Operating Point Bar -->
+      <section class="op-debug-bar">
+        <div class="op-field">
+          <label for="bb-op-mode">功率流向</label>
+          <select id="bb-op-mode" class="op-select">
+            <option value="boost">Boost 升压 (VL → VH)</option>
+            <option value="buck">Buck 降压 (VH → VL)</option>
+          </select>
+        </div>
+        <div class="op-field">
+          <label for="bb-op-ctrl">控制策略</label>
+          <select id="bb-op-ctrl" class="op-select">
+            <option value="CCM">CCM 定频交错</option>
+            <option value="TCM">TCM 变频 ZVS</option>
+            <option value="OPT_EFF">★ 最优效率控制</option>
+          </select>
+        </div>
+        <div class="op-field">
+          <label for="bb-op-phases">交错路数</label>
+          <select id="bb-op-phases" class="op-select">
+            <option value="2">2 相交错</option>
+            <option value="3">3 相交错</option>
+            <option value="4" selected>4 相交错</option>
+          </select>
+        </div>
+        <div class="op-field">
+          <label for="bb-op-pkg">MOS 封装</label>
+          <select id="bb-op-pkg" class="op-select">
+            <option value="TOLT">100V TOLT</option>
+            <option value="DFN5x6">100V DFN5×6</option>
+          </select>
+        </div>
+        <div class="op-field">
+          <label for="bb-op-pout">功率 P</label>
+          <div class="op-input-unit">
+            <input type="number" id="bb-op-pout" class="op-num" step="50" min="100" max="8000" value="4000">
+            <span>W</span>
+          </div>
+        </div>
+        <span class="bb-sense-pill" id="bb-shunt-pill">0.3mΩ 采样 · Vs=15.6mV</span>
+      </section>
+
+      <!-- 6 KPI Cards -->
+      <section class="kpi-strip">
+        <div class="kpi-card">
+          <div class="kpi-label">传输效率 / 有效控制</div>
+          <div class="kpi-value" id="bb-kpi-eff">98.12%</div>
+          <div class="kpi-sub" id="bb-kpi-eff-sub">CCM · 4相 · 100.0 kHz</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">整机总损耗 Ploss</div>
+          <div class="kpi-value" id="bb-kpi-loss">76.6 W</div>
+          <div class="kpi-sub" id="bb-kpi-loss-sub">MOS 42W · 电感 24W · 采样+电容 10W</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">单相电感电流 (均值 / 纹波)</div>
+          <div class="kpi-value" id="bb-kpi-il">+52.1 A</div>
+          <div class="kpi-sub" id="bb-kpi-il-sub">谷~峰: +39.5 ~ +64.7 A (ΔIL=25.2A)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">交错纹波对消与电容纹波</div>
+          <div class="kpi-value" id="bb-kpi-cancel">K = 0.285</div>
+          <div class="kpi-sub" id="bb-kpi-cancel-sub">iCH,rms=32.5A · ΔVH=95mV</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">上/下管 ZVS 软开关状态</div>
+          <div class="kpi-value" id="bb-kpi-zvs">QH:ZVS / QL:硬</div>
+          <div class="kpi-sub" id="bb-kpi-zvs-sub">死区 td=60ns · 占空比 D=38.4%</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">0.3mΩ 采样信号与最高结温</div>
+          <div class="kpi-value" id="bb-kpi-sense">15.6 mV</div>
+          <div class="kpi-sub" id="bb-kpi-sense-sub">Pshunt=3.3W · Tj,max=85°C</div>
+        </div>
+      </section>
+
+      <!-- Interactive Topology Card -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">多相交错双向 Buck / Boost 主拓扑、0.3mΩ采样与实时导通路径</h2>
+          <div class="card-controls">
+            <div class="topo-size-ctrl">
+              <span>拓扑高度</span>
+              <input type="range" id="bb-rng-topo-height" min="250" max="650" step="10" value="380">
+              <span class="mono" id="bb-lbl-topo-height">380px</span>
+              <button type="button" class="btn-mini" id="bb-btn-topo-reset">还原</button>
+            </div>
+            <div class="legend-strip">
+              <span><i class="leg-dot" style="background:#10b981"></i>正向导通</span>
+              <span><i class="leg-dot" style="background:#06b6d4"></i>同步导通</span>
+              <span><i class="leg-dot" style="background:#f97316"></i>体二极管续流</span>
+              <span><i class="leg-dot" style="background:#475569"></i>关断</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="topo-wrap">
+          <div class="topo-viewport" id="bb-topo-viewport">
+            <div id="bb-topology-container"></div>
+          </div>
+        </div>
+
+        <div class="topo-footer">
+          <div class="scrubber-bar">
+            <div class="play-group">
+              <button class="play-btn" id="bb-btn-play-hf" type="button">▶ 高频慢放 (2Ts)</button>
+              <button class="step-btn" id="bb-btn-hf-prev" type="button">◀ 上一拍</button>
+              <button class="step-btn" id="bb-btn-hf-next" type="button">下一拍 ▶</button>
+            </div>
+            <span class="mono" style="font-size:12px; color:var(--text-muted)">τ = t / Ts:</span>
+            <input class="scrubber-slider" id="bb-rng-tau" type="range" min="0" max="1.998" step="0.004" value="0.18">
+            <span class="mono" id="bb-lbl-tau-readout" style="font-size:12px; min-width:142px; text-align:right">0.180 Ts (1.80 µs)</span>
+          </div>
+          <div class="path-trace-box" id="bb-path-trace"></div>
+          <div class="mode-strip" id="bb-mode-strip"></div>
+        </div>
+      </section>
+
+      <!-- Waveforms & PWM Timeline -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">多相电感电流、0.3mΩ采样、电解电容纹波与开关波形 (2Ts)</h2>
+          <div class="card-controls">
+            <div class="tab-bar">
+              <button class="tab-btn active" data-bb-wave-tab="hf" type="button">多相波形与 PWM 时序</button>
+              <button class="tab-btn" data-bb-wave-tab="device" type="button">单管 Vds / Id 详析</button>
+              <button class="tab-btn" data-bb-wave-tab="ripple" type="button">2/3/4相纹波对消曲线 K(D)</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="bb-wave-pane-hf">
+          <div style="display:flex; gap:14px; flex-wrap:wrap; margin-bottom:8px; align-items:center;">
+            <label class="checkbox-line"><input type="checkbox" id="bb-chk-show-itot" checked><span>叠加总电流 iL_tot</span></label>
+            <label class="checkbox-line"><input type="checkbox" id="bb-chk-show-vsense" checked><span>叠加 0.3mΩ 采样电压 vsense1</span></label>
+            <label class="checkbox-line"><input type="checkbox" id="bb-chk-show-dv"><span>叠加高压电容纹波 ΔvCH</span></label>
+            <span style="font-size:11.5px; color:var(--text-dim); margin-left:auto;">提示：点击或拖动示波器游标可实时观察各相导通路径</span>
+          </div>
+          <div class="wave-split-grid">
+            <div class="wave-split-pane" id="bb-hf-scope-pane">
+              <div class="wave-split-title">多相电感电流、桥臂电压与电解电容电流 (2Ts)</div>
+              <div class="canvas-box">
+                <canvas id="bb-canvas-hf-scope" class="canvas-hf"></canvas>
+              </div>
+              <div id="bb-hf-tooltip" class="scope-tooltip hidden"></div>
+            </div>
+            <div class="wave-split-pane">
+              <div class="wave-split-title">各相上下管 PWM 驱动与导通状态时序 (2Ts)</div>
+              <div class="canvas-box">
+                <canvas id="bb-canvas-pwm-states" class="canvas-states"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="bb-wave-pane-device" class="hidden">
+          <div class="sw-pill-bar" id="bb-sw-pill-bar"></div>
+          <div class="scope-wrap" id="bb-dev-scope-pane">
+            <div class="canvas-box">
+              <canvas id="bb-canvas-dev-inspector" class="canvas-inspector"></canvas>
+            </div>
+            <div id="bb-dev-tooltip" class="scope-tooltip hidden"></div>
+          </div>
+          <div class="inspector-summary" id="bb-inspector-summary"></div>
+        </div>
+
+        <div id="bb-wave-pane-ripple" class="hidden">
+          <div class="scope-wrap" id="bb-ripple-pane">
+            <div class="canvas-box">
+              <canvas id="bb-canvas-ripple-curves" class="canvas-line"></canvas>
+            </div>
+            <div id="bb-ripple-tooltip" class="scope-tooltip hidden"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Losses Breakdown & Strategy Comparison -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">器件损耗分解、控制策略对比与 ZVS 定量评估</h2>
+        </div>
+
+        <div class="loss-charts-grid">
+          <div class="loss-chart-panel">
+            <div class="loss-chart-title">子系统损耗占比与整机效率</div>
+            <canvas id="bb-canvas-loss-donut" class="canvas-loss"></canvas>
+          </div>
+          <div class="loss-chart-panel">
+            <div class="loss-chart-title">物理机制损耗分解 (导通 / 开关 / 铁铜损 / 采样 / 电容)</div>
+            <canvas id="bb-canvas-loss-mech" class="canvas-loss"></canvas>
+          </div>
+        </div>
+
+        <div class="compare-head">
+          <h3 class="sub-section-title" style="margin:0;">控制模式与封装横向对比 (点击任一行直接应用)</h3>
+          <button class="btn-outline" id="bb-btn-compare" type="button">一键对比 CCM / TCM / 最优效率 / 封装</button>
+        </div>
+        <div class="table-scroll" style="margin-bottom:14px;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>控制 / 封装策略</th>
+                <th>整机效率 η</th>
+                <th>总损耗 (W)</th>
+                <th>运行频率 &amp; 相数</th>
+                <th>单相电流峰谷 (ΔIL)</th>
+                <th>总纹波 (K_cancel)</th>
+                <th>QH / QL ZVS</th>
+              </tr>
+            </thead>
+            <tbody id="bb-compare-body">
+              <tr><td colspan="7" style="text-align:center; color:var(--text-dim);">点击上方按钮并行对比当前工况下的 CCM、TCM、最优效率与 TOLT/DFN5×6 封装表现</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="loss-cat-strip" id="bb-loss-cat-strip"></div>
+        <div class="diag-stress-strip" id="bb-diag-stress-strip"></div>
+
+        <div class="loss-section-head">
+          <h3 class="sub-section-title" style="margin:0;">① MOSFET 半桥损耗明细 (点击行展开计算公式)</h3>
+          <button class="btn-outline" id="bb-btn-toggle-exp" type="button">展开全部计算过程</button>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>开关器件</th>
+                <th>导通 (单相/总 W)</th>
+                <th>开通 (单相/总 W)</th>
+                <th>关断 (单相/总 W)</th>
+                <th>体二极管 (单相/总 W)</th>
+                <th>门极驱动 (W)</th>
+                <th>合计 (W)</th>
+                <th>占比</th>
+                <th>状态</th>
+              </tr>
+            </thead>
+            <tbody id="bb-loss-mos-body"></tbody>
+          </table>
+        </div>
+
+        <h3 class="sub-section-title">② 储能电感 Lk 磁芯铁损 (iGSE) 与绕组铜损 (DC+Dowell)</h3>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>磁件子项</th>
+                <th>材料 / 绕组参数</th>
+                <th>频率 / Rdc</th>
+                <th>磁密 / 电流应力</th>
+                <th>ki / FR,eff</th>
+                <th>总损耗 (W)</th>
+                <th>占比</th>
+              </tr>
+            </thead>
+            <tbody id="bb-loss-mag-body"></tbody>
+          </table>
+        </div>
+
+        <h3 class="sub-section-title">③ 0.3mΩ 采样电阻、输入/输出电解电容与母排损耗</h3>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>无源/采样器件</th>
+                <th>规格参数</th>
+                <th>阻值 / ESR</th>
+                <th>电流有效值 / 信号</th>
+                <th>总损耗 (W)</th>
+                <th>占比</th>
+              </tr>
+            </thead>
+            <tbody id="bb-loss-pass-body"></tbody>
+          </table>
+        </div>
+
+        <h3 class="sub-section-title">④ 开关瞬态与死区 ZVS 软开关判据</h3>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>器件</th>
+                <th>阻断电压 VH</th>
+                <th>沟道 RMS</th>
+                <th>死区驱动电流 Idrv</th>
+                <th>开通残压 Vrem</th>
+                <th>电感能量 / 需求 (Eind/Ereq)</th>
+                <th>开通状态</th>
+              </tr>
+            </thead>
+            <tbody id="bb-zvs-table-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Deep Engineering Analysis -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">深度工程分析：全负载效率对比、参数扫参与 2/3/4相 × TOLT/DFN5×6 选型矩阵</h2>
+          <div class="card-controls">
+            <div class="tab-bar">
+              <button class="tab-btn active" data-bb-ana-tab="load" type="button">全负载效率 (CCM vs TCM vs 最优)</button>
+              <button class="tab-btn" data-bb-ana-tab="sweep" type="button">参数扫参 (相数/fs/L/并联)</button>
+              <button class="tab-btn" data-bb-ana-tab="matrix" type="button">2/3/4相 × TOLT/DFN5×6 选型矩阵</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="bb-ana-pane-load">
+          <div class="ana-toolbar">
+            <span class="ana-hint">对比 5% ~ 100% 全负载下 CCM、TCM 与最优效率控制曲线（支持自动切相与 CCM/TCM 切换）</span>
+            <button class="btn-primary" id="bb-btn-run-load" type="button">计算全负载效率曲线</button>
+          </div>
+          <div class="scope-wrap" id="bb-load-pane">
+            <div class="canvas-box">
+              <canvas id="bb-canvas-load-eff" class="canvas-ana"></canvas>
+            </div>
+            <div id="bb-load-tooltip" class="scope-tooltip hidden"></div>
+          </div>
+          <div class="table-scroll" style="margin-top:10px;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>负载点</th>
+                  <th>功率 (W)</th>
+                  <th>CCM 效率 / 损耗</th>
+                  <th>TCM 效率 / fs</th>
+                  <th>★ 最优效率 / 损耗</th>
+                  <th>最优策略 (相数/模式/fs)</th>
+                  <th>相对 CCM 降损</th>
+                </tr>
+              </thead>
+              <tbody id="bb-load-eff-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="bb-ana-pane-sweep" class="hidden">
+          <div class="ana-toolbar">
+            <div class="ana-sweep-ctrls">
+              <label>扫参变量
+                <select class="param-select" id="bb-sel-sweep-var" style="width:155px">
+                  <option value="fs">开关频率 fs (kHz)</option>
+                  <option value="L">单相电感 L (µH)</option>
+                  <option value="nPhases">交错相数 (2 / 3 / 4)</option>
+                  <option value="nPar">单管并联数 Npar (1~4)</option>
+                  <option value="vL">低压侧电压 VL (V)</option>
+                </select>
+              </label>
+              <label>范围 <input class="param-num" id="bb-num-sweep-min" type="number" step="1" value="40" style="width:58px"> ~ <input class="param-num" id="bb-num-sweep-max" type="number" step="1" value="220" style="width:58px"></label>
+              <label>点数 <input class="param-num" id="bb-num-sweep-steps" type="number" min="3" max="15" step="1" value="9" style="width:46px"></label>
+            </div>
+            <button class="btn-primary" id="bb-btn-run-sweep" type="button">运行参数扫参</button>
+          </div>
+          <div class="scope-wrap">
+            <div class="canvas-box">
+              <canvas id="bb-canvas-sweep" class="canvas-ana"></canvas>
+            </div>
+          </div>
+          <div class="table-scroll" style="margin-top:10px;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>参数取值</th>
+                  <th>整机效率 η</th>
+                  <th>总损耗 (W)</th>
+                  <th>MOS / 电感 / 电容 (W)</th>
+                  <th>单相 ΔIL (A)</th>
+                  <th>总纹波 (K_cancel)</th>
+                  <th>QH / QL ZVS</th>
+                </tr>
+              </thead>
+              <tbody id="bb-sweep-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="bb-ana-pane-matrix" class="hidden">
+          <div class="ana-toolbar">
+            <span class="ana-hint">在当前控制模式与功率工况下，一键横向评估 2/3/4 相 × TOLT / DFN5×6 封装组合</span>
+            <button class="btn-primary" id="bb-btn-run-matrix" type="button">生成 6 方案选型矩阵</button>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>交错相数</th>
+                  <th>100V MOSFET 封装</th>
+                  <th>整机效率 η</th>
+                  <th>总损耗 (W)</th>
+                  <th>MOS / 电感 / 电容 (W)</th>
+                  <th>单相→总纹波 (K)</th>
+                  <th>CH 纹波电流 (ΔVH)</th>
+                  <th>ZVS 与结温</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="bb-matrix-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
   <!-- Engineering Formulas Modal -->
   <div class="modal-backdrop hidden" id="formula-modal">
     <div class="modal-box">
@@ -1312,6 +2070,39 @@ Pcore = Ve · k · (fs/1000)^α · Bpk^β   (Tr 与 Ls 分别按伏秒积与脉�
         <div class="formula-code">J_smooth = J_loss + w_sm · [180·(ΔD1² + ΔD2²) + 140·(Δfs / Δfs_range)²]
 Burst 宏平均 (|p*| &lt; Pmin): D_burst = |p*| / Pmin ,  P_loss_avg = D_burst · P_loss(Pmin)
 DSP LUT: (P_watt, θg_0..180) ↦ dab_lut_lookup() 双线性插值输出 (D1, D2, Dφ, fs, D_burst)</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Buck/Boost Engineering Formulas Modal -->
+  <div class="modal-backdrop hidden" id="bb-formula-modal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 style="margin:0; font-size:15px;">双向交错并联 Buck / Boost 物理建模与最优控制说明</h3>
+        <button class="btn-outline" id="bb-btn-close-modal" type="button">关闭</button>
+      </div>
+      <div class="formula-block">
+        <h4>1. 稳态伏秒平衡与多相交错纹波对消</h4>
+        <div class="formula-code">DH = VL / VH ,  DL = 1 − DH ,  ΔIL,ph = VL·(1 − DH) / (L·fs)
+K_cancel(D, N) = ΔIL,tot / ΔIL,ph = [(N·D − ⌊N·D⌋)·(1 − (N·D − ⌊N·D⌋))] / [N·D·(1 − D)]</div>
+        <p style="margin:6px 0 0; color:var(--text-muted); font-size:12px;">
+          4路交错在 D=0.25、0.50、0.75 时实现 100% 电感纹波对消；默认 19.2V/50V (D=0.384) 下，K_cancel ≈ 0.285，大幅降低输入/输出电解电容纹波电流应力。
+        </p>
+      </div>
+      <div class="formula-block">
+        <h4>2. L–Coss(V) 非线性死区谐振与 TCM 软开关 (ZVS) 边界</h4>
+        <div class="formula-code">Transition A (QL关→QH开): 需 iL(toff,L) = Imax &gt; 0 ；Transition B (QH关→QL开): 需 −iL(toff,H) = −Imin &gt; 0
+TCM 变频律: fs,TCM = VL·(1 − DH) / [2·L·(|IL,ph| + Irev,min + Imargin)]</div>
+      </div>
+      <div class="formula-block">
+        <h4>3. 0.3 mΩ 电感电流采样、电解电容与磁件损耗</h4>
+        <div class="formula-code">Pshunt = Nact · IL,ph,rms² · Rshunt (Rshunt = 0.3 mΩ, 位于电感后方 VL 侧低 dv/dt 节点)
+Pcap = ICL,rms² · (ESR_L / N_CL) + ICH,rms² · (ESR_H / N_CH)
+PL = Nact · [Pcore(iGSE, DC偏置+ΔB) + Pcu(DC + Dowell交流谐波)]</div>
+      </div>
+      <div class="formula-block">
+        <h4>4. 最优效率控制 (OPT_EFF)</h4>
+        <div class="formula-code">min_{Nact ∈ [1..Nph], Mode ∈ {CCM, TCM}, fs ∈ [fs,min, fs,max]} [ P_MOS + P_ind + P_cap + P_shunt + P_bus ]</div>
       </div>
     </div>
   </div>
@@ -1403,5 +2194,12 @@ DSP LUT: (P_watt, θg_0..180) ↦ dab_lut_lookup() 双线性插值输出 (D1, D2
   <script src="js/losses.js"></script>
   <script src="js/analysis.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/bb-presets.js"></script>
+  <script src="js/bb-physics.js"></script>
+  <script src="js/bb-topology.js"></script>
+  <script src="js/bb-waveforms.js"></script>
+  <script src="js/bb-losses.js"></script>
+  <script src="js/bb-analysis.js"></script>
+  <script src="js/bb-app.js"></script>
 </body>
 </html>

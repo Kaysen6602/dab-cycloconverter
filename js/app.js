@@ -2,6 +2,8 @@
   'use strict';
 
   var DABCyclo = global.DABCyclo = global.DABCyclo || {};
+  DABCyclo.activeBranch = (global.location && global.location.hash === '#buckboost') ? 'buckboost' : 'dab';
+  DABCyclo.AppModalHooks = DABCyclo.AppModalHooks || { onMosImport: null, onCoreMaterial: null };
   var Presets = DABCyclo.Presets;
   var Physics = DABCyclo.Physics;
   var Topology = DABCyclo.Topology;
@@ -1486,11 +1488,18 @@
     // MOSFET Datasheet Import Review Modal & Dropzone
     var mosImportCtx = { side: 'pri', fileName: '', res: null };
 
-    function openMosImportModal(side, fileName, res) {
+    function openMosImportModal(side, fileName, res, onSaveHook) {
       mosImportCtx = { side: side, fileName: fileName || '', res: res };
+      if (typeof onSaveHook === 'function') {
+        DABCyclo.AppModalHooks.onMosImport = onSaveHook;
+      } else if (arguments.length >= 4 && onSaveHook === null) {
+        DABCyclo.AppModalHooks.onMosImport = null;
+      } else if (side === 'pri' || side === 'sec') {
+        DABCyclo.AppModalHooks.onMosImport = null;
+      }
       var d = res.device;
       var hits = res.fieldHits || {};
-      var sideTag = side === 'pri' ? '原边备用库' : '副边备用库';
+      var sideTag = side === 'pri' ? '原边备用库' : (side === 'sec' ? '副边备用库' : 'Buck/Boost 100V 库');
       var engTag = res.engineUsed ? (' · ' + res.engineUsed) : '';
       if ($('mi-title')) $('mi-title').textContent = sideTag + ' MOS 解析核对' + (fileName ? (' — ' + fileName) : '') + engTag;
       if ($('mi-name')) $('mi-name').value = d.name || '';
@@ -1536,6 +1545,33 @@
         openMosImportModal(mosImportCtx.side, mosImportCtx.fileName, res);
       });
     }
+    function openCoreMaterialModal(defaults, onSaveHook) {
+      DABCyclo.AppModalHooks.onCoreMaterial = (typeof onSaveHook === 'function') ? onSaveHook : null;
+      var d = defaults || {};
+      var catVal = d.cat || 'ferrite';
+      if ($('cm-cat')) $('cm-cat').value = catVal;
+      if ($('cm-vendor-list')) {
+        var vList = Presets.getCoreVendors(catVal);
+        $('cm-vendor-list').innerHTML = vList.map(function (v) { return '<option value="' + v + '">'; }).join('');
+      }
+      if ($('cm-vendor')) $('cm-vendor').value = d.vendor || '';
+      if ($('cm-grade')) $('cm-grade').value = '';
+      if ($('cm-k')) $('cm-k').value = (d.k !== undefined ? d.k : 24.5);
+      if ($('cm-alpha')) $('cm-alpha').value = (d.alpha !== undefined ? d.alpha : 1.42);
+      if ($('cm-beta')) $('cm-beta').value = (d.beta !== undefined ? d.beta : 2.68);
+      if ($('cm-bsat')) $('cm-bsat').value = (d.bsat !== undefined ? d.bsat : 0.41);
+      if ($('core-material-modal')) $('core-material-modal').classList.remove('hidden');
+    }
+
+    DABCyclo.DABApp = {
+      openMosImportModal: openMosImportModal,
+      openCoreMaterialModal: openCoreMaterialModal,
+      redraw: function () {
+        applyTopoHeight(state.topoHeight, false);
+        renderAll(false);
+      }
+    };
+
     if ($('btn-mi-save')) {
       $('btn-mi-save').addEventListener('click', function () {
         var side = mosImportCtx.side;
@@ -1557,6 +1593,14 @@
         base.qrr = Math.max((parseFloat($('mi-qrr').value) || 0) * 1e-9, 0);
         base.qg = Math.max((parseFloat($('mi-qg').value) || 50) * 1e-9, 5e-10);
         base.vf = Math.max(parseFloat($('mi-vf').value) || 2.0, 0.2);
+
+        if (typeof DABCyclo.AppModalHooks.onMosImport === 'function') {
+          var cb = DABCyclo.AppModalHooks.onMosImport;
+          DABCyclo.AppModalHooks.onMosImport = null;
+          cb(base);
+          if ($('mos-import-modal')) $('mos-import-modal').classList.add('hidden');
+          return;
+        }
 
         var saved = Presets.saveCustomDevice(side, base);
         populateDeviceSelects();
@@ -2136,6 +2180,7 @@
       if (addBtn) {
         addBtn.addEventListener('click', function () {
           coreModalTarget = prefix;
+          DABCyclo.AppModalHooks.onCoreMaterial = null;
           var m = state.params.mag;
           var catVal = m[catKey] || 'ferrite';
           if ($('cm-cat')) $('cm-cat').value = catVal;
@@ -2201,6 +2246,13 @@
           bsat: parseFloat($('cm-bsat').value)
         });
         if (saved) {
+          if (typeof DABCyclo.AppModalHooks.onCoreMaterial === 'function') {
+            var cbCore = DABCyclo.AppModalHooks.onCoreMaterial;
+            DABCyclo.AppModalHooks.onCoreMaterial = null;
+            cbCore(saved);
+            if ($('core-material-modal')) $('core-material-modal').classList.add('hidden');
+            return;
+          }
           var m = state.params.mag;
           m[coreModalTarget + 'CoreCat'] = saved.cat;
           m[coreModalTarget + 'CoreVendor'] = saved.vendor;
@@ -2522,10 +2574,24 @@
       var isLight = document.documentElement.getAttribute('data-theme') === 'light';
       if (isLight) document.documentElement.removeAttribute('data-theme');
       else document.documentElement.setAttribute('data-theme', 'light');
-      renderAll(false);
+      if (DABCyclo.activeBranch === 'buckboost' && DABCyclo.BBApp && DABCyclo.BBApp.redraw) {
+        DABCyclo.BBApp.redraw();
+      } else {
+        renderAll(false);
+      }
     });
-    $('btn-export').addEventListener('click', exportReportJson);
+    $('btn-export').addEventListener('click', function () {
+      if (DABCyclo.activeBranch === 'buckboost' && DABCyclo.BBApp && DABCyclo.BBApp.exportJson) {
+        DABCyclo.BBApp.exportJson();
+        return;
+      }
+      exportReportJson();
+    });
     $('btn-formulas').addEventListener('click', function () {
+      if (DABCyclo.activeBranch === 'buckboost' && $('bb-formula-modal')) {
+        $('bb-formula-modal').classList.remove('hidden');
+        return;
+      }
       $('formula-modal').classList.remove('hidden');
     });
     $('btn-close-modal').addEventListener('click', function () {
@@ -2539,7 +2605,11 @@
     window.addEventListener('keydown', function (e) {
       if (e.code === 'Space' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) {
         e.preventDefault();
-        togglePlayHf();
+        if (DABCyclo.activeBranch === 'buckboost' && DABCyclo.BBApp && DABCyclo.BBApp.togglePlayHf) {
+          DABCyclo.BBApp.togglePlayHf();
+        } else {
+          togglePlayHf();
+        }
       }
     });
 
@@ -2590,8 +2660,12 @@
 
     // Responsive redraw on resize
     window.addEventListener('resize', function () {
-      applyTopoHeight(state.topoHeight, false);
-      renderAll(false);
+      if (DABCyclo.activeBranch === 'buckboost' && DABCyclo.BBApp && DABCyclo.BBApp.redraw) {
+        DABCyclo.BBApp.redraw();
+      } else {
+        applyTopoHeight(state.topoHeight, false);
+        renderAll(false);
+      }
     });
   }
 

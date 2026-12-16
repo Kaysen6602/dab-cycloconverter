@@ -671,7 +671,8 @@ html, body {
   overflow: auto;
 }
 
-#topology-container {
+#topology-container,
+#bb-topology-container {
   width: 100%;
   height: 100%;
   display: flex;
@@ -2080,4 +2081,114 @@ tr.sweep-best-row {
   font-size: 10.5px;
   line-height: 1.4;
   resize: vertical;
+}
+
+/* Branch Switcher & Buck/Boost Additions */
+.branch-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-strong);
+}
+
+.branch-btn {
+  padding: 5px 11px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.branch-btn:hover {
+  color: var(--text-main);
+  background: var(--bg-hover);
+}
+
+.branch-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.brand-badge.bb-badge {
+  background: linear-gradient(135deg, #10b981, #f59e0b);
+}
+
+.bb-ctrl-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.bb-phase-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.bb-matrix-best {
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.bb-matrix-best td:first-child {
+  border-left: 3px solid var(--emerald);
+}
+
+.bb-sense-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  background: rgba(245, 158, 11, 0.14);
+  color: #f59e0b;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.bb-port-box {
+  fill: var(--bg-inset);
+  stroke: var(--accent);
+  stroke-width: 1.6;
+}
+
+.bb-topo-port-v {
+  fill: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.bb-topo-label {
+  fill: var(--text-main);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.bb-topo-sub {
+  fill: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.bb-wire-coil {
+  fill: none;
+  stroke: #a855f7;
+  stroke-width: 2.3;
+  stroke-linecap: round;
+}
+
+.bb-node-dot {
+  fill: #94a3b8;
 }
