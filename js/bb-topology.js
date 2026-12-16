@@ -36,6 +36,63 @@
     return t;
   }
 
+  function createFlowSeg(parent, id, x1, y1, x2, y2, ax, ay) {
+    el('line', {
+      x1: x1, y1: y1, x2: x2, y2: y2,
+      'class': 'bb-flow-wire',
+      'id': 'bb-flow-' + id
+    }, parent);
+    if (ax !== null && ax !== undefined && ay !== null && ay !== undefined) {
+      el('polygon', {
+        points: '-6,-4.5 7,0 -6,4.5',
+        'class': 'bb-flow-arrow hidden',
+        'id': 'bb-arrow-' + id,
+        'data-ax': ax,
+        'data-ay': ay
+      }, parent);
+    }
+  }
+
+  // axis: 'H' (+ -> right), 'HL' (+ -> left), 'V' (+ -> down), 'VU' (+ -> up)
+  function updateFlowSeg(id, current, refScale, axis, isDiode) {
+    if (!svgEl) return;
+    var wire = svgEl.querySelector('#bb-flow-' + id);
+    var arrow = svgEl.querySelector('#bb-arrow-' + id);
+    var mag = Math.abs(current);
+    var active = mag >= 0.35;
+    var color = isDiode ? '#f97316' : '#10b981';
+
+    if (wire) {
+      if (!active) {
+        wire.style.opacity = '0';
+      } else {
+        var ratio = Math.min(mag / Math.max(refScale || 50, 5), 1.3);
+        wire.style.opacity = (0.62 + 0.38 * Math.min(ratio, 1)).toFixed(2);
+        wire.style.stroke = color;
+        wire.style.strokeWidth = (2.2 + 1.5 * Math.min(ratio, 1)).toFixed(2);
+        var dirSign = current >= 0 ? -1 : 1;
+        wire.style.strokeDashoffset = (dirSign * dashOffset).toFixed(1);
+      }
+    }
+
+    if (arrow) {
+      if (!active) {
+        arrow.classList.add('hidden');
+      } else {
+        arrow.classList.remove('hidden');
+        arrow.classList.toggle('diode', !!isDiode);
+        var ax = parseFloat(arrow.getAttribute('data-ax'));
+        var ay = parseFloat(arrow.getAttribute('data-ay'));
+        var deg = 0;
+        if (axis === 'H') deg = current >= 0 ? 0 : 180;
+        else if (axis === 'HL') deg = current >= 0 ? 180 : 0;
+        else if (axis === 'V') deg = current >= 0 ? 90 : -90;
+        else if (axis === 'VU') deg = current >= 0 ? -90 : 90;
+        arrow.setAttribute('transform', 'translate(' + ax + ',' + ay + ') rotate(' + deg + ')');
+      }
+    }
+  }
+
   function drawSingleMosfet(parent, name, cx, cy, halfH, dir, labelSide) {
     var g = el('g', {
       'class': 'mos-unit',
@@ -74,7 +131,6 @@
     el('line', { x1: cx, y1: cy - 12, x2: dx, y2: cy - 12, 'stroke-width': 1.2 }, dGroup);
     el('line', { x1: cx, y1: cy + 12, x2: dx, y2: cy + 12, 'stroke-width': 1.2 }, dGroup);
     el('line', { x1: dx, y1: cy - 12, x2: dx, y2: cy + 12, 'stroke-width': 1.2 }, dGroup);
-    // Body diode points up (GND->SW for QL, SW->VH for QH)
     el('polygon', { points: (dx - 4.5) + ',' + (cy + 4) + ' ' + (dx + 4.5) + ',' + (cy + 4) + ' ' + dx + ',' + (cy - 4.5) }, dGroup);
     el('line', { x1: dx - 4.5, y1: cy - 4.5, x2: dx + 4.5, y2: cy - 4.5, 'stroke-width': 1.6 }, dGroup);
 
@@ -87,28 +143,25 @@
 
   function drawElectrolyticCap(parent, prefix, x, yTop, yBot, labelMain) {
     var cy = 0.5 * (yTop + yBot);
-    el('line', { x1: x, y1: yTop, x2: x, y2: cy - 8, 'class': 'wire-base' }, parent);
-    el('line', { x1: x, y1: cy + 8, x2: x, y2: yBot, 'class': 'wire-base' }, parent);
+    el('line', { x1: x, y1: yTop, x2: x, y2: cy - 9, 'class': 'wire-base' }, parent);
+    el('line', { x1: x, y1: cy + 9, x2: x, y2: yBot, 'class': 'wire-base' }, parent);
     el('circle', { cx: x, cy: yTop, r: 2.8, 'class': 'bb-node-dot' }, parent);
     el('circle', { cx: x, cy: yBot, r: 2.8, 'class': 'bb-node-dot' }, parent);
+
+    // Flow lines + arrows on both positive and negative legs
+    createFlowSeg(parent, prefix + '-pos', x, cy - 11, x, yTop + 2, x, 0.5 * (yTop + cy - 9));
+    createFlowSeg(parent, prefix + '-neg', x, yBot - 2, x, cy + 11, x, 0.5 * (cy + 9 + yBot));
+
     // Polarized electrolytic plates
-    el('rect', { x: x - 13, y: cy - 8, width: 26, height: 4.5, rx: 1, fill: '#38bdf8' }, parent);
+    el('rect', { x: x - 13, y: cy - 9, width: 26, height: 4.5, rx: 1, fill: '#38bdf8' }, parent);
     el('path', {
-      d: 'M ' + (x - 13) + ' ' + (cy + 8) + ' Q ' + x + ' ' + (cy + 2) + ' ' + (x + 13) + ' ' + (cy + 8),
+      d: 'M ' + (x - 13) + ' ' + (cy + 9) + ' Q ' + x + ' ' + (cy + 3) + ' ' + (x + 13) + ' ' + (cy + 9),
       fill: 'none', stroke: '#94a3b8', 'stroke-width': 2.5
     }, parent);
     txt('+', { x: x - 19, y: cy - 3, 'text-anchor': 'middle', 'class': 'bb-topo-sub', style: 'fill:#38bdf8;font-weight:700;font-size:12px;' }, parent);
+    txt('-', { x: x - 19, y: cy + 13, 'text-anchor': 'middle', 'class': 'bb-topo-sub', style: 'fill:#94a3b8;font-weight:700;font-size:12px;' }, parent);
     txt(labelMain, { x: x, y: cy - 26, 'text-anchor': 'middle', 'class': 'bb-topo-label', 'id': 'bb-cap-lbl-' + prefix }, parent);
-    txt('', { x: x, y: cy + 25, 'text-anchor': 'middle', 'class': 'flow-mag-lbl', 'id': 'bb-cap-sub-' + prefix }, parent);
-
-    el('line', { x1: x, y1: yTop + 14, x2: x, y2: cy - 14, 'class': 'flow-wire', 'id': 'bb-flow-' + prefix }, parent);
-    el('polygon', {
-      points: '-4.5,-3.5 5.5,0 -4.5,3.5',
-      'class': 'flow-arrow hidden',
-      'id': 'bb-arrow-' + prefix,
-      'data-ax': x,
-      'data-ay': yTop + 26
-    }, parent);
+    txt('', { x: x, y: cy + 26, 'text-anchor': 'middle', 'class': 'flow-mag-lbl', 'id': 'bb-cap-sub-' + prefix }, parent);
   }
 
   function drawInductorCoil(parent, x1, x2, y) {
@@ -128,79 +181,111 @@
     lastNPhases = nPhases;
     while (svgEl.firstChild) svgEl.removeChild(svgEl.firstChild);
 
-    var H = 440;
+    var H = 450;
     svgEl.setAttribute('viewBox', '0 0 1120 ' + H);
 
     var yVH = 52;
-    var yGND = H - 34;
+    var yGND = H - 36;
 
     // Background zone cards
     el('rect', { x: 14, y: 14, width: 186, height: H - 28, rx: 10, 'class': 'topo-zone' }, svgEl);
     txt('低压端口 VL & 电解电容 CL', { x: 107, y: 31, 'text-anchor': 'middle', 'class': 'topo-zone-title' }, svgEl);
 
-    el('rect', { x: 212, y: 14, width: 310, height: H - 28, rx: 10, 'class': 'topo-zone' }, svgEl);
-    txt('0.3mΩ 电感电流采样 + 交错储能电感 Lk', { x: 367, y: 31, 'text-anchor': 'middle', 'class': 'topo-zone-title' }, svgEl);
+    el('rect', { x: 212, y: 14, width: 316, height: H - 28, rx: 10, 'class': 'topo-zone' }, svgEl);
+    txt('0.3mΩ 电感电流采样 + 交错储能电感 Lk', { x: 370, y: 31, 'text-anchor': 'middle', 'class': 'topo-zone-title' }, svgEl);
 
-    el('rect', { x: 534, y: 14, width: 368, height: H - 28, rx: 10, 'class': 'topo-zone' }, svgEl);
-    txt('双向同步半桥阵列 (100V TOLT / DFN5×6)', { x: 718, y: 31, 'text-anchor': 'middle', 'class': 'topo-zone-title' }, svgEl);
+    el('rect', { x: 540, y: 14, width: 362, height: H - 28, rx: 10, 'class': 'topo-zone' }, svgEl);
+    txt('双向同步半桥阵列 (100V TOLT / DFN5×6)', { x: 721, y: 31, 'text-anchor': 'middle', 'class': 'topo-zone-title' }, svgEl);
 
     el('rect', { x: 914, y: 14, width: 192, height: H - 28, rx: 10, 'class': 'topo-zone' }, svgEl);
     txt('高压电解电容 CH & 端口 VH', { x: 1010, y: 31, 'text-anchor': 'middle', 'class': 'topo-zone-title' }, svgEl);
 
-    // VL port box
-    el('rect', { x: 24, y: 158, width: 88, height: 108, rx: 8, 'class': 'bb-port-box' }, svgEl);
-    txt('VL = 19.2V', { x: 68, y: 192, 'text-anchor': 'middle', 'class': 'bb-topo-port-v', 'id': 'bb-lbl-vl' }, svgEl);
-    txt('低压输入端', { x: 68, y: 210, 'text-anchor': 'middle', 'class': 'bb-topo-sub', 'id': 'bb-lbl-vl-role' }, svgEl);
-    txt('IL = +208A', { x: 68, y: 230, 'text-anchor': 'middle', 'class': 'flow-mag-lbl', style: 'fill:var(--emerald);', 'id': 'bb-lbl-il-dc' }, svgEl);
-    txt('', { x: 68, y: 248, 'text-anchor': 'middle', 'class': 'bb-topo-sub', 'id': 'bb-lbl-pout-l' }, svgEl);
-
-    // VL distribution rail & GND rail
+    // Phase vertical coordinates
     var yLaneTop = nPhases === 2 ? 175 : (nPhases === 3 ? 155 : 142);
-    var yLaneBot = nPhases === 2 ? 275 : (nPhases === 3 ? 295 : 314);
+    var yLaneBot = nPhases === 2 ? 285 : (nPhases === 3 ? 305 : 322);
     var laneYs = [];
     for (var ph = 0; ph < nPhases; ph++) {
-      laneYs.push(nPhases === 1 ? 225 : (yLaneTop + (yLaneBot - yLaneTop) * (ph / (nPhases - 1))));
+      laneYs.push(yLaneTop + (yLaneBot - yLaneTop) * (ph / (nPhases - 1)));
     }
     var yVLBus = 0.5 * (laneYs[0] + laneYs[nPhases - 1]);
 
-    // Connect VL port to VL bus (x=208) and GND
-    el('line', { x1: 112, y1: yVLBus - 20, x2: 208, y2: yVLBus - 20, 'class': 'wire-base' }, svgEl);
-    el('line', { x1: 68, y1: 266, x2: 68, y2: yGND, 'class': 'wire-base' }, svgEl);
-    el('line', { x1: 68, y1: yGND, x2: 1045, y2: yGND, 'class': 'wire-base' }, svgEl);
+    // VL port box
+    el('rect', { x: 24, y: 162, width: 88, height: 108, rx: 8, 'class': 'bb-port-box' }, svgEl);
+    txt('VL = 19.2V', { x: 68, y: 196, 'text-anchor': 'middle', 'class': 'bb-topo-port-v', 'id': 'bb-lbl-vl' }, svgEl);
+    txt('低压输入端', { x: 68, y: 214, 'text-anchor': 'middle', 'class': 'bb-topo-sub', 'id': 'bb-lbl-vl-role' }, svgEl);
+    txt('IL = +208A', { x: 68, y: 234, 'text-anchor': 'middle', 'class': 'flow-mag-lbl', style: 'fill:var(--emerald);', 'id': 'bb-lbl-il-dc' }, svgEl);
+    txt('', { x: 68, y: 252, 'text-anchor': 'middle', 'class': 'bb-topo-sub', 'id': 'bb-lbl-pout-l' }, svgEl);
+
+    // VL positive & negative rails + distribution bus (exit from right edge x=112 of VL port box)
+    el('line', { x1: 112, y1: yVLBus, x2: 208, y2: yVLBus, 'class': 'wire-base' }, svgEl);
+    el('line', { x1: 68, y1: 270, x2: 68, y2: yGND, 'class': 'wire-base' }, svgEl);
+    el('line', { x1: 68, y1: yGND, x2: 1050, y2: yGND, 'class': 'wire-base' }, svgEl);
     el('line', { x1: 208, y1: laneYs[0], x2: 208, y2: laneYs[nPhases - 1], 'class': 'wire-base' }, svgEl);
 
-    // Low-side Electrolytic Capacitor CL
-    drawElectrolyticCap(svgEl, 'cl', 156, yVLBus - 20, yGND, 'CL');
+    createFlowSeg(svgEl, 'vl-top', 112, yVLBus, 156, yVLBus, 134, yVLBus);
+    createFlowSeg(svgEl, 'vl-to-dist', 156, yVLBus, 208, yVLBus, 182, yVLBus);
+    createFlowSeg(svgEl, 'vl-neg-vert', 68, yGND, 68, 270, 68, 336);
+    createFlowSeg(svgEl, 'gnd-vl-cl', 156, yGND, 68, yGND, 112, yGND);
+
+    // VL vertical distribution bar segments split at yVLBus
+    var upSegs = [];
+    var dnSegs = [];
+    for (ph = 0; ph < nPhases; ph++) {
+      if (laneYs[ph] < yVLBus - 1) upSegs.push(ph);
+      else if (laneYs[ph] > yVLBus + 1) dnSegs.push(ph);
+    }
+    var prevY = yVLBus;
+    for (var u = upSegs.length - 1; u >= 0; u--) {
+      var uy = laneYs[upSegs[u]];
+      createFlowSeg(svgEl, 'vdist-u-' + u, 208, prevY, 208, uy, 208, 0.5 * (prevY + uy));
+      prevY = uy;
+    }
+    prevY = yVLBus;
+    for (var d = 0; d < dnSegs.length; d++) {
+      var dy = laneYs[dnSegs[d]];
+      createFlowSeg(svgEl, 'vdist-d-' + d, 208, prevY, 208, dy, 208, 0.5 * (prevY + dy));
+      prevY = dy;
+    }
+
+    drawElectrolyticCap(svgEl, 'cl', 156, yVLBus, yGND, 'CL');
 
     // VH port box & CH electrolytic cap on right
-    el('rect', { x: 1004, y: 158, width: 92, height: 108, rx: 8, 'class': 'bb-port-box' }, svgEl);
-    txt('VH = 50.0V', { x: 1050, y: 192, 'text-anchor': 'middle', 'class': 'bb-topo-port-v', 'id': 'bb-lbl-vh' }, svgEl);
-    txt('高压输出端', { x: 1050, y: 210, 'text-anchor': 'middle', 'class': 'bb-topo-sub', 'id': 'bb-lbl-vh-role' }, svgEl);
-    txt('IH = +80.0A', { x: 1050, y: 230, 'text-anchor': 'middle', 'class': 'flow-mag-lbl', style: 'fill:var(--emerald);', 'id': 'bb-lbl-ih-dc' }, svgEl);
-    txt('P = 4000W', { x: 1050, y: 248, 'text-anchor': 'middle', 'class': 'bb-topo-sub', 'id': 'bb-lbl-pout-r' }, svgEl);
+    el('rect', { x: 1004, y: 162, width: 92, height: 108, rx: 8, 'class': 'bb-port-box' }, svgEl);
+    txt('VH = 50.0V', { x: 1050, y: 196, 'text-anchor': 'middle', 'class': 'bb-topo-port-v', 'id': 'bb-lbl-vh' }, svgEl);
+    txt('高压输出端', { x: 1050, y: 214, 'text-anchor': 'middle', 'class': 'bb-topo-sub', 'id': 'bb-lbl-vh-role' }, svgEl);
+    txt('IH = +80.0A', { x: 1050, y: 234, 'text-anchor': 'middle', 'class': 'flow-mag-lbl', style: 'fill:var(--emerald);', 'id': 'bb-lbl-ih-dc' }, svgEl);
+    txt('P = 4000W', { x: 1050, y: 252, 'text-anchor': 'middle', 'class': 'bb-topo-sub', 'id': 'bb-lbl-pout-r' }, svgEl);
 
-    // VH top busbar (x=545..1050)
-    var xStartH = 575;
-    var xEndH = 865;
     var bridgeXs = [];
     for (ph = 0; ph < nPhases; ph++) {
-      bridgeXs.push(nPhases === 2 ? (635 + ph * 165) : (nPhases === 3 ? (595 + ph * 120) : (575 + ph * 96)));
+      bridgeXs.push(nPhases === 2 ? (640 + ph * 165) : (nPhases === 3 ? (600 + ph * 120) : (580 + ph * 96)));
     }
     el('line', { x1: bridgeXs[0], y1: yVH, x2: 1050, y2: yVH, 'class': 'wire-base' }, svgEl);
-    el('line', { x1: 1050, y1: yVH, x2: 1050, y2: 158, 'class': 'wire-base' }, svgEl);
-    el('line', { x1: 1050, y1: 266, x2: 1050, y2: yGND, 'class': 'wire-base' }, svgEl);
-    txt('VH Bus (+)', { x: 865, y: yVH - 7, 'text-anchor': 'end', 'class': 'bb-topo-sub' }, svgEl);
+    el('line', { x1: 1050, y1: yVH, x2: 1050, y2: 162, 'class': 'wire-base' }, svgEl);
+    el('line', { x1: 1050, y1: 270, x2: 1050, y2: yGND, 'class': 'wire-base' }, svgEl);
+    txt('VH Bus (+)', { x: 882, y: yVH - 8, 'text-anchor': 'end', 'class': 'bb-topo-sub' }, svgEl);
     txt('GND (-)', { x: 520, y: yGND + 15, 'text-anchor': 'middle', 'class': 'bb-topo-sub' }, svgEl);
+    txt('', { x: 350, y: yGND + 15, 'text-anchor': 'middle', 'class': 'flow-mag-lbl', style: 'fill:var(--emerald);', 'id': 'bb-lbl-ignd' }, svgEl);
 
     drawElectrolyticCap(svgEl, 'ch', 954, yVH, yGND, 'CH');
 
-    // Total VL flow arrow
-    el('line', { x1: 114, y1: yVLBus - 20, x2: 204, y2: yVLBus - 20, 'class': 'flow-wire', 'id': 'bb-flow-vl-bus' }, svgEl);
-    el('polygon', { points: '-5,-4 6,0 -5,4', 'class': 'flow-arrow hidden', 'id': 'bb-arrow-vl-bus', 'data-ax': 134, 'data-ay': yVLBus - 20 }, svgEl);
-    el('line', { x1: 880, y1: yVH, x2: 1044, y2: yVH, 'class': 'flow-wire', 'id': 'bb-flow-vh-bus' }, svgEl);
-    el('polygon', { points: '-5,-4 6,0 -5,4', 'class': 'flow-arrow hidden', 'id': 'bb-arrow-vh-bus', 'data-ax': 998, 'data-ay': yVH }, svgEl);
+    // Top VH bus segments + right port legs
+    for (ph = 0; ph < nPhases; ph++) {
+      var xNext = ph < nPhases - 1 ? bridgeXs[ph + 1] : 954;
+      createFlowSeg(svgEl, 'vh-seg-' + ph, bridgeXs[ph], yVH, xNext, yVH, 0.5 * (bridgeXs[ph] + xNext), yVH);
+    }
+    createFlowSeg(svgEl, 'vh-out-top', 954, yVH, 1050, yVH, 1002, yVH);
+    createFlowSeg(svgEl, 'vh-out-vert', 1050, yVH, 1050, 162, 1050, 108);
+    createFlowSeg(svgEl, 'vh-neg-vert', 1050, 270, 1050, yGND, 1050, 340);
+    createFlowSeg(svgEl, 'gnd-vh-ch', 1050, yGND, 954, yGND, 1002, yGND);
+    createFlowSeg(svgEl, 'gnd-ch-br', 954, yGND, bridgeXs[nPhases - 1], yGND, 0.5 * (954 + bridgeXs[nPhases - 1]), yGND);
 
-    // Render each phase lane: VL bus -> Shunt(0.3mR) -> Inductor Lk -> SW_k -> HalfBridge(QHk / QLk)
+    for (ph = nPhases - 1; ph >= 1; ph--) {
+      createFlowSeg(svgEl, 'gnd-br-' + ph, bridgeXs[ph], yGND, bridgeXs[ph - 1], yGND, 0.5 * (bridgeXs[ph] + bridgeXs[ph - 1]), yGND);
+    }
+    createFlowSeg(svgEl, 'gnd-br0-cl', bridgeXs[0], yGND, 156, yGND, 370, yGND);
+
+    // Phase lanes: VL bus -> Shunt(0.3mR) -> Inductor Lk -> SW_k -> HalfBridge(QHk / QLk)
     for (ph = 0; ph < nPhases; ph++) {
       var y = laneYs[ph];
       var xb = bridgeXs[ph];
@@ -210,36 +295,33 @@
       el('circle', { cx: 208, cy: y, r: 2.8, 'class': 'bb-node-dot' }, laneG);
 
       // Phase badge
-      txt('Ph' + pNum, { x: 222, y: y - 14, 'text-anchor': 'start', 'class': 'bb-topo-sub', style: 'fill:' + PHASE_COLORS[ph] + ';font-weight:700;', 'id': 'bb-ph-badge-' + ph }, laneG);
+      txt('Ph' + pNum, { x: 215, y: y - 13, 'text-anchor': 'start', 'class': 'bb-topo-sub', style: 'fill:' + PHASE_COLORS[ph] + ';font-weight:700;', 'id': 'bb-ph-badge-' + ph }, laneG);
 
-      // 0.3 mOhm Shunt Resistor on VL side of Lk (x=250..302)
-      el('line', { x1: 208, y1: y, x2: 252, y2: y, 'class': 'wire-base' }, laneG);
-      el('rect', { x: 252, y: y - 7, width: 48, height: 14, rx: 3, fill: 'rgba(245,158,11,0.16)', stroke: '#f59e0b', 'stroke-width': 1.4 }, laneG);
-      txt('0.3mΩ', { x: 276, y: y + 3.5, 'text-anchor': 'middle', style: 'font-size:9.5px;font-weight:700;fill:#f59e0b;' }, laneG);
-      // Differential CSA probe taps
-      el('path', { d: 'M 256 ' + (y + 7) + ' L 256 ' + (y + 15) + ' L 296 ' + (y + 15) + ' L 296 ' + (y + 7), fill: 'none', stroke: '#f59e0b', 'stroke-width': 1, 'stroke-dasharray': '2,2' }, laneG);
-      txt('', { x: 276, y: y + 25, 'text-anchor': 'middle', 'class': 'bb-topo-sub', style: 'font-size:9.5px;fill:#fbbf24;', 'id': 'bb-shunt-lbl-' + ph }, laneG);
+      // Shunt Resistor on VL side of Lk (x=268..314, center=291) with resistance label ABOVE
+      el('line', { x1: 208, y1: y, x2: 268, y2: y, 'class': 'wire-base' }, laneG);
+      el('rect', { x: 268, y: y - 7, width: 46, height: 14, rx: 3, fill: 'rgba(245,158,11,0.16)', stroke: '#f59e0b', 'stroke-width': 1.4 }, laneG);
+      txt('Rs' + pNum, { x: 291, y: y + 3.5, 'text-anchor': 'middle', style: 'font-size:9.5px;font-weight:700;fill:#f59e0b;' }, laneG);
+      txt('0.30mΩ', { x: 291, y: y - 11, 'text-anchor': 'middle', 'class': 'bb-topo-sub', style: 'font-size:9.5px;fill:#fbbf24;font-weight:700;', 'id': 'bb-shunt-val-' + ph }, laneG);
+      el('path', { d: 'M 272 ' + (y + 7) + ' L 272 ' + (y + 13) + ' L 310 ' + (y + 13) + ' L 310 ' + (y + 7), fill: 'none', stroke: '#f59e0b', 'stroke-width': 1, 'stroke-dasharray': '2,2' }, laneG);
+      txt('', { x: 291, y: y + 23, 'text-anchor': 'middle', 'class': 'bb-topo-sub', style: 'font-size:9.5px;fill:#fbbf24;', 'id': 'bb-shunt-lbl-' + ph }, laneG);
 
       // Wire from shunt to inductor
-      el('line', { x1: 300, y1: y, x2: 334, y2: y, 'class': 'wire-base' }, laneG);
+      el('line', { x1: 314, y1: y, x2: 344, y2: y, 'class': 'wire-base' }, laneG);
 
-      // Inductor Lk (x=334..426)
-      drawInductorCoil(laneG, 334, 426, y);
-      txt('L' + pNum, { x: 380, y: y - 19, 'text-anchor': 'middle', 'class': 'bb-topo-sub' }, laneG);
+      // Inductor Lk (x=344..434)
+      drawInductorCoil(laneG, 344, 434, y);
+      txt('L' + pNum, { x: 389, y: y - 18, 'text-anchor': 'middle', 'class': 'bb-topo-sub' }, laneG);
 
       // Wire from Lk to bridge SW_k
-      el('line', { x1: 426, y1: y, x2: xb, y2: y, 'class': 'wire-base' }, laneG);
+      el('line', { x1: 434, y1: y, x2: xb, y2: y, 'class': 'wire-base' }, laneG);
       el('circle', { cx: xb, cy: y, r: 3.2, 'class': 'bb-node-dot', style: 'fill:' + PHASE_COLORS[ph] }, laneG);
 
-      // Flow highlight & arrow along phase lane
-      el('line', { x1: 212, y1: y, x2: xb - 4, y2: y, 'class': 'flow-wire', 'id': 'bb-flow-ph-' + ph }, laneG);
-      el('polygon', { points: '-5,-4 6,0 -5,4', 'class': 'flow-arrow hidden', 'id': 'bb-arrow-ph-' + ph, 'data-ax': 478, 'data-ay': y }, laneG);
-      txt('', { x: 478, y: y - 10, 'text-anchor': 'middle', 'class': 'flow-mag-lbl', style: 'fill:var(--text-main);', 'id': 'bb-lbl-iph-' + ph }, laneG);
+      createFlowSeg(laneG, 'ph-' + ph, 210, y, xb - 2, y, 482, y);
+      txt('', { x: 482, y: y - 10, 'text-anchor': 'middle', 'class': 'flow-mag-lbl', style: 'fill:var(--text-main);', 'id': 'bb-lbl-iph-' + ph }, laneG);
 
-      // Half-bridge column at xb: QH above (cy=90), QL below (cy=366)
-      var yQhTop = yVH;
-      var yQhCy = 90;
-      var yQlCy = H - 72;
+      // Half-bridge column at xb: QH above (cy=92), QL below (cy=374)
+      var yQhCy = 92;
+      var yQlCy = H - 74;
       var halfH = 25;
 
       el('circle', { cx: xb, cy: yVH, r: 2.8, 'class': 'bb-node-dot' }, laneG);
@@ -248,9 +330,9 @@
       el('line', { x1: xb, y1: yQhCy + halfH, x2: xb, y2: yQlCy - halfH, 'class': 'wire-base' }, laneG);
       el('line', { x1: xb, y1: yQlCy + halfH, x2: xb, y2: yGND, 'class': 'wire-base' }, laneG);
 
-      // Vertical flow overlay on QH and QL legs
-      el('line', { x1: xb, y1: yVH + 4, x2: xb, y2: y - 4, 'class': 'flow-wire', 'id': 'bb-flow-qh-' + ph }, laneG);
-      el('line', { x1: xb, y1: y + 4, x2: xb, y2: yGND - 4, 'class': 'flow-wire', 'id': 'bb-flow-ql-' + ph }, laneG);
+      // Upper & lower leg flow lines + arrows
+      createFlowSeg(laneG, 'qh-' + ph, xb, y, xb, yVH, xb, yQhCy - halfH - 7);
+      createFlowSeg(laneG, 'ql-' + ph, xb, y, xb, yGND, xb, yQlCy + halfH + 7);
 
       drawSingleMosfet(laneG, 'QH' + pNum, xb, yQhCy, halfH, 1, 'right');
       drawSingleMosfet(laneG, 'QL' + pNum, xb, yQlCy, halfH, 1, 'right');
@@ -281,33 +363,6 @@
     if (sw) {
       var box = svgEl.querySelector('#bb-mos-box-' + sw);
       if (box) box.classList.add('selected');
-    }
-  }
-
-  function setFlow(id, current, threshold) {
-    if (!svgEl) return;
-    var wire = svgEl.querySelector('#bb-flow-' + id);
-    var arrow = svgEl.querySelector('#bb-arrow-' + id);
-    var active = Math.abs(current) > (threshold || 0.3);
-    if (wire) {
-      wire.classList.toggle('active', active);
-      wire.classList.toggle('reverse', current < -(threshold || 0.3));
-    }
-    if (arrow) {
-      if (!active) {
-        arrow.classList.add('hidden');
-      } else {
-        arrow.classList.remove('hidden');
-        var ax = parseFloat(arrow.getAttribute('data-ax'));
-        var ay = parseFloat(arrow.getAttribute('data-ay'));
-        var rot = 0;
-        if (id === 'cl' || id === 'ch') {
-          rot = current >= 0 ? -90 : 90;
-        } else {
-          rot = current >= 0 ? 0 : 180;
-        }
-        arrow.setAttribute('transform', 'translate(' + ax + ',' + ay + ') rotate(' + rot + ')');
-      }
     }
   }
 
@@ -348,16 +403,14 @@
     }
 
     if (advanceAnim) {
-      dashOffset = (dashOffset - 1.4) % 24;
-      var actives = svgEl.querySelectorAll('.flow-wire.active');
-      for (var i = 0; i < actives.length; i++) {
-        actives[i].style.strokeDashoffset = actives[i].classList.contains('reverse') ? -dashOffset : dashOffset;
-      }
+      dashOffset = (dashOffset - 1.6) % 24;
     }
 
     var N = cyc.tau.length;
     var tWrap = ((tauCursor % 1) + 1) % 1;
     var idx = Math.min(Math.floor(tWrap * N), N - 1);
+    var refTot = Math.max(Math.abs(cyc.iLTotDc), 20);
+    var refPh = Math.max(Math.abs(cyc.iLPhDc), 10);
 
     // Port & cap labels
     var elVl = svgEl.querySelector('#bb-lbl-vl');
@@ -386,16 +439,60 @@
     var chSub = svgEl.querySelector('#bb-cap-sub-ch');
     if (clLbl) clLbl.textContent = 'CL ' + (cap.cLCount || 6) + '×' + ((cap.cLUnit || 1000e-6) * 1e6).toFixed(0) + 'µF';
     if (chLbl) chLbl.textContent = 'CH ' + (cap.cHCount || 6) + '×' + ((cap.cHUnit || 680e-6) * 1e6).toFixed(0) + 'µF';
-    if (clSub) { clSub.textContent = 'iCL=' + cyc.iClArr[idx].toFixed(1) + 'A'; clSub.style.fill = 'var(--emerald)'; }
-    if (chSub) { chSub.textContent = 'iCH=' + cyc.iChArr[idx].toFixed(1) + 'A'; chSub.style.fill = 'var(--emerald)'; }
 
-    setFlow('cl', cyc.iClArr[idx], 0.4);
-    setFlow('ch', cyc.iChArr[idx], 0.4);
-    setFlow('vl-bus', cyc.iLTotDc, 0.5);
-    setFlow('vh-bus', cyc.iHTotDc, 0.5);
+    var iCL = cyc.iClArr[idx];
+    var iCHOut = cyc.iChArr[idx];
+    var iCHInto = -iCHOut; // + = flowing into CH+ from VH bus, and out of CH- to GND
+    if (clSub) { clSub.textContent = 'iCL=' + iCL.toFixed(1) + 'A'; clSub.style.fill = 'var(--emerald)'; }
+    if (chSub) { chSub.textContent = 'iCH=' + iCHOut.toFixed(1) + 'A'; chSub.style.fill = 'var(--emerald)'; }
+
+    // VL port & CL loop
+    var iLTot = cyc.iLTotArr[idx];
+    updateFlowSeg('vl-top', cyc.iLTotDc, refTot, 'H', false);
+    updateFlowSeg('vl-to-dist', iLTot, refTot, 'H', false);
+    updateFlowSeg('vl-neg-vert', cyc.iLTotDc, refTot, 'VU', false);
+    updateFlowSeg('gnd-vl-cl', cyc.iLTotDc, refTot, 'HL', false);
+    updateFlowSeg('cl-pos', iCL, refPh, 'VU', false);
+    updateFlowSeg('cl-neg', iCL, refPh, 'VU', false);
+
+    // VL vertical distribution bar KCL segments
+    var yLaneTop = nPh === 2 ? 175 : (nPh === 3 ? 155 : 142);
+    var yLaneBot = nPh === 2 ? 285 : (nPh === 3 ? 305 : 322);
+    var laneYs = [];
+    for (var ph = 0; ph < nPh; ph++) {
+      laneYs.push(yLaneTop + (yLaneBot - yLaneTop) * (ph / (nPh - 1)));
+    }
+    var yVLBus = 0.5 * (laneYs[0] + laneYs[nPh - 1]);
+    var upSegs = [];
+    var dnSegs = [];
+    for (ph = 0; ph < nPh; ph++) {
+      if (laneYs[ph] < yVLBus - 1) upSegs.push(ph);
+      else if (laneYs[ph] > yVLBus + 1) dnSegs.push(ph);
+    }
+    var runUp = 0;
+    for (var u = 0; u < upSegs.length; u++) {
+      var phIdxU = upSegs[u];
+      runUp += phIdxU < cyc.nActive ? cyc.iPh[phIdxU][idx] : 0;
+      var segIdxU = upSegs.length - 1 - u;
+      updateFlowSeg('vdist-u-' + segIdxU, runUp, refTot, 'VU', false);
+    }
+    var runDn = 0;
+    for (var d = dnSegs.length - 1; d >= 0; d--) {
+      var phIdxD = dnSegs[d];
+      runDn += phIdxD < cyc.nActive ? cyc.iPh[phIdxD][idx] : 0;
+      updateFlowSeg('vdist-d-' + d, runDn, refTot, 'V', false);
+    }
+
+    // Shunt display label text
+    var rUnitMo = ((cyc.rShuntUnit || cyc.rShunt) * 1e3).toFixed(2);
+    var shuntValText = cyc.rShuntNpar > 1 ? (rUnitMo + 'mΩ//' + cyc.rShuntNpar) : (rUnitMo + 'mΩ');
 
     var activeTraces = [];
-    for (var ph = 0; ph < nPh; ph++) {
+    var sumUp = 0;
+    var iUpList = [];
+    var iDnList = [];
+
+    for (ph = 0; ph < nPh; ph++) {
       var isShed = ph >= cyc.nActive;
       var laneEl = svgEl.querySelector('#bb-phase-lane-' + ph);
       if (laneEl) laneEl.style.opacity = isShed ? '0.32' : '1';
@@ -406,30 +503,27 @@
         else badge.textContent = 'Ph' + (ph + 1) + ' (' + ((360 * ph / cyc.nActive).toFixed(0)) + '°)';
       }
 
-      var iCur = cyc.iPh[ph][idx];
-      var vMv = cyc.vSensePh[ph][idx] * 1e3;
+      var iCur = isShed ? 0 : cyc.iPh[ph][idx];
+      var iUp = isShed ? 0 : cyc.iUpPh[ph][idx];
+      var iDn = isShed ? 0 : cyc.iDnPh[ph][idx];
+      iUpList.push(iUp);
+      iDnList.push(iDn);
+      sumUp += iUp;
+
+      var vMv = isShed ? 0 : cyc.vSensePh[ph][idx] * 1e3;
       var cH = cyc.stateHPh[ph][idx];
       var cL = cyc.stateLPh[ph][idx];
 
       var lblI = svgEl.querySelector('#bb-lbl-iph-' + ph);
       var lblS = svgEl.querySelector('#bb-shunt-lbl-' + ph);
+      var lblSv = svgEl.querySelector('#bb-shunt-val-' + ph);
       if (lblI) lblI.textContent = isShed ? '0.0 A' : ((iCur >= 0 ? '+' : '') + iCur.toFixed(1) + ' A');
       if (lblS) lblS.textContent = isShed ? '0.0 mV' : ('Vs=' + vMv.toFixed(1) + 'mV');
+      if (lblSv) lblSv.textContent = shuntValText;
 
-      setFlow('ph-' + ph, isShed ? 0 : iCur, 0.3);
-
-      var wQh = svgEl.querySelector('#bb-flow-qh-' + ph);
-      var wQl = svgEl.querySelector('#bb-flow-ql-' + ph);
-      if (wQh) {
-        var qhAct = !isShed && cH !== 0;
-        wQh.classList.toggle('active', qhAct);
-        wQh.classList.toggle('reverse', cyc.iQHPh[ph][idx] < 0);
-      }
-      if (wQl) {
-        var qlAct = !isShed && cL !== 0;
-        wQl.classList.toggle('active', qlAct);
-        wQl.classList.toggle('reverse', cyc.iQLPh[ph][idx] < 0);
-      }
+      updateFlowSeg('ph-' + ph, iCur, refPh, 'H', false);
+      updateFlowSeg('qh-' + ph, iUp, refPh, 'VU', cH === 3);
+      updateFlowSeg('ql-' + ph, iDn, refPh, 'V', cL === 3);
 
       var subH = isShed ? '休眠' : (cH === 3 ? 'D+' + cyc.iDhPh[ph][idx].toFixed(0) + 'A' : (cH ? (cyc.iQHPh[ph][idx].toFixed(0) + 'A') : 'OFF'));
       var subL = isShed ? '休眠' : (cL === 3 ? 'D+' + cyc.iDlPh[ph][idx].toFixed(0) + 'A' : (cL ? (cyc.iQLPh[ph][idx].toFixed(0) + 'A') : 'OFF'));
@@ -443,11 +537,39 @@
       }
     }
 
+    // Top VH busbar KCL segments + CH + VH port + GND return KCL segments
+    var cumUp = 0;
+    for (ph = 0; ph < nPh; ph++) {
+      cumUp += iUpList[ph];
+      updateFlowSeg('vh-seg-' + ph, cumUp, refTot, 'H', false);
+    }
+    updateFlowSeg('vh-out-top', cyc.iHTotDc, refTot, 'H', false);
+    updateFlowSeg('vh-out-vert', cyc.iHTotDc, refTot, 'V', false);
+    updateFlowSeg('ch-pos', iCHInto, refPh, 'V', false);
+    updateFlowSeg('ch-neg', iCHInto, refPh, 'V', false);
+
+    updateFlowSeg('vh-neg-vert', cyc.iHTotDc, refTot, 'V', false);
+    updateFlowSeg('gnd-vh-ch', cyc.iHTotDc, refTot, 'HL', false);
+    updateFlowSeg('gnd-ch-br', sumUp, refTot, 'HL', false);
+
+    var gndRun = sumUp;
+    for (ph = nPh - 1; ph >= 1; ph--) {
+      gndRun += iDnList[ph];
+      updateFlowSeg('gnd-br-' + ph, gndRun, refTot, 'HL', false);
+    }
+    gndRun += iDnList[0];
+    updateFlowSeg('gnd-br0-cl', gndRun, refTot, 'HL', false);
+
+    var elGndLbl = svgEl.querySelector('#bb-lbl-ignd');
+    if (elGndLbl) {
+      elGndLbl.textContent = 'iGND_ret=' + gndRun.toFixed(1) + 'A';
+    }
+
     var traceBox = document.getElementById('bb-path-trace');
     if (traceBox) {
       traceBox.innerHTML = '<strong>瞬时电流路径 (τ=' + tWrap.toFixed(3) + ' Ts)</strong>: ' +
         activeTraces.join(' &nbsp;|&nbsp; ') +
-        ' &nbsp;·&nbsp; <span class="mono">iCL=' + cyc.iClArr[idx].toFixed(1) + 'A, iCH=' + cyc.iChArr[idx].toFixed(1) + 'A</span>';
+        ' &nbsp;·&nbsp; <span class="mono">iCL=' + iCL.toFixed(1) + 'A, iCH=' + iCHOut.toFixed(1) + 'A, iGND=' + gndRun.toFixed(1) + 'A</span>';
     }
 
     var strip = document.getElementById('bb-mode-strip');

@@ -262,7 +262,9 @@
     optAllowPhaseShed: true,
     optAllowTcm: true,
     L: 4.7e-6,              // H per-phase inductance
-    rShunt: 0.0003,         // Ohm (0.3 mOhm shunt after inductor on VL side)
+    rShuntUnit: 0.0003,     // Ohm (0.3 mOhm per sense resistor)
+    rShuntNpar: 1,          // parallel sense resistors per phase
+    rShunt: 0.0003,         // Ohm effective shunt per phase (rShuntUnit / rShuntNpar)
     td: 60e-9,              // s dead time
     pkgPreset: 'TOLT',      // 'TOLT' | 'DFN5x6'
     linkDevices: true,      // QH and QL share same model by default
@@ -296,7 +298,7 @@
         mode: 'boost', vL: 19.2, vH: 50.0, pOut: 4000, nPhases: 4,
         ctrlMode: 'CCM', fs: 100e3, fsMin: 20e3, fsMax: 250e3, tcmIrevMargin: 3.0,
         optAllowPhaseShed: true, optAllowTcm: true,
-        L: 4.7e-6, rShunt: 0.0003, td: 60e-9,
+        L: 4.7e-6, rShuntUnit: 0.0003, rShuntNpar: 1, rShunt: 0.0003, td: 60e-9,
         pkgPreset: 'TOLT', linkDevices: true,
         qhDevId: 'tolt_100_1m4', qlDevId: 'tolt_100_1m4', nParH: 2, nParL: 2,
         rthJhsH: 0.45, rthJhsL: 0.45
@@ -310,7 +312,7 @@
         mode: 'buck', vL: 19.2, vH: 50.0, pOut: 4000, nPhases: 4,
         ctrlMode: 'CCM', fs: 100e3, fsMin: 20e3, fsMax: 250e3, tcmIrevMargin: 3.0,
         optAllowPhaseShed: true, optAllowTcm: true,
-        L: 4.7e-6, rShunt: 0.0003, td: 60e-9,
+        L: 4.7e-6, rShuntUnit: 0.0003, rShuntNpar: 1, rShunt: 0.0003, td: 60e-9,
         pkgPreset: 'TOLT', linkDevices: true,
         qhDevId: 'tolt_100_1m4', qlDevId: 'tolt_100_1m4', nParH: 2, nParL: 2,
         rthJhsH: 0.45, rthJhsL: 0.45
@@ -324,7 +326,7 @@
         mode: 'boost', vL: 19.2, vH: 50.0, pOut: 4000, nPhases: 4,
         ctrlMode: 'TCM', fs: 85e3, fsMin: 25e3, fsMax: 250e3, tcmIrevMargin: 3.5,
         optAllowPhaseShed: true, optAllowTcm: true,
-        L: 2.2e-6, rShunt: 0.0003, td: 60e-9,
+        L: 2.2e-6, rShuntUnit: 0.0003, rShuntNpar: 1, rShunt: 0.0003, td: 60e-9,
         pkgPreset: 'TOLT', linkDevices: true,
         qhDevId: 'tolt_100_1m4', qlDevId: 'tolt_100_1m4', nParH: 2, nParL: 2,
         rthJhsH: 0.45, rthJhsL: 0.45
@@ -338,7 +340,7 @@
         mode: 'boost', vL: 19.2, vH: 50.0, pOut: 4000, nPhases: 4,
         ctrlMode: 'OPT_EFF', fs: 100e3, fsMin: 25e3, fsMax: 220e3, tcmIrevMargin: 3.0,
         optAllowPhaseShed: true, optAllowTcm: true,
-        L: 4.7e-6, rShunt: 0.0003, td: 60e-9,
+        L: 4.7e-6, rShuntUnit: 0.0003, rShuntNpar: 1, rShunt: 0.0003, td: 60e-9,
         pkgPreset: 'DFN5x6', linkDevices: true,
         qhDevId: 'dfn56_100_2m6', qlDevId: 'dfn56_100_2m6', nParH: 2, nParL: 2,
         rthJhsH: 0.95, rthJhsL: 0.95

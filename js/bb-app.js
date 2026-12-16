@@ -36,7 +36,7 @@
     activeAnaTab: 'load', // load | sweep | matrix
     playingHf: false,
     lastFrameTs: 0,
-    topoHeight: 380,
+    topoHeight: 440,
     hfHoverTau: null,
     devHoverTau: null,
     rippleHoverD: null,
@@ -104,14 +104,14 @@
   }
 
   function applyTopoHeight(h, persist) {
-    var clamped = Math.round(Math.max(250, Math.min(650, h || 380)));
+    var clamped = Math.round(Math.max(250, Math.min(650, h || 440)));
     state.topoHeight = clamped;
     var vp = $('bb-topo-viewport');
     if (vp) vp.style.height = clamped + 'px';
     if ($('bb-rng-topo-height')) $('bb-rng-topo-height').value = clamped;
     if ($('bb-lbl-topo-height')) $('bb-lbl-topo-height').textContent = clamped + 'px';
     if (persist) {
-      try { global.localStorage.setItem('bb_topo_height', String(clamped)); } catch (e) { /* ignore */ }
+      try { global.localStorage.setItem('bb_topo_height_v2', String(clamped)); } catch (e) { /* ignore */ }
     }
   }
 
@@ -289,7 +289,12 @@
     setVal('bb-num-rth-ind', p.rthInd);
 
     // Passives
-    setVal('bb-num-shunt', (p.rShunt * 1e3).toFixed(2));
+    var shuntUnitMo = (((p.rShuntUnit || p.rShunt) * 1e3)).toFixed(2);
+    var shuntNpar = Math.max(1, Math.round(p.rShuntNpar || 1));
+    setVal('bb-num-shunt', shuntUnitMo);
+    setVal('bb-num-shunt-npar', shuntNpar);
+    setVal('bb-num-shunt-p1', shuntUnitMo);
+    setVal('bb-num-shunt-npar-p1', shuntNpar);
     setVal('bb-num-cl-uf', (p.cap.cLUnit * 1e6).toFixed(0));
     setVal('bb-num-cl-cnt', p.cap.cLCount);
     setVal('bb-num-cl-esr', (p.cap.esrLUnit * 1e3).toFixed(1));
@@ -337,7 +342,7 @@
 
     if ($('bb-stat-il')) $('bb-stat-il').textContent = (cyc.iLTotDc >= 0 ? '+' : '') + cyc.iLTotDc.toFixed(1) + ' A';
     if ($('bb-stat-ih')) $('bb-stat-ih').textContent = (cyc.iHTotDc >= 0 ? '+' : '') + cyc.iHTotDc.toFixed(1) + ' A';
-    if ($('bb-stat-vsense-dc')) $('bb-stat-vsense-dc').textContent = los.vSenseAvgMv.toFixed(1) + ' mV';
+    if ($('bb-stat-vsense-dc')) $('bb-stat-vsense-dc').textContent = (cyc.rShunt * 1e3).toFixed(2) + 'mΩ · ' + los.vSenseAvgMv.toFixed(1) + 'mV';
     if ($('bb-stat-pshunt')) $('bb-stat-pshunt').textContent = los.pShuntTot.toFixed(2) + ' W';
     if ($('bb-shunt-pill')) $('bb-shunt-pill').textContent = (cyc.rShunt * 1e3).toFixed(2) + 'mΩ 采样 · Vs=' + los.vSenseAvgMv.toFixed(1) + 'mV (' + los.pShuntTot.toFixed(2) + 'W)';
     if ($('bb-badge-ind-cu')) $('bb-badge-ind-cu').textContent = 'Rdc=' + (los.copperPh.rdc * 1e3).toFixed(2) + 'mΩ · FR=' + los.copperPh.frEff.toFixed(2);
@@ -400,7 +405,8 @@
       var opts = {
         showItot: $('bb-chk-show-itot') ? $('bb-chk-show-itot').checked : true,
         showVsense: $('bb-chk-show-vsense') ? $('bb-chk-show-vsense').checked : true,
-        showDv: $('bb-chk-show-dv') ? $('bb-chk-show-dv').checked : false
+        showDv: $('bb-chk-show-dv') ? $('bb-chk-show-dv').checked : false,
+        includeZero: $('bb-chk-zero-axis') ? $('bb-chk-zero-axis').checked : false
       };
       BBWaveforms.renderHfScope($('bb-canvas-hf-scope'), state.sol, state.tauCursor, opts, state.hfHoverTau);
       BBWaveforms.renderPwmTimeline($('bb-canvas-pwm-states'), state.sol, state.tauCursor);
@@ -909,8 +915,27 @@
       if (el) el.addEventListener('input', function () { var v = parseFloat(this.value); if (isFinite(v)) { state.params[keys[idx]] = v; recomputeAll(); } });
     });
 
-    // Shunt, electrolytic caps & busbars
-    if ($('bb-num-shunt')) $('bb-num-shunt').addEventListener('input', function () { var v = parseFloat(this.value); if (isFinite(v)) { state.params.rShunt = v * 1e-3; recomputeAll(); } });
+    // Shunt (unit resistance + parallel count synced between Tab 1 & Tab 3), electrolytic caps & busbars
+    var updateShuntUnit = function (vMo) {
+      if (!isFinite(vMo) || vMo <= 0) return;
+      state.params.rShuntUnit = vMo * 1e-3;
+      state.params.rShunt = state.params.rShuntUnit / Math.max(state.params.rShuntNpar || 1, 1);
+      if ($('bb-num-shunt')) $('bb-num-shunt').value = vMo.toFixed(2);
+      if ($('bb-num-shunt-p1')) $('bb-num-shunt-p1').value = vMo.toFixed(2);
+      recomputeAll();
+    };
+    var updateShuntNpar = function (npVal) {
+      var np = Math.max(1, Math.min(6, Math.round(npVal || 1)));
+      state.params.rShuntNpar = np;
+      state.params.rShunt = (state.params.rShuntUnit || 0.0003) / np;
+      if ($('bb-num-shunt-npar')) $('bb-num-shunt-npar').value = np;
+      if ($('bb-num-shunt-npar-p1')) $('bb-num-shunt-npar-p1').value = np;
+      recomputeAll();
+    };
+    if ($('bb-num-shunt')) $('bb-num-shunt').addEventListener('input', function () { updateShuntUnit(parseFloat(this.value)); });
+    if ($('bb-num-shunt-p1')) $('bb-num-shunt-p1').addEventListener('input', function () { updateShuntUnit(parseFloat(this.value)); });
+    if ($('bb-num-shunt-npar')) $('bb-num-shunt-npar').addEventListener('input', function () { updateShuntNpar(parseInt(this.value, 10)); });
+    if ($('bb-num-shunt-npar-p1')) $('bb-num-shunt-npar-p1').addEventListener('input', function () { updateShuntNpar(parseInt(this.value, 10)); });
     bindDevField('bb-num-cl-uf', 'cap', 'cLUnit', 1e-6);
     bindDevField('bb-num-cl-cnt', 'cap', 'cLCount', 1);
     bindDevField('bb-num-cl-esr', 'cap', 'esrLUnit', 1e-3);
@@ -977,7 +1002,7 @@
 
     // Topo size, scrubber & play
     if ($('bb-rng-topo-height')) $('bb-rng-topo-height').addEventListener('input', function () { applyTopoHeight(parseFloat(this.value), true); });
-    if ($('bb-btn-topo-reset')) $('bb-btn-topo-reset').addEventListener('click', function () { applyTopoHeight(380, true); });
+    if ($('bb-btn-topo-reset')) $('bb-btn-topo-reset').addEventListener('click', function () { applyTopoHeight(440, true); });
     if ($('bb-btn-play-hf')) $('bb-btn-play-hf').addEventListener('click', togglePlayHf);
     if ($('bb-btn-hf-prev')) $('bb-btn-hf-prev').addEventListener('click', function () { state.tauCursor = (state.tauCursor - 0.02 + 2) % 2; renderAll(); });
     if ($('bb-btn-hf-next')) $('bb-btn-hf-next').addEventListener('click', function () { state.tauCursor = (state.tauCursor + 0.02) % 2; renderAll(); });
@@ -995,7 +1020,7 @@
     for (i = 0; i < wTabs.length; i++) {
       (function (b) { b.addEventListener('click', function () { setWaveTab(b.getAttribute('data-bb-wave-tab')); }); })(wTabs[i]);
     }
-    ['bb-chk-show-itot', 'bb-chk-show-vsense', 'bb-chk-show-dv'].forEach(function (id) {
+    ['bb-chk-show-itot', 'bb-chk-show-vsense', 'bb-chk-show-dv', 'bb-chk-zero-axis'].forEach(function (id) {
       if ($(id)) $(id).addEventListener('change', renderWaveTab);
     });
     if ($('bb-sw-pill-bar')) {
@@ -1144,7 +1169,7 @@
 
   function bootstrap() {
     try {
-      var savedH = parseFloat(global.localStorage.getItem('bb_topo_height'));
+      var savedH = parseFloat(global.localStorage.getItem('bb_topo_height_v2'));
       if (isFinite(savedH) && savedH >= 250 && savedH <= 650) state.topoHeight = Math.round(savedH);
     } catch (e) { /* ignore */ }
 

@@ -56,13 +56,15 @@
     return a >= 100 ? v.toFixed(0) : (a >= 10 ? v.toFixed(1) : v.toFixed(2));
   }
 
-  function minMaxPadding(minV, maxV, padFrac, includeZero) {
+  function minMaxPadding(minV, maxV, padFrac, includeZero, minSpan) {
     var lo = includeZero ? Math.min(minV, 0) : minV;
     var hi = includeZero ? Math.max(maxV, 0) : maxV;
     var span = hi - lo;
-    if (span < 1e-4) {
-      var mag = Math.max(Math.abs(hi), 1);
-      return [lo - 0.5 * mag, hi + 0.5 * mag];
+    var floorSpan = minSpan || 1e-3;
+    if (span < floorSpan) {
+      var mid = 0.5 * (lo + hi);
+      var half = 0.5 * Math.max(floorSpan, Math.abs(mid) * 0.08);
+      return [mid - half, mid + half];
     }
     var p = span * (padFrac || 0.14);
     return [lo - p, hi + p];
@@ -116,7 +118,7 @@
     ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    for (var j = 0; j <= 4; j += 2) {
+    for (var j = 0; j <= 4; j++) {
       var gy = y + (h * j) / 4;
       var val = rMax - ((rMax - rMin) * j) / 4;
       ctx.fillText(fmtAxis(val) + (j === 0 && unitLabel ? unitLabel : ''), x + w + 5, gy);
@@ -176,20 +178,26 @@
     var cyc = sol.cycle;
     var showItot = !opts || opts.showItot !== false;
     var showVsense = !opts || opts.showVsense !== false;
-    var showDv = opts && opts.showDv;
+    var showDv = !!(opts && opts.showDv);
+    var includeZero = !!(opts && opts.includeZero);
 
     ctx.clearRect(0, 0, W, H);
     var pw = W - HF_PAD.left - HF_PAD.right;
-    var availH = H - HF_PAD.top - HF_PAD.bottom - 26;
-    var h1 = Math.round(availH * 0.44);
-    var h2 = Math.round(availH * 0.28);
-    var h3 = availH - h1 - h2;
+    var gap = 13;
+    var nPanels = showDv ? 4 : 3;
+    var availH = H - HF_PAD.top - HF_PAD.bottom - gap * (nPanels - 1);
+    var h1 = Math.round(availH * (showDv ? 0.36 : 0.44));
+    var h2 = Math.round(availH * (showDv ? 0.20 : 0.26));
+    var h3 = showDv ? Math.round(availH * 0.22) : (availH - h1 - h2);
+    var h4 = showDv ? (availH - h1 - h2 - h3) : 0;
 
     var y1 = HF_PAD.top;
-    var y2 = y1 + h1 + 13;
-    var y3 = y2 + h2 + 13;
+    var y2 = y1 + h1 + gap;
+    var y3 = y2 + h2 + gap;
+    var y4 = y3 + h3 + gap;
+    var yBotAll = showDv ? (y4 + h4) : (y3 + h3);
 
-    // Panel 1: Multi-phase inductor currents + iL_tot
+    // Panel 1: Multi-phase inductor currents (adaptive zoomed axis by default) + iL_tot
     var minI = Infinity, maxI = -Infinity;
     for (var ph = 0; ph < cyc.nActive; ph++) {
       var arr = cyc.iPh[ph];
@@ -198,7 +206,7 @@
         if (arr[k] > maxI) maxI = arr[k];
       }
     }
-    var range1 = minMaxPadding(minI, maxI, 0.16, true);
+    var range1 = minMaxPadding(minI, maxI, 0.14, includeZero, 2.0);
     drawGridBox(ctx, HF_PAD.left, y1, pw, h1, C, range1[0], range1[1], PHASE_COLORS[0]);
 
     var leg1 = [];
@@ -213,8 +221,8 @@
         if (cyc.iLTotArr[k] < minTot) minTot = cyc.iLTotArr[k];
         if (cyc.iLTotArr[k] > maxTot) maxTot = cyc.iLTotArr[k];
       }
-      var rangeTot = minMaxPadding(minTot, maxTot, 0.22, true);
-      drawLineSeries(ctx, HF_PAD.left, y1, pw, h1, rangeTot[0], rangeTot[1], tile2Ts(cyc.iLTotArr), C.itot, 2.2, true);
+      var rangeTot = minMaxPadding(minTot, maxTot, 0.18, includeZero, 1.0);
+      drawLineSeries(ctx, HF_PAD.left, y1, pw, h1, rangeTot[0], rangeTot[1], tile2Ts(cyc.iLTotArr), C.itot, 2.1, true);
       drawRightTicks(ctx, HF_PAD.left, y1, pw, h1, rangeTot[0], rangeTot[1], C.itot, 'A');
       leg1.push({ label: '总电流 iL_tot (右轴)', color: C.itot });
     }
@@ -234,43 +242,57 @@
         if (vsMv[k] < minS) minS = vsMv[k];
         if (vsMv[k] > maxS) maxS = vsMv[k];
       }
-      var rangeS = minMaxPadding(minS, maxS, 0.18, true);
+      var rangeS = minMaxPadding(minS, maxS, 0.14, includeZero, 1.0);
       drawLineSeries(ctx, HF_PAD.left, y2, pw, h2, rangeS[0], rangeS[1], tile2Ts(vsMv), C.vsense, 1.6, true);
       drawRightTicks(ctx, HF_PAD.left, y2, pw, h2, rangeS[0], rangeS[1], C.vsense, 'mV');
-      leg2.push({ label: '0.3mΩ 采样 vsense1 (mV 右轴)', color: C.vsense });
+      var rEqMo = (cyc.rShunt * 1e3).toFixed(2);
+      leg2.push({ label: rEqMo + 'mΩ 采样 vsense1 (mV 右轴)', color: C.vsense });
     }
     drawLegend(ctx, HF_PAD.left + 6, y2 - 10, leg2, C);
 
-    // Panel 3: Electrolytic Capacitor Currents iCL, iCH (+ optional dVH ripple)
-    var minC = Infinity, maxC = -Infinity;
+    // Panel 3: Dual-axis Electrolytic Capacitor Currents: iCH (left axis) & iCL (right axis)
+    var minCh = Infinity, maxCh = -Infinity, minCl = Infinity, maxCl = -Infinity;
     for (k = 0; k < cyc.iClArr.length; k++) {
-      if (cyc.iClArr[k] < minC) minC = cyc.iClArr[k];
-      if (cyc.iClArr[k] > maxC) maxC = cyc.iClArr[k];
-      if (cyc.iChArr[k] < minC) minC = cyc.iChArr[k];
-      if (cyc.iChArr[k] > maxC) maxC = cyc.iChArr[k];
+      if (cyc.iChArr[k] < minCh) minCh = cyc.iChArr[k];
+      if (cyc.iChArr[k] > maxCh) maxCh = cyc.iChArr[k];
+      if (cyc.iClArr[k] < minCl) minCl = cyc.iClArr[k];
+      if (cyc.iClArr[k] > maxCl) maxCl = cyc.iClArr[k];
     }
-    var range3 = minMaxPadding(minC, maxC, 0.18, true);
-    drawGridBox(ctx, HF_PAD.left, y3, pw, h3, C, range3[0], range3[1], C.ich);
-    drawLineSeries(ctx, HF_PAD.left, y3, pw, h3, range3[0], range3[1], tile2Ts(cyc.iChArr), C.ich, 2.0, false);
-    drawLineSeries(ctx, HF_PAD.left, y3, pw, h3, range3[0], range3[1], tile2Ts(cyc.iClArr), C.icl, 1.8, false);
-    var leg3 = [
-      { label: '高压电解电容 iCH (A)', color: C.ich },
-      { label: '低压电解电容 iCL (A)', color: C.icl }
-    ];
+    var rangeCh = minMaxPadding(minCh, maxCh, 0.16, true, 1.0);
+    var rangeCl = minMaxPadding(minCl, maxCl, 0.16, true, 1.0);
+    drawGridBox(ctx, HF_PAD.left, y3, pw, h3, C, rangeCh[0], rangeCh[1], C.ich);
+    drawLineSeries(ctx, HF_PAD.left, y3, pw, h3, rangeCh[0], rangeCh[1], tile2Ts(cyc.iChArr), C.ich, 2.0, false);
+    drawLineSeries(ctx, HF_PAD.left, y3, pw, h3, rangeCl[0], rangeCl[1], tile2Ts(cyc.iClArr), C.icl, 1.9, false);
+    drawRightTicks(ctx, HF_PAD.left, y3, pw, h3, rangeCl[0], rangeCl[1], C.icl, 'A');
+    drawLegend(ctx, HF_PAD.left + 6, y3 - 10, [
+      { label: '高压电解电容 iCH (A 左轴)', color: C.ich },
+      { label: '低压电解电容 iCL (A 右轴)', color: C.icl }
+    ], C);
+
+    // Optional Panel 4: Capacitor voltage ripples dVH (mV left) & dVL (mV right)
     if (showDv) {
       var dvhMv = new Float64Array(cyc.vRippleHArr.length);
-      var minV = Infinity, maxV = -Infinity;
+      var dvlMv = new Float64Array(cyc.vRippleLArr.length);
+      var minVh = Infinity, maxVh = -Infinity, minVl = Infinity, maxVl = -Infinity;
       for (k = 0; k < dvhMv.length; k++) {
         dvhMv[k] = cyc.vRippleHArr[k] * 1e3;
-        if (dvhMv[k] < minV) minV = dvhMv[k];
-        if (dvhMv[k] > maxV) maxV = dvhMv[k];
+        dvlMv[k] = cyc.vRippleLArr[k] * 1e3;
+        if (dvhMv[k] < minVh) minVh = dvhMv[k];
+        if (dvhMv[k] > maxVh) maxVh = dvhMv[k];
+        if (dvlMv[k] < minVl) minVl = dvlMv[k];
+        if (dvlMv[k] > maxVl) maxVl = dvlMv[k];
       }
-      var rV = minMaxPadding(minV, maxV, 0.2, true);
-      drawLineSeries(ctx, HF_PAD.left, y3, pw, h3, rV[0], rV[1], tile2Ts(dvhMv), C.dvh, 1.6, true);
-      drawRightTicks(ctx, HF_PAD.left, y3, pw, h3, rV[0], rV[1], C.dvh, 'mV');
-      leg3.push({ label: 'ΔvCH 纹波 (mV 右轴)', color: C.dvh });
+      var rVh = minMaxPadding(minVh, maxVh, 0.18, true, 1.0);
+      var rVl = minMaxPadding(minVl, maxVl, 0.18, true, 1.0);
+      drawGridBox(ctx, HF_PAD.left, y4, pw, h4, C, rVh[0], rVh[1], C.dvh);
+      drawLineSeries(ctx, HF_PAD.left, y4, pw, h4, rVh[0], rVh[1], tile2Ts(dvhMv), C.dvh, 1.9, false);
+      drawLineSeries(ctx, HF_PAD.left, y4, pw, h4, rVl[0], rVl[1], tile2Ts(dvlMv), C.icl, 1.7, true);
+      drawRightTicks(ctx, HF_PAD.left, y4, pw, h4, rVl[0], rVl[1], C.icl, 'mV');
+      drawLegend(ctx, HF_PAD.left + 6, y4 - 10, [
+        { label: '高压电容纹波 ΔvCH (mV 左轴)', color: C.dvh },
+        { label: '低压电容纹波 ΔvCL (mV 右轴)', color: C.icl }
+      ], C);
     }
-    drawLegend(ctx, HF_PAD.left + 6, y3 - 10, leg3, C);
 
     // X-axis ticks (0 .. 2 Ts)
     ctx.fillStyle = C.text;
@@ -280,7 +302,7 @@
     for (var tx = 0; tx <= 4; tx++) {
       var tauVal = tx * 0.5;
       var px = HF_PAD.left + (pw * tauVal) / 2;
-      ctx.fillText(tauVal.toFixed(1) + ' Ts', px, y3 + h3 + 5);
+      ctx.fillText(tauVal.toFixed(1) + ' Ts', px, yBotAll + 5);
     }
 
     // Hover & main cursor lines
@@ -291,7 +313,7 @@
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
       ctx.moveTo(hx, y1);
-      ctx.lineTo(hx, y3 + h3);
+      ctx.lineTo(hx, yBotAll);
       ctx.stroke();
       ctx.setLineDash([]);
     }
@@ -301,7 +323,7 @@
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(cx, y1 - 4);
-    ctx.lineTo(cx, y3 + h3 + 2);
+    ctx.lineTo(cx, yBotAll + 2);
     ctx.stroke();
   }
 
@@ -312,36 +334,125 @@
     var C = getThemeColors();
     var cyc = sol.cycle;
     var N = cyc.tau.length;
+    var total = 2 * N;
 
     ctx.clearRect(0, 0, W, H);
-    var padL = 56, padR = 16, padT = 18, padB = 24;
+    var padL = 82, padR = 16, padT = 22, padB = 24;
     var pw = W - padL - padR;
+
+    // Header hint showing active turn-on order
+    ctx.fillStyle = C.text;
+    ctx.font = '11px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    var orderHint = cyc.isBoost
+      ? 'Boost 升压时序: 先开下管 QL (主管) → 死区 → 后开上管 QH (同步) · 高/低电平 (2Ts)'
+      : 'Buck 降压时序: 先开上管 QH (主管) → 死区 → 后开下管 QL (同步) · 高/低电平 (2Ts)';
+    ctx.fillText(orderHint, padL, 4);
+
+    // Vertical grid (10 divisions = 0.2 Ts each)
+    ctx.strokeStyle = C.grid;
+    ctx.lineWidth = 1;
+    for (var gi = 0; gi <= 10; gi++) {
+      var gx = padL + (pw * gi) / 10;
+      ctx.beginPath();
+      ctx.moveTo(gx, padT);
+      ctx.lineTo(gx, H - padB);
+      ctx.stroke();
+    }
+
     var rows = [];
     for (var ph = 0; ph < cyc.nPhasesTotal; ph++) {
-      rows.push({ label: 'QH' + (ph + 1), arr: cyc.stateHPh[ph], shed: ph >= cyc.nActive });
-      rows.push({ label: 'QL' + (ph + 1), arr: cyc.stateLPh[ph], shed: ph >= cyc.nActive });
+      var pNum = ph + 1;
+      var shed = ph >= cyc.nActive;
+      if (cyc.isBoost) {
+        rows.push({ label: 'QL' + pNum + ' (主管)', g: cyc.gsLPh[ph], st: cyc.stateLPh[ph], isH: false, shed: shed, zvs: cyc.zvs.ql.zvs });
+        rows.push({ label: 'QH' + pNum + ' (同步)', g: cyc.gsHPh[ph], st: cyc.stateHPh[ph], isH: true, shed: shed, zvs: cyc.zvs.qh.zvs });
+      } else {
+        rows.push({ label: 'QH' + pNum + ' (主管)', g: cyc.gsHPh[ph], st: cyc.stateHPh[ph], isH: true, shed: shed, zvs: cyc.zvs.qh.zvs });
+        rows.push({ label: 'QL' + pNum + ' (同步)', g: cyc.gsLPh[ph], st: cyc.stateLPh[ph], isH: false, shed: shed, zvs: cyc.zvs.ql.zvs });
+      }
     }
-    var rowH = (H - padT - padB) / rows.length;
-    var barH = Math.max(Math.min(rowH * 0.62, 22), 10);
 
+    var stateFill = {
+      0: 'transparent',
+      1: 'rgba(16, 185, 129, 0.22)',
+      2: 'rgba(6, 182, 212, 0.22)',
+      3: 'rgba(249, 115, 22, 0.56)',
+      4: 'rgba(34, 197, 94, 0.14)'
+    };
+
+    var rowH = (H - padT - padB) / rows.length;
     for (var r = 0; r < rows.length; r++) {
-      var ry = padT + r * rowH + 0.5 * rowH;
       var row = rows[r];
+      var y = padT + r * rowH;
+      var trackH = Math.max(rowH - 4, 14);
+      var yHigh = y + 3;
+      var yLow = y + trackH - 3;
 
       ctx.fillStyle = row.shed ? C.text : C.textStrong;
-      ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.font = '600 10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      ctx.fillText(row.label, padL - 8, ry);
+      ctx.fillText(row.label, padL - 8, y + trackH / 2);
 
-      ctx.globalAlpha = row.shed ? 0.28 : 1;
-      for (var c = 0; c < 2 * N; c++) {
-        var code = row.arr[c % N];
-        var bx = padL + (pw * c) / (2 * N);
-        var bw = Math.ceil(pw / (2 * N)) + 0.4;
-        ctx.fillStyle = C.stateColors[code] || C.stateColors[0];
-        ctx.fillRect(bx, ry - barH / 2, bw, barH);
+      ctx.strokeStyle = C.grid;
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(padL, y, pw, trackH);
+
+      ctx.globalAlpha = row.shed ? 0.25 : 1;
+
+      // 1. Conduction & body-diode state shading
+      var runStart = 0;
+      var runSt = row.st[0];
+      for (var j = 1; j <= total; j++) {
+        var curSt = j < total ? row.st[j % N] : -1;
+        if (j === total || curSt !== runSt) {
+          if (runSt !== 0) {
+            var rx = padL + (runStart / total) * pw;
+            var rw = ((j - runStart) / total) * pw;
+            ctx.fillStyle = stateFill[runSt] || 'transparent';
+            ctx.fillRect(rx, yHigh, Math.ceil(rw), yLow - yHigh);
+          }
+          if (j < total) {
+            runStart = j;
+            runSt = curSt;
+          }
+        }
       }
+
+      // 2. Stepped PWM High/Low Square-Wave Polyline (0 -> yLow, 1 -> yHigh)
+      var gArr = row.g;
+      ctx.strokeStyle = row.isH ? '#38bdf8' : '#10b981';
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      var prevG = gArr[0];
+      var prevY = prevG ? yHigh : yLow;
+      ctx.moveTo(padL, prevY);
+      var risingEdges = [];
+      for (j = 1; j < total; j++) {
+        var curG = gArr[j % N];
+        if (curG !== prevG) {
+          var tx = padL + (j / total) * pw;
+          var newY = curG ? yHigh : yLow;
+          ctx.lineTo(tx, prevY);
+          ctx.lineTo(tx, newY);
+          if (curG === 1 && !row.shed) risingEdges.push(tx);
+          prevG = curG;
+          prevY = newY;
+        }
+      }
+      ctx.lineTo(padL + pw, prevY);
+      ctx.stroke();
+
+      // ZVS / Hard indicator at rising edges
+      for (var re = 0; re < risingEdges.length; re++) {
+        ctx.fillStyle = row.zvs ? '#10b981' : '#f43f5e';
+        ctx.beginPath();
+        ctx.arc(risingEdges[re], yHigh, 2.7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       ctx.globalAlpha = 1;
     }
 
@@ -350,8 +461,8 @@
     ctx.font = '10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    for (var tx = 0; tx <= 4; tx++) {
-      var tv = tx * 0.5;
+    for (var tx2 = 0; tx2 <= 4; tx2++) {
+      var tv = tx2 * 0.5;
       ctx.fillText(tv.toFixed(1) + ' Ts', padL + (pw * tv) / 2, H - padB + 5);
     }
 
@@ -359,7 +470,7 @@
     ctx.strokeStyle = C.cursor;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(cx, padT - 4);
+    ctx.moveTo(cx, padT - 2);
     ctx.lineTo(cx, H - padB);
     ctx.stroke();
   }

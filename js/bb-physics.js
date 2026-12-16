@@ -265,7 +265,9 @@
     var zvs = evaluateHalfBridgeZvs(params, effH, effL, iMax, iMin);
 
     var N = 360;
-    var rShunt = Math.max(params.rShunt || 0.0003, 1e-6);
+    var rShuntUnit = Math.max(params.rShuntUnit || params.rShunt || 0.0003, 1e-6);
+    var rShuntNpar = clamp(Math.round(params.rShuntNpar || 1), 1, 6);
+    var rShunt = rShuntUnit / rShuntNpar;
 
     var tauArr = new Array(N);
     var iPh = [];
@@ -279,6 +281,8 @@
     var iQLPh = [];
     var iDhPh = [];
     var iDlPh = [];
+    var iUpPh = [];
+    var iDnPh = [];
 
     for (var ph = 0; ph < nPhasesTotal; ph++) {
       iPh.push(new Float64Array(N));
@@ -292,6 +296,8 @@
       iQLPh.push(new Float64Array(N));
       iDhPh.push(new Float64Array(N));
       iDlPh.push(new Float64Array(N));
+      iUpPh.push(new Float64Array(N));
+      iDnPh.push(new Float64Array(N));
     }
 
     var iLTotArr = new Float64Array(N);
@@ -344,67 +350,93 @@
 
         var phi = ph / nActive;
         var tLoc = wrap01(tau - phi);
-
-        // Piecewise-linear inductor current:
-        // [0, dutyH): falls from iMax to iMin
-        // [dutyH, 1): rises from iMin to iMax
-        var iCur;
-        var vInd;
-        if (tLoc < dutyH) {
-          iCur = iMax - deltaILPh * (tLoc / dutyH);
-          vInd = vL - vH;
-        } else {
-          iCur = iMin + deltaILPh * ((tLoc - dutyH) / dutyL);
-          vInd = vL;
-        }
-
-        // Gate signals & dead-time switch node voltage
         var dtFrac = Math.min(deltaD, 0.35 * Math.min(dutyH, dutyL));
-        var onH = (tLoc >= dtFrac && tLoc < dutyH);
-        var onL = (tLoc >= dutyH + dtFrac && tLoc < 1.0);
-        var inDtA = (tLoc < dtFrac);
-        var inDtB = (tLoc >= dutyH && tLoc < dutyH + dtFrac);
+
+        var iCur, vInd;
+        var onH = false, onL = false, inDtA = false, inDtB = false;
+        var fracA = 0, fracB = 0;
+
+        if (isBoost) {
+          // Boost: turn ON QL first [0, dutyL), then QH [dutyL, 1)
+          if (tLoc < dutyL) {
+            iCur = iMin + deltaILPh * (tLoc / dutyL);
+            vInd = vL;
+            if (tLoc < dutyL - dtFrac) {
+              onL = true;
+            } else {
+              inDtA = true;
+              fracA = (tLoc - (dutyL - dtFrac)) / Math.max(dtFrac, 1e-9);
+            }
+          } else {
+            iCur = iMax - deltaILPh * ((tLoc - dutyL) / dutyH);
+            vInd = vL - vH;
+            if (tLoc < 1.0 - dtFrac) {
+              onH = true;
+            } else {
+              inDtB = true;
+              fracB = (tLoc - (1.0 - dtFrac)) / Math.max(dtFrac, 1e-9);
+            }
+          }
+        } else {
+          // Buck: turn ON QH first [0, dutyH), then QL [dutyH, 1)
+          if (tLoc < dutyH) {
+            iCur = iMax - deltaILPh * (tLoc / dutyH);
+            vInd = vL - vH;
+            if (tLoc < dutyH - dtFrac) {
+              onH = true;
+            } else {
+              inDtB = true;
+              fracB = (tLoc - (dutyH - dtFrac)) / Math.max(dtFrac, 1e-9);
+            }
+          } else {
+            iCur = iMin + deltaILPh * ((tLoc - dutyH) / dutyL);
+            vInd = vL;
+            if (tLoc < 1.0 - dtFrac) {
+              onL = true;
+            } else {
+              inDtA = true;
+              fracA = (tLoc - (1.0 - dtFrac)) / Math.max(dtFrac, 1e-9);
+            }
+          }
+        }
 
         var vSw;
         var cH = STATE_CODES.OFF_BLOCK;
         var cL = STATE_CODES.OFF_BLOCK;
         var iQh = 0, iQl = 0, iDh = 0, iDl = 0;
+        var iUp = 0, iDn = 0;
 
         if (onH) {
           vSw = vH;
-          // Physical convention: iQh > 0 means current flowing VH -> SW (charging VL, Buck)
-          // So iQh = -iL
           iQh = -iCur;
+          iUp = iCur;
           cH = Math.abs(iCur) < 0.25 ? STATE_CODES.ON_ZERO : (iQh >= 0 ? STATE_CODES.FWD_ON : STATE_CODES.REV_SYNC);
         } else if (onL) {
           vSw = 0;
-          // Physical convention: iQl > 0 means current flowing SW -> GND
-          // iL > 0 enters SW from VL, so flows SW -> GND -> iQl = +iL
           iQl = iCur;
+          iDn = iCur;
           cL = Math.abs(iCur) < 0.25 ? STATE_CODES.ON_ZERO : (iQl >= 0 ? STATE_CODES.FWD_ON : STATE_CODES.REV_SYNC);
         } else if (inDtA) {
-          var fracA = tLoc / Math.max(dtFrac, 1e-9);
           vSw = interpTrace(vTraceA, fracA);
           if (iCur > 0.05 && vSw >= vH - 0.5) {
-            // Clamped at VH through QH body diode (SW -> VH)
             cH = STATE_CODES.BODY_DIODE;
             iDh = iCur;
+            iUp = iCur;
           } else if (iCur <= -0.05 && vSw <= 0.5) {
-            // Clamped at GND through QL body diode (GND -> SW)
             cL = STATE_CODES.BODY_DIODE;
             iDl = -iCur;
+            iDn = iCur;
           }
         } else if (inDtB) {
-          var fracB = (tLoc - dutyH) / Math.max(dtFrac, 1e-9);
           vSw = interpTrace(vTraceB, fracB);
           if (iCur < -0.05 && vSw <= 0.5) {
-            // Clamped at GND through QL body diode
             cL = STATE_CODES.BODY_DIODE;
             iDl = -iCur;
+            iDn = iCur;
           } else if (iCur >= 0.05 && vSw >= vH - 0.5) {
-            // Clamped at VH through QH body diode
             cH = STATE_CODES.BODY_DIODE;
             iDh = iCur;
+            iUp = iCur;
           }
         } else {
           vSw = 0;
@@ -421,13 +453,11 @@
         iQLPh[ph][j] = iQl;
         iDhPh[ph][j] = iDh;
         iDlPh[ph][j] = iDl;
+        iUpPh[ph][j] = iUp;
+        iDnPh[ph][j] = iDn;
 
         totL += iCur;
-        // High-side bus current drawn/injected at VH terminal
-        // iQh = -iL when QH conducts (positive = drawn from VH; negative = injected into VH)
-        // iDh (SW -> VH) injects into VH so contributes -iDh to drawn current
-        var iBusHPh = onH ? -iCur : (iDh > 0 ? -iDh : 0);
-        totH += iBusHPh;
+        totH += -iUp;
 
         if (ph === 0) {
           dBdtInd[j] = vInd / (turns * ae);
@@ -523,6 +553,8 @@
       Ts: Ts,
       L: L,
       td: td,
+      rShuntUnit: rShuntUnit,
+      rShuntNpar: rShuntNpar,
       rShunt: rShunt,
       nPhasesTotal: nPhasesTotal,
       nActive: nActive,
@@ -568,6 +600,8 @@
       iQLPh: iQLPh,
       iDhPh: iDhPh,
       iDlPh: iDlPh,
+      iUpPh: iUpPh,
+      iDnPh: iDnPh,
       iLTotArr: iLTotArr,
       iHTotArr: iHTotArr,
       iClArr: iClArr,
@@ -676,6 +710,7 @@
 
     // 0.3 mOhm current-sense shunt resistor after each inductor
     var pShuntPh = cycle.iLPhRms * cycle.iLPhRms * cycle.rShunt;
+    var pShuntPerRes = pShuntPh / Math.max(cycle.rShuntNpar || 1, 1);
     var pShuntTot = nAct * pShuntPh;
     var vSenseAvgMv = Math.abs(cycle.iLPhDc) * cycle.rShunt * 1e3;
     var vSensePkMv = Math.max(Math.abs(cycle.iMax), Math.abs(cycle.iMin)) * cycle.rShunt * 1e3;
@@ -726,6 +761,7 @@
       copperTot: copperTot,
       indTot: indTot,
       pShuntPh: pShuntPh,
+      pShuntPerRes: pShuntPerRes,
       pShuntTot: pShuntTot,
       vSenseAvgMv: vSenseAvgMv,
       vSensePkMv: vSensePkMv,

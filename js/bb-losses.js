@@ -65,15 +65,15 @@
     var segments = [
       { label: '上管 QH (' + sol.cycle.nActive + '相)', value: l.qhTot, color: '#0ea5e9' },
       { label: '下管 QL (' + sol.cycle.nActive + '相)', value: l.qlTot, color: '#10b981' },
-      { label: '电感 Lk (铁损+铜损)', value: l.indTot, color: '#f59e0b' },
-      { label: '电解电容 ESR (CL+CH)', value: l.capTot, color: '#a855f7' },
-      { label: '0.3mΩ采样 + 母排', value: l.pShuntTot + l.pBusTot, color: '#64748b' }
+      { label: '电感 Lk (铁+铜)', value: l.indTot, color: '#f59e0b' },
+      { label: '电解电容 (CL+CH)', value: l.capTot, color: '#a855f7' },
+      { label: '采样 + 母排', value: l.pShuntTot + l.pBusTot, color: '#64748b' }
     ];
 
     var total = Math.max(l.totalLoss, 1e-4);
-    var cx = Math.min(W * 0.27, 112);
+    var cx = Math.min(W * 0.21, 90);
     var cy = H * 0.5;
-    var rOuter = Math.min(cx - 12, H * 0.42, 84);
+    var rOuter = Math.min(cx - 10, H * 0.40, 76);
     var rInner = rOuter * 0.62;
 
     var angle = -Math.PI / 2;
@@ -92,16 +92,16 @@
     }
 
     ctx.fillStyle = T.textStrong;
-    ctx.font = '700 17px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.font = '700 16px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(l.efficiency.toFixed(2) + '%', cx, cy - 8);
 
     ctx.fillStyle = T.text;
-    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.font = '10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.fillText('总损 ' + l.totalLoss.toFixed(1) + ' W', cx, cy + 12);
 
-    var lx = cx + rOuter + 20;
+    var lx = cx + rOuter + 14;
     var lyStart = cy - ((segments.length - 1) * 28) / 2;
     for (i = 0; i < segments.length; i++) {
       var s = segments[i];
@@ -111,15 +111,15 @@
       ctx.fillRect(lx, ly - 5, 10, 10);
 
       ctx.fillStyle = T.textStrong;
-      ctx.font = '12px system-ui, -apple-system, sans-serif';
+      ctx.font = '11.5px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(s.label, lx + 16, ly);
+      ctx.fillText(s.label, lx + 15, ly);
 
       ctx.fillStyle = T.text;
-      ctx.font = '11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
       ctx.textAlign = 'right';
-      ctx.fillText(s.value.toFixed(2) + ' W (' + pct.toFixed(1) + '%)', W - 10, ly);
+      ctx.fillText(s.value.toFixed(2) + ' W (' + pct.toFixed(1) + '%)', W - 8, ly);
     }
   }
 
@@ -322,15 +322,18 @@
             stepCard(formulaTitle, formulaText, formulaVal) + '</div></td></tr>';
         }
       };
+      var rUnitMo = ((cyc.rShuntUnit || cyc.rShunt) * 1e3).toFixed(2);
+      var rEqMo = (cyc.rShunt * 1e3).toFixed(2);
+      var nParR = cyc.rShuntNpar || 1;
       addPassRow(
-        'bb_shunt', '电感电流采样电阻 Rshunt (×' + nAct + ')',
-        '电感后方 VL 侧采样 · ' + (cyc.rShunt * 1e3).toFixed(2) + ' mΩ/相',
-        (cyc.rShunt * 1e3).toFixed(2) + ' mΩ',
+        'bb_shunt', '电感电流采样电阻 Rshunt (×' + nAct + '相)',
+        '电感后方 VL 侧 · ' + nParR + '并 × ' + rUnitMo + 'mΩ',
+        '等效 ' + rEqMo + ' mΩ',
         'Irms=' + cyc.iLPhRms.toFixed(1) + 'A/相 (Vs,avg=' + l.vSenseAvgMv.toFixed(1) + 'mV)',
         l.pShuntTot,
-        '0.3 mΩ 采样电阻功耗 (按每相实际电感 RMS 电流)',
-        'Pshunt = Nact × IL,ph,rms² × Rshunt = ' + nAct + ' × (' + cyc.iLPhRms.toFixed(2) + ')² × ' + (cyc.rShunt * 1e3).toFixed(2) + 'mΩ',
-        '单相 ' + l.pShuntPh.toFixed(3) + ' W · 合计 <strong>' + l.pShuntTot.toFixed(2) + ' W</strong> · 峰值信号 ' + l.vSensePkMv.toFixed(1) + ' mV'
+        '电感电流采样电阻功耗 (按每相实际电感 RMS 电流与并联数)',
+        'Pshunt = Nact × IL,ph,rms² × (Runit / Npar) = ' + nAct + ' × (' + cyc.iLPhRms.toFixed(2) + ')² × (' + rUnitMo + '/' + nParR + ')mΩ',
+        '单颗 ' + (l.pShuntPerRes || l.pShuntPh).toFixed(3) + ' W · 单相 ' + l.pShuntPh.toFixed(3) + ' W · 合计 <strong>' + l.pShuntTot.toFixed(2) + ' W</strong> · 峰值信号 ' + l.vSensePkMv.toFixed(1) + ' mV'
       );
       addPassRow(
         'bb_cap_l', '低压侧电解电容组 CL (19.2V侧)',

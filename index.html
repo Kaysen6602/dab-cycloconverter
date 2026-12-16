@@ -1366,6 +1366,18 @@
             </div>
             <input class="param-slider" id="bb-rng-td" type="range" min="10" max="300" step="5" value="60">
           </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">采样电阻 / 并联个数</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="bb-num-shunt-p1" type="number" min="0.05" max="5" step="0.05" value="0.30" style="width:54px">
+                <span class="param-unit">mΩ</span>
+                <input class="param-num" id="bb-num-shunt-npar-p1" type="number" min="1" max="6" step="1" value="1" style="width:42px">
+                <span class="param-unit">并</span>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="param-group">
@@ -1524,19 +1536,14 @@
       <div class="sidebar-scroll hidden" id="bb-side-pane-passives">
         <div class="param-group">
           <div class="param-group-title">电感电流采样电阻 (位于电感后方 VL 侧)</div>
-          <div class="param-row">
-            <div class="param-label-line">
-              <span class="param-label">每相采样电阻 Rshunt</span>
-              <div class="param-input-wrap">
-                <input class="param-num" id="bb-num-shunt" type="number" min="0.05" max="5" step="0.05" value="0.30">
-                <span class="param-unit">mΩ</span>
-              </div>
-            </div>
+          <div class="mag-grid-2">
+            <label class="mag-cell"><span>单颗阻值 (mΩ)</span><input class="param-num" id="bb-num-shunt" type="number" min="0.05" max="5" step="0.05" value="0.30"></label>
+            <label class="mag-cell"><span>每相并联颗数</span><input class="param-num" id="bb-num-shunt-npar" type="number" min="1" max="6" step="1" value="1"></label>
           </div>
-          <div class="readout-grid">
+          <div class="readout-grid" style="margin-top:6px;">
             <div class="mini-stat">
-              <span>单相直流采样压降</span>
-              <strong id="bb-stat-vsense-dc">15.6 mV</strong>
+              <span>等效阻值 / 压降</span>
+              <strong id="bb-stat-vsense-dc">0.30mΩ · 15.6mV</strong>
             </div>
             <div class="mini-stat">
               <span>总采样电阻损耗</span>
@@ -1702,8 +1709,8 @@
           <div class="card-controls">
             <div class="topo-size-ctrl">
               <span>拓扑高度</span>
-              <input type="range" id="bb-rng-topo-height" min="250" max="650" step="10" value="380">
-              <span class="mono" id="bb-lbl-topo-height">380px</span>
+              <input type="range" id="bb-rng-topo-height" min="250" max="650" step="10" value="440">
+              <span class="mono" id="bb-lbl-topo-height">440px</span>
               <button type="button" class="btn-mini" id="bb-btn-topo-reset">还原</button>
             </div>
             <div class="legend-strip">
@@ -1753,8 +1760,9 @@
         <div id="bb-wave-pane-hf">
           <div style="display:flex; gap:14px; flex-wrap:wrap; margin-bottom:8px; align-items:center;">
             <label class="checkbox-line"><input type="checkbox" id="bb-chk-show-itot" checked><span>叠加总电流 iL_tot</span></label>
-            <label class="checkbox-line"><input type="checkbox" id="bb-chk-show-vsense" checked><span>叠加 0.3mΩ 采样电压 vsense1</span></label>
-            <label class="checkbox-line"><input type="checkbox" id="bb-chk-show-dv"><span>叠加高压电容纹波 ΔvCH</span></label>
+            <label class="checkbox-line"><input type="checkbox" id="bb-chk-show-vsense" checked><span>叠加采样电压 vsense1</span></label>
+            <label class="checkbox-line"><input type="checkbox" id="bb-chk-show-dv"><span>叠加电容电压纹波 ΔvCH / ΔvCL</span></label>
+            <label class="checkbox-line"><input type="checkbox" id="bb-chk-zero-axis"><span>电感纵轴含 0A</span></label>
             <span style="font-size:11.5px; color:var(--text-dim); margin-left:auto;">提示：点击或拖动示波器游标可实时观察各相导通路径</span>
           </div>
           <div class="wave-split-grid">
@@ -1766,7 +1774,7 @@
               <div id="bb-hf-tooltip" class="scope-tooltip hidden"></div>
             </div>
             <div class="wave-split-pane">
-              <div class="wave-split-title">各相上下管 PWM 驱动与导通状态时序 (2Ts)</div>
+              <div class="wave-split-title">各相上下管 PWM 高低电平驱动与死区状态时序 (2Ts)</div>
               <div class="canvas-box">
                 <canvas id="bb-canvas-pwm-states" class="canvas-states"></canvas>
               </div>
