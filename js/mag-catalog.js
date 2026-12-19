@@ -136,19 +136,127 @@
     }
   ];
 
-  // Material auxiliary properties (permeability, thermal conductivity W/(m·K), cost multiplier)
+  // Material auxiliary properties (permeability, thermal conductivity W/(m·K), cost multiplier, Curie temp & Bsat(T))
   var MATERIAL_META = {
-    ferrite: { muR: 2600, kTherm: 4.5, costMult: 1.0, tOptC: 95, distributedGap: false },
-    powder: { muR: 60, kTherm: 6.5, costMult: 2.3, tOptC: 80, distributedGap: true },
-    nanocrystalline: { muR: 18000, kTherm: 9.0, costMult: 3.6, tOptC: 85, distributedGap: false }
+    ferrite: { muR: 2600, kTherm: 4.5, costMult: 1.0, tOptC: 95, distributedGap: false, tCurie: 220, tBsatRef: 100, bsatExp: 0.42 },
+    powder: { muR: 60, kTherm: 6.5, costMult: 2.3, tOptC: 80, distributedGap: true, tCurie: 460, tBsatRef: 25, bsatExp: 0.28 },
+    nanocrystalline: { muR: 18000, kTherm: 9.0, costMult: 3.6, tOptC: 85, distributedGap: false, tCurie: 570, tBsatRef: 25, bsatExp: 0.24 }
   };
 
+  var CUSTOM_CORE_STORAGE_KEY = 'mag_custom_cores_v1';
+  var CUSTOM_CORES = [];
+
+  function loadCustomCores() {
+    try {
+      var raw = global.localStorage && global.localStorage.getItem(CUSTOM_CORE_STORAGE_KEY);
+      if (!raw) return;
+      var arr = JSON.parse(raw);
+      if (Array.isArray(arr)) {
+        CUSTOM_CORES = arr.filter(function (c) { return c && c.id && c.name && c.ae > 0; });
+      }
+    } catch (e) { /* ignore storage errors */ }
+  }
+
+  function persistCustomCores() {
+    try {
+      if (!global.localStorage) return;
+      global.localStorage.setItem(CUSTOM_CORE_STORAGE_KEY, JSON.stringify(CUSTOM_CORES));
+    } catch (e) { /* ignore storage errors */ }
+  }
+
+  function getAllCores() {
+    return CORE_CATALOG.concat(CUSTOM_CORES);
+  }
+
   function getCoreById(id) {
-    for (var i = 0; i < CORE_CATALOG.length; i++) {
-      if (CORE_CATALOG[i].id === id) return JSON.parse(JSON.stringify(CORE_CATALOG[i]));
+    var all = getAllCores();
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].id === id) return JSON.parse(JSON.stringify(all[i]));
     }
     return JSON.parse(JSON.stringify(CORE_CATALOG[1]));
   }
+
+  function isCustomCore(id) {
+    for (var i = 0; i < CUSTOM_CORES.length; i++) {
+      if (CUSTOM_CORES[i].id === id) return true;
+    }
+    return false;
+  }
+
+  var SHAPE_LABELS = {
+    PQ: 'PQ 罐形圆芯',
+    EE: 'EE 矩形中柱',
+    ETD: 'ETD 圆形中柱',
+    RM: 'RM 紧凑屏蔽芯',
+    PLANAR: '扁平 Planar E',
+    TOROID: '环形磁芯 Toroid',
+    CUSTOM3D: '外部 3D 导入磁芯'
+  };
+
+  function saveCustomCore(raw) {
+    if (!raw) return null;
+    var shape = raw.shape || 'PQ';
+    var ae = Math.max(parseFloat(raw.ae) || 180, 5);
+    var le = Math.max(parseFloat(raw.le) || 85, 10);
+    var ve = Math.max(parseFloat(raw.ve) || (ae * le), 100);
+    var bw = Math.max(parseFloat(raw.bw) || 20, 3);
+    var hw = Math.max(parseFloat(raw.hw) || 8, 2);
+    var aw = Math.max(parseFloat(raw.aw) || (bw * hw), 10);
+    var isRound = (shape === 'PQ' || shape === 'ETD' || shape === 'RM');
+    var cDim = Math.max(parseFloat(raw.centerDim) || (isRound ? Math.sqrt((4 / Math.PI) * ae) : Math.sqrt(ae)), 3);
+    var cDepth = Math.max(parseFloat(raw.centerDepth) || (isRound ? cDim : (ae / cDim)), 3);
+    var outerL = Math.max(parseFloat(raw.outerL) || (cDim + 2 * hw + cDim), 10);
+    var outerW = Math.max(parseFloat(raw.outerW) || (cDepth + hw), 6);
+    var outerH = Math.max(parseFloat(raw.outerH) || (bw + cDim * 0.8), 6);
+    var mlt = Math.max(parseFloat(raw.mlt) || (isRound ? Math.PI * (cDim + hw) : (2 * (cDim + cDepth) + Math.PI * hw)), 15);
+    var surfCm2 = Math.max(parseFloat(raw.surfaceCm2) || (2 * (outerL * outerW + outerL * outerH + outerW * outerH) / 100), 8);
+    var massG = Math.max(parseFloat(raw.massG) || (ve * 4.8e-3), 5);
+    var cost = Math.max(parseFloat(raw.unitCostCny) || (3.5 + massG * 0.085), 2);
+
+    var id = raw.id && isCustomCore(raw.id) ? raw.id : ('cust_core_' + Date.now());
+    var coreObj = {
+      id: id,
+      name: String(raw.name || '自定义磁芯').trim(),
+      shape: shape,
+      shapeLabel: SHAPE_LABELS[shape] || '自定义磁芯',
+      ae: Number(ae.toFixed(1)),
+      ve: Math.round(ve),
+      le: Number(le.toFixed(1)),
+      aw: Number(aw.toFixed(1)),
+      mlt: Number(mlt.toFixed(1)),
+      bw: Number(bw.toFixed(1)),
+      hw: Number(hw.toFixed(1)),
+      centerDim: Number(cDim.toFixed(1)),
+      centerDepth: Number(cDepth.toFixed(1)),
+      isRoundCenter: isRound,
+      outerL: Number(outerL.toFixed(1)),
+      outerW: Number(outerW.toFixed(1)),
+      outerH: Number(outerH.toFixed(1)),
+      surfaceCm2: Number(surfCm2.toFixed(1)),
+      massG: Math.round(massG),
+      unitCostCny: Number(cost.toFixed(1)),
+      isCustom: true
+    };
+    var replaced = false;
+    for (var i = 0; i < CUSTOM_CORES.length; i++) {
+      if (CUSTOM_CORES[i].id === id) { CUSTOM_CORES[i] = coreObj; replaced = true; break; }
+    }
+    if (!replaced) CUSTOM_CORES.push(coreObj);
+    persistCustomCores();
+    return JSON.parse(JSON.stringify(coreObj));
+  }
+
+  function deleteCustomCore(id) {
+    var before = CUSTOM_CORES.length;
+    CUSTOM_CORES = CUSTOM_CORES.filter(function (c) { return c.id !== id; });
+    if (CUSTOM_CORES.length !== before) {
+      persistCustomCores();
+      return true;
+    }
+    return false;
+  }
+
+  loadCustomCores();
 
   function getMaterialMeta(cat, grade) {
     var base = MATERIAL_META[cat] || MATERIAL_META.ferrite;
@@ -157,14 +265,19 @@
       kTherm: base.kTherm,
       costMult: base.costMult,
       tOptC: base.tOptC,
-      distributedGap: base.distributedGap
+      distributedGap: base.distributedGap,
+      tCurie: base.tCurie,
+      tBsatRef: base.tBsatRef,
+      bsatExp: base.bsatExp
     };
     var g = String(grade || '').toUpperCase();
     if (cat === 'ferrite') {
       if (g.indexOf('96') >= 0 || g.indexOf('51') >= 0 || g.indexOf('200') >= 0 || g.indexOf('97') >= 0) {
         out.costMult = 1.28;
+        out.tCurie = 230;
       } else if (g.indexOf('40') >= 0 || g.indexOf('44') >= 0) {
         out.costMult = 0.88;
+        out.tCurie = 215;
       }
     } else if (cat === 'powder') {
       if (g.indexOf('26') >= 0) out.muR = 26;
@@ -196,11 +309,14 @@
 
     // Core & Material
     coreId: 'pq3535',
+    coreOverride: null,      // optional manual geometry calibration overrides { ae, ve, le, aw, mlt, bw, hw, centerDim, outerL, outerW, outerH, surfaceCm2, massG, unitCostCny }
+    useImportedMesh: false,  // render imported 3D STL/OBJ mesh in 3D viewport when present
     coreCat: 'ferrite',
     coreVendor: '东磁',
     coreGrade: 'DMR95',
     coreMuR: 2600,
     bsat: 0.41,
+    tCurie: 220,
     steinK: 24.5,
     steinA: 1.42,
     steinB: 2.68,
@@ -348,6 +464,7 @@
     }
     var meta = getMaterialMeta(p.coreCat, p.coreGrade);
     p.coreMuR = meta.muR;
+    p.tCurie = meta.tCurie;
     return p;
   }
 
@@ -355,7 +472,11 @@
     CORE_CATALOG: CORE_CATALOG,
     MAG_PRESETS: MAG_PRESETS,
     DEFAULT_MAG_PARAMS: DEFAULT_MAG_PARAMS,
+    getAllCores: getAllCores,
     getCoreById: getCoreById,
+    isCustomCore: isCustomCore,
+    saveCustomCore: saveCustomCore,
+    deleteCustomCore: deleteCustomCore,
     getMaterialMeta: getMaterialMeta,
     createParams: createParams
   };

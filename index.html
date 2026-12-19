@@ -2425,18 +2425,77 @@
         </div>
 
         <div class="param-group">
-          <div class="param-group-title">标准磁芯形状与磁性材料</div>
+          <div class="param-group-title">标准/自定义磁芯与外部 3D 模型导入</div>
           <div class="param-row">
-            <span class="param-label" style="display:block; margin-bottom:4px;">标准磁芯型号 (PQ / EE / ETD / RM / 扁平 / 环形)</span>
-            <select class="param-select" id="mag-sel-core" style="width:100%;"></select>
+            <span class="param-label" style="display:block; margin-bottom:4px;">磁芯型号 (内置标准库 + 自定义磁芯)</span>
+            <div class="dev-select-row">
+              <select class="param-select" id="mag-sel-core"></select>
+              <button type="button" class="btn-mini" id="mag-btn-new-core">新建磁芯</button>
+              <button type="button" class="btn-mini hidden" id="mag-btn-del-core">删除</button>
+            </div>
           </div>
-          <div class="mag-grid-2" style="margin-top:6px;">
+
+          <div class="dropzone" id="mag-drop-3d" style="margin-top:6px;">
+            <input type="file" id="mag-file-3d" accept=".stl,.obj,.step,.stp" hidden>
+            <div class="dropzone-main">🧊 拖入 3D 磁芯模型 (STL/OBJ/STEP) 或 <span>点击导入</span></div>
+            <div class="drop-status" id="mag-status-3d">导入外部 CAD 3D 网格并自动提取尺寸，支持手动校正</div>
+          </div>
+
+          <div id="mag-mesh-ctrl-box" class="hidden" style="margin-top:6px; padding:6px 8px; border:1px solid var(--border); border-radius:7px; background:var(--bg-inset);">
+            <label class="checkbox-line" style="margin-bottom:6px;">
+              <input type="checkbox" id="mag-chk-use-mesh" checked>
+              <span>3D 视图渲染导入网格 (取消则用等效参数芯)</span>
+            </label>
+            <div class="mag-grid-2">
+              <label class="mag-cell"><span>CAD 单位缩放</span>
+                <select class="param-select" id="mag-sel-mesh-unit">
+                  <option value="1" selected>毫米 (mm)</option>
+                  <option value="10">厘米 (cm)</option>
+                  <option value="1000">米 (m)</option>
+                  <option value="25.4">英寸 (inch)</option>
+                </select>
+              </label>
+              <label class="mag-cell"><span>中柱轴向校正</span>
+                <select class="param-select" id="mag-sel-mesh-axis">
+                  <option value="Y" selected>Y 轴为中柱</option>
+                  <option value="Z">Z 轴为中柱 (CAD常用)</option>
+                  <option value="X">X 轴为中柱</option>
+                </select>
+              </label>
+            </div>
+            <button type="button" class="btn-mini" id="mag-btn-clear-mesh" style="margin-top:6px; width:100%;">清除已导入 3D 网格</button>
+          </div>
+
+          <div class="mag-subbox" style="margin-top:8px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
+              <span class="mag-sub-title" style="margin:0;">磁芯关键参数 (支持手动校正)</span>
+              <div style="display:flex; gap:4px;">
+                <button type="button" class="btn-tiny" id="mag-btn-save-calib" title="将当前校正后的尺寸另存为自定义磁芯">存为新芯</button>
+                <button type="button" class="btn-tiny" id="mag-btn-reset-calib" title="还原为选中磁芯标准尺寸">还原</button>
+              </div>
+            </div>
+            <div class="mag-grid-2">
+              <label class="mag-cell"><span>截面积 Ae (mm²)</span><input class="param-num" id="mag-cal-ae" type="number" min="5" max="5000" step="1"></label>
+              <label class="mag-cell"><span>有效体积 Ve (mm³)</span><input class="param-num" id="mag-cal-ve" type="number" min="100" max="500000" step="100"></label>
+              <label class="mag-cell"><span>磁路长 Le (mm)</span><input class="param-num" id="mag-cal-le" type="number" min="10" max="500" step="0.5"></label>
+              <label class="mag-cell"><span>窗口面积 Aw (mm²)</span><input class="param-num" id="mag-cal-aw" type="number" min="10" max="5000" step="1"></label>
+              <label class="mag-cell"><span>窗高 bw (mm)</span><input class="param-num" id="mag-cal-bw" type="number" min="3" max="150" step="0.5"></label>
+              <label class="mag-cell"><span>窗宽 hw (mm)</span><input class="param-num" id="mag-cal-hw" type="number" min="2" max="100" step="0.5"></label>
+              <label class="mag-cell"><span>平均匝长 MLT (mm)</span><input class="param-num" id="mag-cal-mlt" type="number" min="15" max="400" step="1"></label>
+              <label class="mag-cell"><span>中柱宽/径 (mm)</span><input class="param-num" id="mag-cal-cdim" type="number" min="3" max="80" step="0.5"></label>
+            </div>
+            <div style="font-size:10.5px; color:var(--text-muted); margin-top:5px; font-family:var(--font-mono);" id="mag-core-meta-line">外形 --×--×--mm · 散热面积 --cm² · 质量 --g</div>
+          </div>
+
+          <div class="mag-grid-2" style="margin-top:8px;">
             <label class="mag-cell"><span>材料大类</span><select class="param-select" id="mag-sel-mat-cat"></select></label>
             <label class="mag-cell"><span>磁材厂家</span><select class="param-select" id="mag-sel-mat-vendor"></select></label>
             <label class="mag-cell" style="grid-column:span 2;"><span>牌号 (Steinmetz 库同步)</span><select class="param-select" id="mag-sel-mat-grade"></select></label>
             <label class="mag-cell"><span>初始磁导率 μr</span><input class="param-num" id="mag-num-mur" type="number" min="10" max="50000" step="10" value="2600"></label>
-            <label class="mag-cell"><span>饱和磁密 Bsat (T)</span><input class="param-num" id="mag-num-bsat" type="number" min="0.15" max="2.2" step="0.02" value="0.41"></label>
+            <label class="mag-cell"><span>参考 Bsat (T)</span><input class="param-num" id="mag-num-bsat" type="number" min="0.15" max="2.2" step="0.02" value="0.41"></label>
+            <label class="mag-cell" style="grid-column:span 2;"><span>居里温度 Tc (°C · 控制 Bsat 随芯温降额)</span><input class="param-num" id="mag-num-tcurie" type="number" min="140" max="800" step="5" value="220"></label>
           </div>
+          <div class="opt-banner" id="mag-bsat-temp-note" style="margin-top:6px;">Bsat(Tcore) 温度修正: --</div>
         </div>
       </div>
 
@@ -2822,9 +2881,52 @@ L = N² / [ le/(μ0·μeff·Ae) + lg,tot / (μ0·Ae·Ff) ]</div>
 Pfringe = ∭ (π²·d_eff² / 24ρ) · (ω_eff · μ0 · H_fringe(r,z))² dV</div>
       </div>
       <div class="formula-block">
-        <h4>4. 耦合热网络迭代与效率/成本帕累托双寻优</h4>
-        <div class="formula-code">Thot = max(Tcore,center, Twind,inner + Pfringe·Rth,spot) ≤ Tmax ,  Bpk ≤ 0.85·Bsat ,  Ku ≤ Ku,max
+        <h4>4. 耦合热网络迭代、Bsat(Tcore) 温度降额与帕累托双寻优</h4>
+        <div class="formula-code">Bsat(Tcore) = Bsat,ref · [(Tc − Tcore) / (Tc − Tref)]^γ   (铁氧体 Tc≈220°C, 120°C 时降额约 8~12%)
+Thot = max(Tcore,center, Twind,inner + Pfringe·Rth,spot) ≤ Tmax ,  Bpk ≤ 0.85·Bsat(Tcore) ,  Ku ≤ Ku,max
 min Ptot (效率最优)   vs   min BOM_Cost (成本最优)   vs   Pareto Knee (综合最优)</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Magnetic Core Creation Modal -->
+  <div class="modal-backdrop hidden" id="mag-custom-core-modal">
+    <div class="modal-box" style="max-width:540px;">
+      <div class="modal-head">
+        <h3 style="margin:0; font-size:14.5px;">新建自定义磁芯 (保存至磁芯下拉库)</h3>
+        <button class="btn-outline" id="btn-mc-close" type="button">关闭</button>
+      </div>
+      <div class="modal-form-grid">
+        <label class="mag-cell" style="grid-column:span 2;"><span>磁芯型号名称</span>
+          <input class="param-num" id="mc-name" type="text" style="text-align:left;" placeholder="如：PQ45/40 定制芯、EE65/32/27">
+        </label>
+        <label class="mag-cell"><span>磁芯几何外形</span>
+          <select class="param-select" id="mc-shape">
+            <option value="PQ">PQ 罐形圆芯</option>
+            <option value="EE">EE 矩形中柱</option>
+            <option value="ETD">ETD 圆形中柱</option>
+            <option value="RM">RM 紧凑屏蔽芯</option>
+            <option value="PLANAR">扁平 Planar E</option>
+            <option value="TOROID">环形磁芯 Toroid</option>
+          </select>
+        </label>
+        <label class="mag-cell"><span>预估单价 (¥/套)</span><input class="param-num" id="mc-cost" type="number" min="1" max="500" step="0.5" value="12.0"></label>
+        <label class="mag-cell"><span>有效截面积 Ae (mm²)</span><input class="param-num" id="mc-ae" type="number" min="5" max="5000" step="1" value="220"></label>
+        <label class="mag-cell"><span>有效磁路长 Le (mm)</span><input class="param-num" id="mc-le" type="number" min="10" max="500" step="0.5" value="95"></label>
+        <label class="mag-cell"><span>有效体积 Ve (mm³)</span><input class="param-num" id="mc-ve" type="number" min="100" max="500000" step="100" value="20900"></label>
+        <label class="mag-cell"><span>窗口面积 Aw (mm²)</span><input class="param-num" id="mc-aw" type="number" min="10" max="5000" step="1" value="210"></label>
+        <label class="mag-cell"><span>窗高 bw (mm)</span><input class="param-num" id="mc-bw" type="number" min="3" max="150" step="0.5" value="25.0"></label>
+        <label class="mag-cell"><span>窗宽 hw (mm)</span><input class="param-num" id="mc-hw" type="number" min="2" max="100" step="0.5" value="8.4"></label>
+        <label class="mag-cell"><span>平均匝长 MLT (mm)</span><input class="param-num" id="mc-mlt" type="number" min="15" max="400" step="1" value="82"></label>
+        <label class="mag-cell"><span>中柱宽/直径 (mm)</span><input class="param-num" id="mc-cdim" type="number" min="3" max="80" step="0.5" value="16.5"></label>
+        <label class="mag-cell"><span>外形长 L (mm)</span><input class="param-num" id="mc-ol" type="number" min="10" max="200" step="0.5" value="40.0"></label>
+        <label class="mag-cell"><span>外形宽 W (mm)</span><input class="param-num" id="mc-ow" type="number" min="6" max="200" step="0.5" value="26.0"></label>
+        <label class="mag-cell"><span>外形高 H (mm)</span><input class="param-num" id="mc-oh" type="number" min="6" max="200" step="0.5" value="38.0"></label>
+        <label class="mag-cell"><span>质量 (g)</span><input class="param-num" id="mc-mass" type="number" min="5" max="3000" step="5" value="100"></label>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:14px;">
+        <button class="btn-outline" id="btn-mc-auto" type="button">自动推导 Ve / Aw / MLT</button>
+        <button class="btn-primary" id="btn-mc-save" type="button">保存并应用新磁芯</button>
       </div>
     </div>
   </div>
@@ -2927,6 +3029,7 @@ min Ptot (效率最优)   vs   min BOM_Cost (成本最优)   vs   Pareto Knee (�
   <script src="js/sys-visuals.js"></script>
   <script src="js/sys-app.js"></script>
   <script src="js/mag-catalog.js"></script>
+  <script src="js/mag-mesh.js"></script>
   <script src="js/mag-physics.js"></script>
   <script src="js/mag-3d.js"></script>
   <script src="js/mag-visuals.js"></script>

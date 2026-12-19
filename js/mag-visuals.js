@@ -102,7 +102,8 @@
       ctx.fillStyle = '#f87171';
       ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
       ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
-      ctx.fillText('Bsat=' + bSatMt.toFixed(0) + 'mT', pad.left + pw - 4, ySat - 2);
+      var tCoreStr = sol.thermal ? sol.thermal.tCoreCenter.toFixed(0) : '100';
+      ctx.fillText('Bsat(' + tCoreStr + '°C)=' + bSatMt.toFixed(0) + 'mT', pad.left + pw - 4, ySat - 2);
     }
 
     // Plot iPri(t) over 2 cycles

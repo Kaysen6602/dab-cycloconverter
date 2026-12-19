@@ -18,6 +18,54 @@
     return RHO_CU_20 * (1 + ALPHA_CU * (tClamped - 20));
   }
 
+  // Resolve active core geometry with optional manual calibration overrides
+  function resolveCore(params) {
+    var c = MagCat.getCoreById(params.coreId);
+    if (params.coreOverride) {
+      var ov = params.coreOverride;
+      var numKeys = ['ae', 've', 'le', 'aw', 'mlt', 'bw', 'hw', 'centerDim', 'centerDepth', 'outerL', 'outerW', 'outerH', 'surfaceCm2', 'massG', 'unitCostCny'];
+      for (var i = 0; i < numKeys.length; i++) {
+        var k = numKeys[i];
+        if (typeof ov[k] === 'number' && isFinite(ov[k]) && ov[k] > 0) c[k] = ov[k];
+      }
+      if (ov.name) c.name = ov.name;
+      if (ov.shape) {
+        c.shape = ov.shape;
+        c.isRoundCenter = (ov.shape === 'PQ' || ov.shape === 'ETD' || ov.shape === 'RM');
+      }
+    }
+    return c;
+  }
+
+  // Temperature-dependent saturation flux density Bsat(T_core) anchored to Curie temperature Tc
+  // Ferrite ref is 100°C (e.g. DMR95 410mT@100°C -> ~502mT@25°C, ~380mT@120°C, ~346mT@140°C)
+  // Powder / nanocrystalline ref is 25°C with higher Curie point
+  function computeBsatAtTemp(params, tCoreC) {
+    var meta = MagCat.getMaterialMeta(params.coreCat, params.coreGrade);
+    var bRef = Math.max(params.bsat || 0.41, 0.12);
+    var tRef = meta.tBsatRef || 100;
+    var tc = Math.max(params.tCurie || meta.tCurie || 220, tRef + 40);
+    var exp = meta.bsatExp || 0.42;
+
+    function evalAt(tVal) {
+      var tC = clamp(tVal, -40, tc - 2);
+      var ratio = Math.max(tc - tC, 1) / Math.max(tc - tRef, 10);
+      return clamp(bRef * Math.pow(ratio, exp), 0.04, bRef * 1.45);
+    }
+
+    var tCur = isFinite(tCoreC) ? tCoreC : 100;
+    return {
+      bsatRef: bRef,
+      tRef: tRef,
+      tCurie: tc,
+      tCore: tCur,
+      bsatEff: evalAt(tCur),
+      bsat25: evalAt(25),
+      bsat100: evalAt(100),
+      bsat120: evalAt(120)
+    };
+  }
+
   // Gamma function approximation (Lanczos) for exact iGSE constant k_i
   function gammaFn(z) {
     var p = [
@@ -209,6 +257,9 @@
     var acuMm2 = 1.0;
     var dEffMm = 0.5;
     var layers = 1;
+    var turnsPerLayer = N;
+    var condRadialMm = 1.0;
+    var condAxialMm = 1.0;
     var fillHeightMm = 1.0;
     var wireLabel = '';
     var costPerKg = 92; // CNY/kg bare enameled copper
@@ -220,8 +271,10 @@
       var dIns = d * 1.08;
       acuMm2 = Math.PI * (d * d / 4) * par;
       dEffMm = d * 0.886; // equivalent square height sqrt(pi)/2 * d
-      var turnsPerLayer = Math.max(Math.floor(bw / (dIns * par)), 1);
+      turnsPerLayer = Math.max(Math.floor(bw / (dIns * par)), 1);
       layers = Math.max(Math.ceil(N / turnsPerLayer), 1);
+      condRadialMm = dIns;
+      condAxialMm = dIns * par;
       fillHeightMm = layers * dIns + Math.max(layers - 1, 0) * (insulMm || 0.15);
       wireLabel = '圆漆包线 Ø' + d.toFixed(2) + 'mm × ' + par + '并';
       costPerKg = 88;
@@ -231,8 +284,10 @@
       var bundleArea = acuMm2 / 0.56; // Litz bundle copper packing ~0.56
       var dBundle = Math.sqrt((4 / Math.PI) * bundleArea) * 1.08;
       dEffMm = ds * 0.886;
-      var tplL = Math.max(Math.floor(bw / dBundle), 1);
-      layers = Math.max(Math.ceil(N / tplL), 1);
+      turnsPerLayer = Math.max(Math.floor(bw / dBundle), 1);
+      layers = Math.max(Math.ceil(N / turnsPerLayer), 1);
+      condRadialMm = dBundle;
+      condAxialMm = dBundle;
       fillHeightMm = layers * dBundle + Math.max(layers - 1, 0) * (insulMm || 0.18);
       wireLabel = '利兹线 ' + litzN + '×Ø' + ds.toFixed(2) + 'mm' + (par > 1 ? ' ×' + par + '并' : '');
       costPerKg = ds <= 0.071 ? 185 : (ds <= 0.10 ? 155 : 132);
@@ -241,8 +296,10 @@
       var wd = clamp(widthMm || 8.0, 1.0, bw);
       acuMm2 = th * wd * par;
       dEffMm = th;
-      var tplF = Math.max(Math.floor(bw / (wd + 0.3)), 1);
-      layers = Math.max(Math.ceil((N * par) / tplF), 1);
+      turnsPerLayer = Math.max(Math.floor(bw / (wd + 0.3)), 1);
+      layers = Math.max(Math.ceil((N * par) / turnsPerLayer), 1);
+      condRadialMm = th + 0.14;
+      condAxialMm = wd;
       fillHeightMm = layers * (th + 0.14) + Math.max(layers - 1, 0) * (insulMm || 0.2);
       wireLabel = '扁铜线 ' + wd.toFixed(1) + '×' + th.toFixed(2) + 'mm' + (par > 1 ? ' ×' + par + '并' : '');
       costPerKg = 104;
@@ -251,7 +308,10 @@
       var wf = clamp(widthMm || (bw * 0.88), 2.0, bw);
       acuMm2 = tf * wf * par;
       dEffMm = tf;
+      turnsPerLayer = 1;
       layers = N * par;
+      condRadialMm = tf + (insulMm || 0.12);
+      condAxialMm = wf;
       fillHeightMm = layers * (tf + (insulMm || 0.12));
       wireLabel = '铜箔 ' + wf.toFixed(1) + '×' + tf.toFixed(2) + 'mm' + (par > 1 ? ' ×' + par + '并' : '');
       costPerKg = 115;
@@ -261,8 +321,11 @@
       var wp = clamp(widthMm || (hw * 0.65), 1.5, hw * 0.92);
       acuMm2 = tp * wp * par;
       dEffMm = tp;
-      layers = Math.max(Math.ceil(N / Math.max(Math.floor(hw / (wp + 0.4)), 1)), 1) * par;
-      fillHeightMm = layers * (tp + 0.22);
+      turnsPerLayer = Math.max(Math.floor(hw / (wp + 0.4)), 1);
+      layers = Math.max(Math.ceil(N / turnsPerLayer), 1) * par;
+      condRadialMm = wp;
+      condAxialMm = tp + 0.22;
+      fillHeightMm = Math.min(turnsPerLayer * (wp + 0.4), hw);
       wireLabel = 'PCB平面绕组 ' + wp.toFixed(1) + '×' + tp.toFixed(3) + 'mm (' + Math.round(tp / 0.035) + 'oz)';
       costPerKg = 240;
     }
@@ -280,7 +343,10 @@
       dEffMm: dEffMm,
       isLitz: isLitz,
       litzStrands: litzN,
+      turnsPerLayer: turnsPerLayer,
       layers: layers,
+      condRadialMm: condRadialMm,
+      condAxialMm: condAxialMm,
       fillHeightMm: fillHeightMm,
       totalCuAreaMm2: totalCuAreaMm2,
       lcuM: lcuM,
@@ -656,8 +722,8 @@
     };
   }
 
-  // Exact iGSE Core Loss + DC-Bias multiplier + Ferrite temperature bathtub curve
-  function computeCoreLoss(params, core, wave, magCkt, tCore) {
+  // Exact iGSE Core Loss + DC-Bias multiplier + Ferrite temperature bathtub curve (uses temp-derated bsatEff)
+  function computeCoreLoss(params, core, wave, magCkt, tCore, bsatEffOverride) {
     var ve = core.ve * 1e-9; // m^3
     var k = Math.max(params.steinK || 24.5, 0.5);
     var a = clamp(params.steinA || 1.42, 0.5, 3.0);
@@ -680,8 +746,9 @@
     var tEval = clamp(tCore || 85, 20, 220);
     var fTemp = clamp(1 + 0.00014 * Math.pow(tEval - meta.tOptC, 2), 1.0, 2.8);
 
-    // DC bias core loss enhancement factor (significant when |B_dc| > 0.25*Bsat)
-    var dcRatio = Math.abs(magCkt.bDc) / Math.max(magCkt.bsat, 0.15);
+    // DC bias core loss enhancement factor referenced to temperature-derated Bsat(T_core)
+    var bsatUse = Math.max(bsatEffOverride || magCkt.bsat, 0.08);
+    var dcRatio = Math.abs(magCkt.bDc) / bsatUse;
     var kDcBias = 1 + 0.72 * Math.pow(dcRatio, 1.85);
 
     var pBase = pvIgse * ve * fTemp;
@@ -831,9 +898,9 @@
     };
   }
 
-  // Full self-consistent electromagnetic + 2D field + thermal + cost solver
+  // Full self-consistent electromagnetic + 2D field + thermal + Bsat(T_core) + cost solver
   function solveMagnetics(params, lightMode) {
-    var core = MagCat.getCoreById(params.coreId);
+    var core = resolveCore(params);
     var wave = buildExcitationWaveform(params, lightMode ? 64 : 128);
     var isTr = params.compType === 'transformer';
 
@@ -849,24 +916,36 @@
     var magCkt = solveMagneticCircuit(params, core, wave);
     var totalCuArea = windPri.totalCuAreaMm2 + (windSec ? windSec.totalCuAreaMm2 : 0);
     var ku = totalCuArea / Math.max(core.aw, 1);
-    var fillWarn = ku > (params.maxFillFactor || 0.48);
+    var envRadialMm = (params.gapStandoffMm || 1.5) + windPri.fillHeightMm + (windSec ? (windSec.fillHeightMm + 0.4) : 0);
+    var envFillRatio = envRadialMm / Math.max(core.hw, 1);
+    var fillWarn = ku > (params.maxFillFactor || 0.48) || envFillRatio > 0.96;
 
-    // Electro-thermal fixed-point loop (converges in 4–5 iterations)
+    // Electro-thermal + Bsat(T_core) fixed-point loop (converges in 4–5 iterations)
     var tCore = (params.tAmb || 45) + 35;
     var tCu = (params.tAmb || 45) + 40;
-    var coreLoss, cuPri, cuSec, field2D, thermal;
+    var coreLoss, cuPri, cuSec, field2D, thermal, bsatInfo;
     var iters = lightMode ? 3 : 5;
     var interleaveDiv = isTr ? (params.interleave === 'PSPSP' ? 4 : (params.interleave === 'PSP' ? 2 : 1)) : 1;
 
     for (var it = 0; it < iters; it++) {
-      coreLoss = computeCoreLoss(params, core, wave, magCkt, tCore);
+      bsatInfo = computeBsatAtTemp(params, tCore);
+      coreLoss = computeCoreLoss(params, core, wave, magCkt, tCore, bsatInfo.bsatEff);
       cuPri = computeWindingLoss(windPri, wave.harmonics, false, tCu, interleaveDiv);
       cuSec = isTr ? computeWindingLoss(windSec, wave.harmonics, true, tCu, interleaveDiv) : null;
       field2D = solveWindowField2D(params, core, wave, magCkt, windPri, windSec, tCu);
       thermal = solveThermal(params, core, coreLoss, cuPri, cuSec, field2D);
-      tCore = 0.55 * thermal.tCoreAvg + 0.45 * tCore;
+      tCore = 0.55 * thermal.tCoreCenter + 0.45 * tCore;
       tCu = 0.55 * thermal.tCuAvg + 0.45 * tCu;
     }
+
+    // Final conservative Bsat(T_core,center) saturation margin check
+    bsatInfo = computeBsatAtTemp(params, thermal.tCoreCenter);
+    magCkt.bsatRef = bsatInfo.bsatRef;
+    magCkt.bsat = bsatInfo.bsatEff;
+    magCkt.bsatInfo = bsatInfo;
+    magCkt.satRatio = magCkt.bPk / Math.max(bsatInfo.bsatEff, 0.04);
+    magCkt.satWarn = magCkt.bPk > 0.85 * bsatInfo.bsatEff;
+    magCkt.satSevere = magCkt.bPk > 0.96 * bsatInfo.bsatEff;
 
     var pCuPriTot = cuPri.pTotal + field2D.pFringePri;
     var pCuSecTot = (cuSec ? cuSec.pTotal : 0) + field2D.pFringeSec;
@@ -880,9 +959,9 @@
     var compEffPct = clamp((1 - pTot / (pRefW + pTot)) * 100, 50, 99.99);
 
     var warnings = [];
-    if (magCkt.satSevere) warnings.push('磁芯严重饱和 (Bpk=' + (magCkt.bPk * 1e3).toFixed(0) + 'mT ≥ Bsat)');
-    else if (magCkt.satWarn) warnings.push('磁密裕量偏紧 (Bpk/Bsat=' + (magCkt.satRatio * 100).toFixed(0) + '%)');
-    if (fillWarn) warnings.push('窗口填充率超限 (Ku=' + (ku * 100).toFixed(1) + '%)');
+    if (magCkt.satSevere) warnings.push('高温退磁/磁芯饱和 (Bpk=' + (magCkt.bPk * 1e3).toFixed(0) + 'mT ≥ Bsat(' + thermal.tCoreCenter.toFixed(0) + '°C)=' + (bsatInfo.bsatEff * 1e3).toFixed(0) + 'mT)');
+    else if (magCkt.satWarn) warnings.push('磁密热裕量偏紧 (Bpk/Bsat(T)=' + (magCkt.satRatio * 100).toFixed(0) + '%)');
+    if (fillWarn) warnings.push(envFillRatio > 0.96 ? ('绕组径向超窗 (' + envRadialMm.toFixed(1) + '/' + core.hw.toFixed(1) + 'mm)') : ('窗口填充率超限 (Ku=' + (ku * 100).toFixed(1) + '%)'));
     if (thermal.overTemp) warnings.push('热点温升超限 (Thot=' + thermal.tHotspot.toFixed(1) + '°C)');
 
     // Complete step-by-step engineering calculation log
@@ -900,12 +979,13 @@
         ]
       },
       {
-        title: '② 时域磁通密度 B(t) 与 iGSE + 直流偏置铁损',
-        formula: 'Pv = (1/T)·∫ ki·|dB/dt|^α · (ΔB)^(β−α) dt ,  Pcore = Ve · Pv · fT(Tcore) · kDC(Bdc/Bsat)',
+        title: '② 时域磁密 B(t)、Bsat(Tcore) 温度降额与 iGSE 铁损',
+        formula: 'Bsat(T) = Bsat,ref·[(Tc−T)/(Tc−Tref)]^γ ,  Pv = (1/T)·∫ ki·|dB/dt|^α·(ΔB)^(β−α) dt ,  Pcore = Ve·Pv·fT·kDC',
         values: [
           '激励频率 fs = ' + (wave.fs / 1e3).toFixed(1) + ' kHz · I_rms = ' + wave.iRmsPri.toFixed(2) + ' A · I_dc = ' + wave.iDc.toFixed(2) + ' A · ΔI = ' + wave.deltaIPri.toFixed(2) + ' A',
           '磁密摆幅 ΔB = ' + (magCkt.deltaB * 1e3).toFixed(1) + ' mT (Bac,pk = ' + (magCkt.bAcPk * 1e3).toFixed(1) + ' mT) · 直流偏置 Bdc = ' + (magCkt.bDc * 1e3).toFixed(1) + ' mT',
-          '峰值磁密 Bpk = ' + (magCkt.bPk * 1e3).toFixed(1) + ' mT / Bsat ' + (magCkt.bsat * 1e3).toFixed(0) + ' mT (利用率 ' + (magCkt.satRatio * 100).toFixed(1) + '%)',
+          '★ 温度修正饱和上限 (Tc=' + bsatInfo.tCurie + '°C): 25°C=' + (bsatInfo.bsat25 * 1e3).toFixed(0) + 'mT → 100°C=' + (bsatInfo.bsat100 * 1e3).toFixed(0) + 'mT → 当前芯温 ' + thermal.tCoreCenter.toFixed(1) + '°C 实效 Bsat(T) = ' + (bsatInfo.bsatEff * 1e3).toFixed(0) + ' mT',
+          '峰值磁密 Bpk = ' + (magCkt.bPk * 1e3).toFixed(1) + ' mT / Bsat(T) ' + (bsatInfo.bsatEff * 1e3).toFixed(0) + ' mT (热态利用率 ' + (magCkt.satRatio * 100).toFixed(1) + '%)',
           '材料 ' + params.coreVendor + ' ' + params.coreGrade + ' (k=' + params.steinK + ', α=' + params.steinA + ', β=' + params.steinB + ') · fT=' + coreLoss.fTemp.toFixed(3) + ' · kDC=' + coreLoss.kDcBias.toFixed(3),
           '铁损体积密度 Pv = ' + coreLoss.pvIgseKwM3.toFixed(1) + ' kW/m³ → 基础铁损 ' + coreLoss.pBase.toFixed(2) + ' W + 直流偏置附加 ' + coreLoss.pDcExtra.toFixed(2) + ' W = ' + coreLoss.pTotal.toFixed(2) + ' W'
         ]
@@ -959,6 +1039,8 @@
       thermal: thermal,
       cost: cost,
       ku: ku,
+      envRadialMm: envRadialMm,
+      envFillRatio: envFillRatio,
       fillWarn: fillWarn,
       pTot: pTot,
       pCuPriTot: pCuPriTot,
@@ -979,7 +1061,7 @@
 
   // Multi-Objective Magnetics Optimizer: finds Efficiency-Optimal, Cost-Optimal & Balanced Pareto Designs
   function runMagneticsOptimization(baseParams) {
-    var cores = MagCat.CORE_CATALOG;
+    var cores = MagCat.getAllCores ? MagCat.getAllCores() : MagCat.CORE_CATALOG;
     var isTr = baseParams.compType === 'transformer';
     var wave = buildExcitationWaveform(baseParams, 64);
 
@@ -1053,6 +1135,8 @@
             for (var gi = 0; gi < gapSegList.length; gi++) {
               var pTest = JSON.parse(JSON.stringify(baseParams));
               pTest.coreId = core.id;
+              pTest.coreOverride = null;
+              pTest.useImportedMesh = false;
               pTest.coreCat = mat.cat;
               pTest.coreVendor = mat.vendor;
               pTest.coreGrade = mat.grade;
@@ -1188,6 +1272,8 @@
   }
 
   DABCyclo.MagPhysics = {
+    resolveCore: resolveCore,
+    computeBsatAtTemp: computeBsatAtTemp,
     buildExcitationWaveform: buildExcitationWaveform,
     solveMagnetics: solveMagnetics,
     runMagneticsOptimization: runMagneticsOptimization
