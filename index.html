@@ -20,10 +20,12 @@
     <div class="branch-switcher" role="tablist" aria-label="拓扑分支切换">
       <button class="branch-btn active" id="branch-btn-dab" type="button">DAB 周波变换器</button>
       <button class="branch-btn" id="branch-btn-bb" type="button">双向交错 Buck / Boost</button>
+      <button class="branch-btn" id="branch-btn-sys" type="button">★ 两级级联系统寻优</button>
     </div>
 
     <div class="preset-strip" id="preset-strip"></div>
     <div class="preset-strip hidden" id="bb-preset-strip"></div>
+    <div class="preset-strip hidden" id="sys-preset-strip"></div>
 
     <div class="header-actions">
       <span class="status-pill" id="op-status-pill">正常运行 · ZVS</span>
@@ -2033,6 +2035,349 @@
     </main>
   </div>
 
+  <!-- Page 3: Two-Stage Cascaded Buck/Boost + DAB Cycloconverter System Optimizer -->
+  <div class="workspace-layout hidden" id="workspace-sys">
+    <aside class="sidebar">
+      <div class="sidebar-tabs" id="sys-sidebar-tabs">
+        <button class="sidebar-tab-btn active" data-sys-side-tab="port" type="button">端口与流向</button>
+        <button class="sidebar-tab-btn" data-sys-side-tab="bounds" type="button">寻优边界</button>
+        <button class="sidebar-tab-btn" data-sys-side-tab="dev" type="button">器件与热</button>
+      </div>
+
+      <!-- Sys Tab 1: Port & Bidirectional Power Flow -->
+      <div class="sidebar-scroll" id="sys-side-pane-port">
+        <div class="param-group">
+          <div class="param-group-title">系统双向能量流向与端口参数</div>
+          <div class="seg-control">
+            <button class="seg-btn active" id="sys-dir-inv" type="button">DC → AC (逆变放电)</button>
+            <button class="seg-btn" id="sys-dir-rect" type="button">AC → DC (整流充电)</button>
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">低压直流电压 Vdc,low</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="sys-num-vdclow" type="number" min="10" max="60" step="0.2" value="19.2">
+                <span class="param-unit">V</span>
+              </div>
+            </div>
+            <input class="param-slider" id="sys-rng-vdclow" type="range" min="10" max="54" step="0.2" value="19.2">
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">交流电压 Vac,rms / 电网频率</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="sys-num-vac" type="number" min="100" max="260" step="1" value="230" style="width:54px">
+                <span class="param-unit">V</span>
+                <select class="param-select" id="sys-sel-fg" style="width:66px; height:24px; font-size:11px;">
+                  <option value="50" selected>50Hz</option>
+                  <option value="60">60Hz</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">交流端口电流 Iac,rms (与功率联动)</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="sys-num-iac" type="number" min="1" max="50" step="0.1" value="16.0">
+                <span class="param-unit">A</span>
+              </div>
+            </div>
+            <input class="param-slider" id="sys-rng-iac" type="range" min="1" max="35" step="0.1" value="16.0">
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">交流有功功率 Pout (与电流联动)</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="sys-num-pout" type="number" min="200" max="8000" step="50" value="3680">
+                <span class="param-unit">W</span>
+              </div>
+            </div>
+            <input class="param-slider" id="sys-rng-pout" type="range" min="200" max="6000" step="50" value="3680">
+          </div>
+
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">功率因数角 φg</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="sys-num-phig" type="number" min="-35" max="35" step="1" value="0">
+                <span class="param-unit">°</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="param-group">
+          <div class="param-group-title">中间母线 2fg 脉动解耦策略</div>
+          <div class="seg-control" style="margin-bottom:8px;">
+            <button class="seg-btn active" id="sys-dec-cap" type="button">电解电容平抑 (恒功率)</button>
+            <button class="seg-btn" id="sys-dec-pulse" type="button">2fg 脉动直通</button>
+          </div>
+          <div class="mag-grid-2" id="sys-buscap-inputs">
+            <label class="mag-cell"><span>允许纹波 ΔVbus (%)</span><input class="param-num" id="sys-num-vbrip" type="number" min="1" max="15" step="0.5" value="8.0"></label>
+            <label class="mag-cell"><span>单颗 Cbus (µF)</span><input class="param-num" id="sys-num-cbus-uf" type="number" min="220" max="20000" step="100" value="4700"></label>
+            <label class="mag-cell"><span>单颗 ESR (mΩ)</span><input class="param-num" id="sys-num-cbus-esr" type="number" min="3" max="100" step="1" value="22"></label>
+          </div>
+        </div>
+
+        <div class="param-group">
+          <div class="param-group-title">执行系统级联合寻优</div>
+          <button class="sys-opt-btn" id="sys-btn-run-opt" type="button">★ 启动两级级联全局效率寻优</button>
+          <div class="sys-progress-wrap"><div class="sys-progress-bar" id="sys-progress-bar"></div></div>
+          <div class="sys-progress-text" id="sys-progress-text">就绪 · 点击启动自动联调前/后级引擎寻优</div>
+          <button class="btn-outline" id="sys-btn-sync-from-pages" type="button" style="width:100%; margin-top:8px;">从 Buck/Boost 与 DAB 页同步当前器件基线</button>
+        </div>
+      </div>
+
+      <!-- Sys Tab 2: Optimization Search Space -->
+      <div class="sidebar-scroll hidden" id="sys-side-pane-bounds">
+        <div class="param-group">
+          <div class="param-group-title">中间母线电压 Vbus 寻优空间</div>
+          <div class="mag-grid-2">
+            <label class="mag-cell"><span>Vbus 下限 (V)</span><input class="param-num" id="sys-num-vbmin" type="number" min="24" max="75" step="2" value="36"></label>
+            <label class="mag-cell"><span>Vbus 上限 (V)</span><input class="param-num" id="sys-num-vbmax" type="number" min="36" max="90" step="2" value="76"></label>
+            <label class="mag-cell"><span>扫描网格点数</span><input class="param-num" id="sys-num-vbsteps" type="number" min="5" max="15" step="1" value="9"></label>
+          </div>
+        </div>
+
+        <div class="param-group">
+          <div class="param-group-title">第 1 级 Buck/Boost 寻优自由度</div>
+          <div class="param-row">
+            <span class="param-label" style="display:block; margin-bottom:4px;">候选交错相数</span>
+            <div class="sys-phase-checks">
+              <label class="checkbox-line"><input type="checkbox" id="sys-chk-ph2" checked><span>2相</span></label>
+              <label class="checkbox-line"><input type="checkbox" id="sys-chk-ph3" checked><span>3相</span></label>
+              <label class="checkbox-line"><input type="checkbox" id="sys-chk-ph4" checked><span>4相</span></label>
+            </div>
+          </div>
+          <div class="mag-grid-2">
+            <label class="mag-cell"><span>控制模式</span>
+              <select class="param-select" id="sys-sel-s1ctrl">
+                <option value="OPT_EFF" selected>最优效率 (CCM/TCM)</option>
+                <option value="CCM">仅 CCM 定频</option>
+                <option value="TCM">仅 TCM 软开关</option>
+              </select>
+            </label>
+            <label class="mag-cell"><span>MOS 封装寻优</span>
+              <select class="param-select" id="sys-sel-s1pkg">
+                <option value="auto" selected>自动对比 TOLT/DFN5×6</option>
+                <option value="current">固定 Buck/Boost 页当前</option>
+              </select>
+            </label>
+            <label class="mag-cell"><span>fs1 下限 (kHz)</span><input class="param-num" id="sys-num-fs1min" type="number" min="15" max="150" step="5" value="25"></label>
+            <label class="mag-cell"><span>fs1 上限 (kHz)</span><input class="param-num" id="sys-num-fs1max" type="number" min="40" max="300" step="5" value="180"></label>
+          </div>
+          <label class="checkbox-line" style="margin-top:6px;">
+            <input type="checkbox" id="sys-chk-autol1" checked>
+            <span>自动协同设计电感 L1 与磁芯匝数</span>
+          </label>
+        </div>
+
+        <div class="param-group">
+          <div class="param-group-title">第 2 级 DAB 周波寻优自由度</div>
+          <div class="mag-grid-2">
+            <label class="mag-cell"><span>调制策略候选</span>
+              <select class="param-select" id="sys-sel-s2mod">
+                <option value="auto" selected>自动择优 (SPS/TPS)</option>
+                <option value="TPS">固定 TPS 全自由度</option>
+                <option value="EPS">固定 EPS 原边降宽</option>
+                <option value="DPS">固定 DPS 对称移相</option>
+                <option value="SPS">固定 SPS 单移相</option>
+              </select>
+            </label>
+            <label class="mag-cell"><span>结温模式</span>
+              <select class="param-select" id="sys-sel-therm">
+                <option value="manual" selected>固定结温 Tj</option>
+                <option value="coupled">电-热闭环迭代</option>
+              </select>
+            </label>
+            <label class="mag-cell"><span>fs2 下限 (kHz)</span><input class="param-num" id="sys-num-fs2min" type="number" min="40" max="150" step="5" value="65"></label>
+            <label class="mag-cell"><span>fs2 上限 (kHz)</span><input class="param-num" id="sys-num-fs2max" type="number" min="60" max="250" step="5" value="160"></label>
+          </div>
+          <label class="checkbox-line" style="margin-top:6px;">
+            <input type="checkbox" id="sys-chk-s2varfs" checked>
+            <span>高精度寻优允许 DAB 联合变频 (PFM+移相)</span>
+          </label>
+          <label class="checkbox-line" style="margin-top:4px;">
+            <input type="checkbox" id="sys-chk-autodabmag" checked>
+            <span>随 Vbus 自动协同设计变比 Np:Ns 与 Lr/Cr 槽路</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Sys Tab 3: Synced Baseline Devices Summary -->
+      <div class="sidebar-scroll hidden" id="sys-side-pane-dev">
+        <div class="param-group">
+          <div class="param-group-title">当前器件与热边界基线</div>
+          <div class="param-row">
+            <div class="param-label-line">
+              <span class="param-label">统一结温 Tj (手动模式)</span>
+              <div class="param-input-wrap">
+                <input class="param-num" id="sys-num-tj" type="number" min="25" max="140" step="5" value="85">
+                <span class="param-unit">°C</span>
+              </div>
+            </div>
+          </div>
+          <div id="sys-baseline-summary" style="font-size:11.5px; color:var(--text-muted); line-height:1.6;"></div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main System Optimization Workbench -->
+    <main class="main-content">
+      <section class="sys-action-bar">
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <strong id="sys-headline-summary" style="font-size:13px;">正在准备两级级联全局效率寻优...</strong>
+          <span class="bb-sense-pill" id="sys-dir-badge">DC → AC 逆变模式</span>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn-primary" id="sys-btn-apply-both" type="button">⚡ 一键下发最优方案至 Buck/Boost 与 DAB 分页</button>
+          <button class="btn-outline" id="sys-btn-reopt-top" type="button">重新全局寻优</button>
+        </div>
+      </section>
+
+      <!-- 6 System KPI Cards -->
+      <section class="kpi-strip">
+        <div class="kpi-card">
+          <div class="kpi-label">两级系统总效率 η_sys</div>
+          <div class="kpi-value" id="sys-kpi-eff">--%</div>
+          <div class="kpi-sub" id="sys-kpi-eff-sub">Stage1 --% × Stage2 --%</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">系统总损耗 Ploss,tot</div>
+          <div class="kpi-value" id="sys-kpi-loss">-- W</div>
+          <div class="kpi-sub" id="sys-kpi-loss-sub">前级 --W · 母线 --W · 后级 --W</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">最优中间母线电压 Vbus*</div>
+          <div class="kpi-value" id="sys-kpi-vbus">-- V</div>
+          <div class="kpi-sub" id="sys-kpi-vbus-sub">前级占空比 D=--% · 裕量 --×</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">两级最优控制频率 fs1 / fs2</div>
+          <div class="kpi-value" id="sys-kpi-fs">-- / -- kHz</div>
+          <div class="kpi-sub" id="sys-kpi-fs-sub">Stage1 / Stage2 策略</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">DAB 最优变比与移相角</div>
+          <div class="kpi-value" id="sys-kpi-dab">--</div>
+          <div class="kpi-sub" id="sys-kpi-dab-sub">85°: Dφ=--, D1=--, D2=--</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">双向端口电流与功率</div>
+          <div class="kpi-value" id="sys-kpi-ports">-- A ↔ -- A</div>
+          <div class="kpi-sub" id="sys-kpi-ports-sub">Pdc=--W ↔ Pac=--W</div>
+        </div>
+      </section>
+
+      <!-- Card 1: Interactive Cascaded Architecture & Bidirectional Power Flow -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">两级级联拓扑架构与双向实时功率流向（点击任一级直接跳转详细仿真页）</h2>
+        </div>
+        <div class="sys-svg-viewport" id="sys-cascade-svg-box"></div>
+      </section>
+
+      <!-- Card 2: Intermediate Bus Voltage Vbus Global Trade-off -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">中间母线电压 Vbus 全局效率寻优曲线与两级损耗权衡（点击曲线可切换查看各 Vbus 方案）</h2>
+        </div>
+        <div class="sys-dual-grid">
+          <div class="wave-split-pane">
+            <div class="wave-split-title">系统总效率 η_sys 与前/后级效率随 Vbus 变化曲线</div>
+            <div class="canvas-box">
+              <canvas id="sys-canvas-vbus-eff" class="sys-canvas-chart" style="cursor:pointer"></canvas>
+            </div>
+          </div>
+          <div class="wave-split-pane">
+            <div class="wave-split-title">两级分项堆叠损耗随 Vbus 变化对比 (W)</div>
+            <div class="canvas-box">
+              <canvas id="sys-canvas-vbus-loss" class="sys-canvas-chart" style="cursor:pointer"></canvas>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Card 3: Optimal Control & Magnetics Design Output + DAB Modulation Trajectory -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">系统级最优参数、内外移相角轨迹与两级磁件协同设计方案</h2>
+        </div>
+        <div class="sys-design-grid" id="sys-design-cards" style="margin-bottom:12px;"></div>
+        <div class="wave-split-pane">
+          <div class="wave-split-title">第 2 级 DAB 周波最优工频半周期 (0°–180°) 控制轨迹：外移相 |Dφ|、内移相 D1 / D2 与变频 fs2</div>
+          <div class="canvas-box">
+            <canvas id="sys-canvas-mod-traj" class="sys-canvas-chart"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- Card 4: Full Two-Stage Loss Distribution, Top-5 Solutions & Load Curve -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">两级系统器件损耗全景分布、Top-5 候选方案与全负载效率预测</h2>
+        </div>
+        <div class="loss-charts-grid">
+          <div class="loss-chart-panel">
+            <div class="loss-chart-title">系统子模块损耗占比与整机效率</div>
+            <canvas id="sys-canvas-loss-donut" class="canvas-loss"></canvas>
+          </div>
+          <div class="loss-chart-panel">
+            <div class="loss-chart-title">两级物理机制损耗分布 (MOS / 磁件 / 采样 / 电容 / 滤波)</div>
+            <canvas id="sys-canvas-loss-mech" class="canvas-loss"></canvas>
+          </div>
+        </div>
+
+        <h3 class="sub-section-title">① 两级级联系统完整器件损耗明细表</h3>
+        <div class="table-scroll" style="margin-bottom:14px;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>所属级</th>
+                <th>器件 / 子系统</th>
+                <th>损耗 (W)</th>
+                <th>整机损耗占比</th>
+                <th>关键运行应力与状态明细</th>
+              </tr>
+            </thead>
+            <tbody id="sys-full-loss-body"></tbody>
+          </table>
+        </div>
+
+        <h3 class="sub-section-title">② Top-5 帕累托最优系统候选方案对比（点击切换高精度详析）</h3>
+        <div class="table-scroll" style="margin-bottom:14px;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>排名</th>
+                <th>中间母线 Vbus</th>
+                <th>系统效率 η_sys</th>
+                <th>总损 (S1+母线+S2)</th>
+                <th>Stage1 方案 (相数/封装/策略/fs1)</th>
+                <th>Stage2 方案 (调制/fs2/变比)</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="sys-top5-body"></tbody>
+          </table>
+        </div>
+
+        <div class="compare-head">
+          <h3 class="sub-section-title" style="margin:0;">③ 当前最优硬件方案 20%–100% 两级级联全负载效率曲线</h3>
+          <button class="btn-outline" id="sys-btn-load-curve" type="button">计算两级全负载效率曲线</button>
+        </div>
+        <div class="canvas-box">
+          <canvas id="sys-canvas-load-eff" class="sys-canvas-chart"></canvas>
+        </div>
+      </section>
+    </main>
+  </div>
+
   <!-- Engineering Formulas Modal -->
   <div class="modal-backdrop hidden" id="formula-modal">
     <div class="modal-box">
@@ -2111,6 +2456,31 @@ PL = Nact · [Pcore(iGSE, DC偏置+ΔB) + Pcu(DC + Dowell交流谐波)]</div>
       <div class="formula-block">
         <h4>4. 最优效率控制 (OPT_EFF)</h4>
         <div class="formula-code">min_{Nact ∈ [1..Nph], Mode ∈ {CCM, TCM}, fs ∈ [fs,min, fs,max]} [ P_MOS + P_ind + P_cap + P_shunt + P_bus ]</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Two-Stage Cascade System Formulas Modal -->
+  <div class="modal-backdrop hidden" id="sys-formula-modal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 style="margin:0; font-size:15px;">两级级联 (Buck/Boost + DAB 周波) 系统寻优建模说明</h3>
+        <button class="btn-outline" id="sys-btn-close-modal" type="button">关闭</button>
+      </div>
+      <div class="formula-block">
+        <h4>1. 双向级联功率守恒与整机效率</h4>
+        <div class="formula-code">DC→AC (逆变): Pbus = Pac + Ploss,2 + PCbus ,  Pdc,in = Pbus + Ploss,1 ,  η_sys = Pac / Pdc,in
+AC→DC (整流): Pbus = Pac − Ploss,2 − PCbus ,  Pdc,out = Pbus − Ploss,1 ,  η_sys = Pdc,out / Pac</div>
+      </div>
+      <div class="formula-block">
+        <h4>2. 中间母线 2fg 功率脉动解耦电容设计</h4>
+        <div class="formula-code">ICbus,2fg,rms = Pbus / (√2 · Vbus) ,  Cbus,min = Pbus / (2π · fg · Vbus · ΔVbus,pp)
+PCbus = ICbus,2fg,rms² · (ESR_unit / N_Cbus)</div>
+      </div>
+      <div class="formula-block">
+        <h4>3. 协同磁件与全局寻优目标</h4>
+        <div class="formula-code">Np = ⌈Vbus / (4·fs2·Ae·0.24)⌉ ,  Ns = round(Np · αM · √2·Vac / Vbus) ,  n = Np / Ns
+min_{Vbus, Nph, pkg, fs1, L1, mod2, fs2, n, Lr/Cr} [ Ploss,1 + PCbus + Ploss,2 + Penalty(Vds, Bsat, Vcr, Pmax) ]</div>
       </div>
     </div>
   </div>
@@ -2209,5 +2579,8 @@ PL = Nact · [Pcore(iGSE, DC偏置+ΔB) + Pcu(DC + Dowell交流谐波)]</div>
   <script src="js/bb-losses.js"></script>
   <script src="js/bb-analysis.js"></script>
   <script src="js/bb-app.js"></script>
+  <script src="js/sys-optimizer.js"></script>
+  <script src="js/sys-visuals.js"></script>
+  <script src="js/sys-app.js"></script>
 </body>
 </html>

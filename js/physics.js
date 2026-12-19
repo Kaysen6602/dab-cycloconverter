@@ -3647,6 +3647,7 @@
     computeIgseCoreLoss: computeIgseCoreLoss,
     computeCycleLosses: computeCycleLosses,
     solveLineCycle: solveLineCycle,
+    solveLineCycleFast: solveLineCycleFast,
     solveElectroThermal: solveElectroThermal,
     computeLoadEfficiencyCurve: computeLoadEfficiencyCurve,
     runParameterSweep: runParameterSweep,

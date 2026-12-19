@@ -23,6 +23,12 @@
     sub: '2~4路交错 · 19.2V↔50V 4kW · 100V TOLT / DFN5×6 · 0.3mΩ电感后采样 · CCM / TCM / 最优效率'
   };
 
+  var SYS_BRAND = {
+    badge: 'SYS',
+    title: 'Buck/Boost + DAB 周波两级级联系统寻优工作台',
+    sub: '双向级联能量流 · 中间母线 Vbus*、两级频率、内外移相角、磁件协同设计与全景损耗优化'
+  };
+
   var state = {
     activePresetId: 'bb_4kw_boost_4ph_tolt',
     params: null,
@@ -68,37 +74,51 @@
   }
 
   function switchBranch(branch) {
-    var isBB = branch === 'buckboost';
-    DABCyclo.activeBranch = isBB ? 'buckboost' : 'dab';
+    var mode = (branch === 'buckboost' || branch === 'cascade') ? branch : 'dab';
+    var isDab = mode === 'dab';
+    var isBB = mode === 'buckboost';
+    var isSys = mode === 'cascade';
+    DABCyclo.activeBranch = mode;
 
-    if ($('branch-btn-dab')) $('branch-btn-dab').classList.toggle('active', !isBB);
+    if ($('branch-btn-dab')) $('branch-btn-dab').classList.toggle('active', isDab);
     if ($('branch-btn-bb')) $('branch-btn-bb').classList.toggle('active', isBB);
-    if ($('workspace-dab')) $('workspace-dab').classList.toggle('hidden', isBB);
-    if ($('workspace-bb')) $('workspace-bb').classList.toggle('hidden', !isBB);
-    if ($('preset-strip')) $('preset-strip').classList.toggle('hidden', isBB);
-    if ($('bb-preset-strip')) $('bb-preset-strip').classList.toggle('hidden', !isBB);
+    if ($('branch-btn-sys')) $('branch-btn-sys').classList.toggle('active', isSys);
 
-    var b = isBB ? BB_BRAND : DAB_BRAND;
+    if ($('workspace-dab')) $('workspace-dab').classList.toggle('hidden', !isDab);
+    if ($('workspace-bb')) $('workspace-bb').classList.toggle('hidden', !isBB);
+    if ($('workspace-sys')) $('workspace-sys').classList.toggle('hidden', !isSys);
+
+    if ($('preset-strip')) $('preset-strip').classList.toggle('hidden', !isDab);
+    if ($('bb-preset-strip')) $('bb-preset-strip').classList.toggle('hidden', !isBB);
+    if ($('sys-preset-strip')) $('sys-preset-strip').classList.toggle('hidden', !isSys);
+
+    var b = isSys ? SYS_BRAND : (isBB ? BB_BRAND : DAB_BRAND);
     if ($('main-brand-badge')) {
       $('main-brand-badge').textContent = b.badge;
       $('main-brand-badge').classList.toggle('bb-badge', isBB);
+      $('main-brand-badge').classList.toggle('sys-badge', isSys);
     }
     if ($('main-brand-title')) $('main-brand-title').textContent = b.title;
     if ($('main-brand-sub')) $('main-brand-sub').textContent = b.sub;
 
     try {
       if (global.history && global.history.replaceState) {
-        global.history.replaceState(null, '', isBB ? '#buckboost' : '#dab');
+        global.history.replaceState(null, '', isSys ? '#cascade' : (isBB ? '#buckboost' : '#dab'));
       }
     } catch (e) { /* ignore */ }
+
+    if (!isBB) {
+      state.playingHf = false;
+      if ($('bb-btn-play-hf')) $('bb-btn-play-hf').textContent = '▶ 高频慢放 (2Ts)';
+    }
 
     if (isBB) {
       applyTopoHeight(state.topoHeight, false);
       renderAll();
       updateHeaderStatusPill();
+    } else if (isSys) {
+      if (DABCyclo.SysApp && DABCyclo.SysApp.onActivate) DABCyclo.SysApp.onActivate();
     } else {
-      state.playingHf = false;
-      if ($('bb-btn-play-hf')) $('bb-btn-play-hf').textContent = '▶ 高频慢放 (2Ts)';
       if (DABCyclo.DABApp && DABCyclo.DABApp.redraw) DABCyclo.DABApp.redraw();
     }
   }
@@ -627,6 +647,7 @@
   function wireEvents() {
     if ($('branch-btn-dab')) $('branch-btn-dab').addEventListener('click', function () { switchBranch('dab'); });
     if ($('branch-btn-bb')) $('branch-btn-bb').addEventListener('click', function () { switchBranch('buckboost'); });
+    if ($('branch-btn-sys')) $('branch-btn-sys').addEventListener('click', function () { switchBranch('cascade'); });
 
     // Presets
     if ($('bb-preset-strip')) {
@@ -1193,6 +1214,19 @@
 
   DABCyclo.BBApp = {
     switchBranch: switchBranch,
+    getParams: function () {
+      return BBPresets.cloneObj(state.params);
+    },
+    applyExternalParams: function (nextParams) {
+      if (!nextParams) return;
+      state.params = BBPresets.cloneObj(nextParams);
+      state.loadData = null;
+      state.sweepData = null;
+      state.matrixData = null;
+      populateDeviceSelects();
+      syncInputsFromParams();
+      recomputeAll();
+    },
     redraw: function () {
       applyTopoHeight(state.topoHeight, false);
       renderAll();

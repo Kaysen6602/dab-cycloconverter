@@ -2,7 +2,8 @@
   'use strict';
 
   var DABCyclo = global.DABCyclo = global.DABCyclo || {};
-  DABCyclo.activeBranch = (global.location && global.location.hash === '#buckboost') ? 'buckboost' : 'dab';
+  var _initHash = (global.location && global.location.hash) || '';
+  DABCyclo.activeBranch = _initHash === '#buckboost' ? 'buckboost' : (_initHash === '#cascade' ? 'cascade' : 'dab');
   DABCyclo.AppModalHooks = DABCyclo.AppModalHooks || { onMosImport: null, onCoreMaterial: null };
   var Presets = DABCyclo.Presets;
   var Physics = DABCyclo.Physics;
@@ -1566,6 +1567,16 @@
     DABCyclo.DABApp = {
       openMosImportModal: openMosImportModal,
       openCoreMaterialModal: openCoreMaterialModal,
+      getParams: function () {
+        return Presets.cloneObj(state.params);
+      },
+      applyExternalParams: function (nextParams) {
+        if (!nextParams) return;
+        state.params = Presets.cloneObj(nextParams);
+        populateDeviceSelects();
+        syncInputsFromParams();
+        recomputeAll();
+      },
       redraw: function () {
         applyTopoHeight(state.topoHeight, false);
         renderAll(false);
@@ -2576,6 +2587,8 @@
       else document.documentElement.setAttribute('data-theme', 'light');
       if (DABCyclo.activeBranch === 'buckboost' && DABCyclo.BBApp && DABCyclo.BBApp.redraw) {
         DABCyclo.BBApp.redraw();
+      } else if (DABCyclo.activeBranch === 'cascade' && DABCyclo.SysApp && DABCyclo.SysApp.redraw) {
+        DABCyclo.SysApp.redraw();
       } else {
         renderAll(false);
       }
@@ -2585,11 +2598,19 @@
         DABCyclo.BBApp.exportJson();
         return;
       }
+      if (DABCyclo.activeBranch === 'cascade' && DABCyclo.SysApp && DABCyclo.SysApp.exportJson) {
+        DABCyclo.SysApp.exportJson();
+        return;
+      }
       exportReportJson();
     });
     $('btn-formulas').addEventListener('click', function () {
       if (DABCyclo.activeBranch === 'buckboost' && $('bb-formula-modal')) {
         $('bb-formula-modal').classList.remove('hidden');
+        return;
+      }
+      if (DABCyclo.activeBranch === 'cascade' && $('sys-formula-modal')) {
+        $('sys-formula-modal').classList.remove('hidden');
         return;
       }
       $('formula-modal').classList.remove('hidden');
@@ -2607,7 +2628,7 @@
         e.preventDefault();
         if (DABCyclo.activeBranch === 'buckboost' && DABCyclo.BBApp && DABCyclo.BBApp.togglePlayHf) {
           DABCyclo.BBApp.togglePlayHf();
-        } else {
+        } else if (DABCyclo.activeBranch === 'dab') {
           togglePlayHf();
         }
       }
@@ -2662,6 +2683,8 @@
     window.addEventListener('resize', function () {
       if (DABCyclo.activeBranch === 'buckboost' && DABCyclo.BBApp && DABCyclo.BBApp.redraw) {
         DABCyclo.BBApp.redraw();
+      } else if (DABCyclo.activeBranch === 'cascade' && DABCyclo.SysApp && DABCyclo.SysApp.redraw) {
+        DABCyclo.SysApp.redraw();
       } else {
         applyTopoHeight(state.topoHeight, false);
         renderAll(false);
