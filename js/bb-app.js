@@ -20,7 +20,7 @@
   var BB_BRAND = {
     badge: 'B/B',
     title: '双向多相交错并联 Buck / Boost 波形与损耗分析平台',
-    sub: '2~4路交错 · 19.2V↔50V 4kW · 100V TOLT / DFN5×6 · 0.3mΩ电感后采样 · CCM / TCM / 最优效率'
+    sub: '2~4路交错 · 19.2V↔50V 4kW · 多耐压/多封装 MOS 选型 · 0.3mΩ电感后采样 · CCM / TCM / 最优效率'
   };
 
   var SYS_BRAND = {
@@ -59,10 +59,17 @@
     if (!pill || DABCyclo.activeBranch !== 'buckboost' || !state.sol) return;
     var cyc = state.sol.cycle;
     var los = state.sol.losses;
-    var warn = cyc.voltageWarn || los.corePh.satWarn || (los.thermal && los.thermal.overTemp);
+    var vdsMin = Math.min(cyc.effH.vdsMax, cyc.effL.vdsMax);
+    var vdsOver = vdsMin <= cyc.vH;
+    var vdsTight = vdsMin < cyc.vH * 1.20;
+    var warn = cyc.voltageWarn || vdsOver || vdsTight || los.corePh.satWarn || (los.thermal && los.thermal.overTemp);
     pill.classList.toggle('warn', !!warn);
     if (cyc.voltageWarn) {
       pill.textContent = '压差过小 · VH 须 > VL';
+    } else if (vdsOver) {
+      pill.textContent = '⚠ 器件过压! Vds=' + vdsMin + 'V ≤ VH=' + cyc.vH.toFixed(1) + 'V';
+    } else if (vdsTight) {
+      pill.textContent = '⚠ 耐压裕量偏紧 (' + vdsMin + 'V / ' + cyc.vH.toFixed(1) + 'V)';
     } else if (los.corePh.satWarn) {
       pill.textContent = '⚠ 电感磁密接近饱和 (' + (cyc.bPkTot * 1e3).toFixed(0) + 'mT)';
     } else if (los.thermal && los.thermal.overTemp) {
@@ -147,16 +154,35 @@
   function populateDeviceSelects() {
     var devs = BBPresets.getDevices();
     var keys = Object.keys(devs);
-    ['bb-sel-qh', 'bb-sel-ql'].forEach(function (selId) {
+    var groups = [
+      { label: '40V / 60V 低压 MOSFET', items: [] },
+      { label: '80V MOSFET', items: [] },
+      { label: '100V MOSFET', items: [] },
+      { label: '150V+ MOSFET', items: [] },
+      { label: '自定义 / 已导入 MOSFET', items: [] }
+    ];
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      var d = devs[k];
+      if (BBPresets.isCustomDevice(k)) groups[4].items.push(k);
+      else if (d.vdsMax <= 65) groups[0].items.push(k);
+      else if (d.vdsMax <= 85) groups[1].items.push(k);
+      else if (d.vdsMax <= 120) groups[2].items.push(k);
+      else groups[3].items.push(k);
+    }
+    var optHtml = groups.filter(function (g) { return g.items.length > 0; }).map(function (g) {
+      return '<optgroup label="' + g.label + '">' + g.items.map(function (k) {
+        return '<option value="' + k + '">' + devs[k].name + '</option>';
+      }).join('') + '</optgroup>';
+    }).join('');
+
+    ['bb-sel-qh', 'bb-sel-ql', 'bb-op-dev'].forEach(function (selId) {
       var sel = $(selId);
-      if (!sel) return;
-      sel.innerHTML = keys.map(function (k) {
-        var d = devs[k];
-        return '<option value="' + k + '">' + d.name + '</option>';
-      }).join('');
+      if (sel) sel.innerHTML = optHtml;
     });
     if ($('bb-sel-qh')) $('bb-sel-qh').value = state.params.qhDevId;
     if ($('bb-sel-ql')) $('bb-sel-ql').value = state.params.qlDevId;
+    if ($('bb-op-dev')) $('bb-op-dev').value = state.params.qhDevId;
     if ($('bb-btn-del-qh')) {
       $('bb-btn-del-qh').classList.toggle('hidden', !BBPresets.isCustomDevice(state.params.qhDevId));
     }
@@ -267,12 +293,10 @@
     setVal('bb-op-mode', p.mode);
     setVal('bb-op-ctrl', p.ctrlMode);
     setVal('bb-op-phases', String(p.nPhases));
-    setVal('bb-op-pkg', p.pkgPreset);
+    setVal('bb-op-dev', p.qhDevId);
     setVal('bb-op-pout', p.pOut.toFixed(0));
 
     // Devices & thermal
-    if ($('bb-pkg-tolt')) $('bb-pkg-tolt').classList.toggle('active', p.pkgPreset === 'TOLT');
-    if ($('bb-pkg-dfn56')) $('bb-pkg-dfn56').classList.toggle('active', p.pkgPreset === 'DFN5x6');
     if ($('bb-chk-link-dev')) $('bb-chk-link-dev').checked = p.linkDevices !== false;
     if ($('bb-ql-custom-box')) $('bb-ql-custom-box').classList.toggle('hidden', p.linkDevices !== false);
     if ($('bb-sel-qh')) $('bb-sel-qh').value = p.qhDevId;
@@ -281,6 +305,7 @@
 
     setVal('bb-num-npar-h', p.nParH);
     setVal('bb-num-npar-l', p.nParL);
+    setVal('bb-num-qh-vds', p.qhDev.vdsMax.toFixed(0));
     setVal('bb-num-qh-rds', (p.qhDev.rds25 * 1e3).toFixed(2));
     setVal('bb-num-qh-coss', (p.qhDev.coss * 1e12).toFixed(0));
     setVal('bb-num-qh-tr', (p.qhDev.tr * 1e9).toFixed(1));
@@ -290,6 +315,7 @@
     setVal('bb-num-qh-vf', p.qhDev.vf.toFixed(2));
     setVal('bb-num-qh-vgs', p.qhDev.vgs.toFixed(1));
 
+    setVal('bb-num-ql-vds', p.qlDev.vdsMax.toFixed(0));
     setVal('bb-num-ql-rds', (p.qlDev.rds25 * 1e3).toFixed(2));
     setVal('bb-num-ql-coss', (p.qlDev.coss * 1e12).toFixed(0));
     setVal('bb-num-ql-qrr', (p.qlDev.qrr * 1e9).toFixed(0));
@@ -367,6 +393,25 @@
     if ($('bb-shunt-pill')) $('bb-shunt-pill').textContent = (cyc.rShunt * 1e3).toFixed(2) + 'mΩ 采样 · Vs=' + los.vSenseAvgMv.toFixed(1) + 'mV (' + los.pShuntTot.toFixed(2) + 'W)';
     if ($('bb-badge-ind-cu')) $('bb-badge-ind-cu').textContent = 'Rdc=' + (los.copperPh.rdc * 1e3).toFixed(2) + 'mΩ · FR=' + los.copperPh.frEff.toFixed(2);
 
+    if ($('bb-mos-stress-note')) {
+      var vMin = Math.min(cyc.effH.vdsMax, cyc.effL.vdsMax);
+      var mRatio = vMin / Math.max(cyc.vH, 1);
+      var noteEl = $('bb-mos-stress-note');
+      if (mRatio <= 1.0) {
+        noteEl.textContent = '⚠ 过压风险: 耐压 ' + vMin + 'V ≤ VH ' + cyc.vH.toFixed(1) + 'V (' + mRatio.toFixed(2) + '×)，请换用更高耐压 MOS';
+        noteEl.style.borderColor = '#ef4444';
+        noteEl.style.color = '#f87171';
+      } else if (mRatio < 1.25) {
+        noteEl.textContent = '⚠ 耐压裕量偏紧: ' + vMin + 'V / ' + cyc.vH.toFixed(1) + 'V (' + mRatio.toFixed(2) + '×，建议 ≥1.25×)';
+        noteEl.style.borderColor = '#f59e0b';
+        noteEl.style.color = '#fbbf24';
+      } else {
+        noteEl.textContent = '✓ 耐压裕量充足: ' + vMin + 'V / ' + cyc.vH.toFixed(1) + 'V (' + mRatio.toFixed(2) + '×) · 满足应力要求';
+        noteEl.style.borderColor = '';
+        noteEl.style.color = '';
+      }
+    }
+
     if ($('bb-opt-banner')) {
       if (sol.ctrlMode === 'CCM') {
         $('bb-opt-banner').textContent = '当前控制: CCM 定频交错 (' + (cyc.fs / 1e3).toFixed(1) + ' kHz · ' + cyc.nActive + '相)';
@@ -439,8 +484,10 @@
         var isH = /^QH/.test(state.selectedSwitch);
         var swL = isH ? los.qhPh : los.qlPh;
         var zi = isH ? cyc.zvs.qh : cyc.zvs.ql;
+        var selDev = isH ? state.params.qhDev : state.params.qlDev;
+        var devTag = selDev ? (selDev.vdsMax + 'V ' + (selDev.pkg || '')) : '';
         sumEl.innerHTML =
-          '<span class="mini-stat"><span>选中器件</span><strong>' + state.selectedSwitch + ' (' + state.params.pkgPreset + ')</strong></span>' +
+          '<span class="mini-stat"><span>选中器件</span><strong>' + state.selectedSwitch + ' (' + devTag.trim() + ')</strong></span>' +
           '<span class="mini-stat"><span>开通状态</span><strong>' + zi.status + ' (Vrem=' + zi.vRem.toFixed(1) + 'V)</strong></span>' +
           '<span class="mini-stat"><span>沟道导通 / 开关</span><strong>' + swL.pCond.toFixed(2) + 'W / ' + (swL.pOn + swL.pOff).toFixed(2) + 'W</strong></span>' +
           '<span class="mini-stat"><span>单相该管总损</span><strong>' + swL.total.toFixed(2) + ' W</strong></span>';
@@ -627,16 +674,16 @@
     }
   }
 
-  function applyPkgPreset(pkg) {
+  function applyDeviceById(devId) {
     var p = state.params;
-    p.pkgPreset = pkg;
-    var defId = pkg === 'DFN5x6' ? 'dfn56_100_2m6' : 'tolt_100_1m4';
-    var dev = BBPresets.getDevice(defId);
-    p.qhDevId = defId;
+    var dev = BBPresets.getDevice(devId);
+    if (!dev) return;
+    p.qhDevId = dev.id;
     p.qhDev = BBPresets.cloneObj(dev);
-    p.rthJhsH = dev.rthJhs || (pkg === 'DFN5x6' ? 0.95 : 0.45);
+    p.pkgPreset = dev.pkg || 'Custom';
+    p.rthJhsH = dev.rthJhs || 0.60;
     if (p.linkDevices) {
-      p.qlDevId = defId;
+      p.qlDevId = dev.id;
       p.qlDev = BBPresets.cloneObj(dev);
       p.rthJhsL = p.rthJhsH;
     }
@@ -766,7 +813,7 @@
     if ($('bb-op-mode')) $('bb-op-mode').addEventListener('change', function () { state.params.mode = this.value; syncInputsFromParams(); recomputeAll(); });
     if ($('bb-op-ctrl')) $('bb-op-ctrl').addEventListener('change', function () { state.params.ctrlMode = this.value; syncInputsFromParams(); recomputeAll(); });
     if ($('bb-op-phases')) $('bb-op-phases').addEventListener('change', function () { state.params.nPhases = parseInt(this.value, 10); syncInputsFromParams(); recomputeAll(); });
-    if ($('bb-op-pkg')) $('bb-op-pkg').addEventListener('change', function () { applyPkgPreset(this.value); });
+    if ($('bb-op-dev')) $('bb-op-dev').addEventListener('change', function () { applyDeviceById(this.value); });
     if ($('bb-op-pout')) {
       $('bb-op-pout').addEventListener('input', function () {
         var v = parseFloat(this.value);
@@ -779,9 +826,7 @@
       });
     }
 
-    // Package & MOSFET device selection
-    if ($('bb-pkg-tolt')) $('bb-pkg-tolt').addEventListener('click', function () { applyPkgPreset('TOLT'); });
-    if ($('bb-pkg-dfn56')) $('bb-pkg-dfn56').addEventListener('click', function () { applyPkgPreset('DFN5x6'); });
+    // MOSFET device selection
     if ($('bb-chk-link-dev')) {
       $('bb-chk-link-dev').addEventListener('change', function () {
         state.params.linkDevices = this.checked;
@@ -843,6 +888,7 @@
 
     if ($('bb-num-npar-h')) $('bb-num-npar-h').addEventListener('input', function () { state.params.nParH = Math.max(1, parseInt(this.value, 10) || 1); recomputeAll(); });
     if ($('bb-num-npar-l')) $('bb-num-npar-l').addEventListener('input', function () { state.params.nParL = Math.max(1, parseInt(this.value, 10) || 1); recomputeAll(); });
+    bindDevField('bb-num-qh-vds', 'qh', 'vdsMax', 1);
     bindDevField('bb-num-qh-rds', 'qh', 'rds25', 1e-3);
     bindDevField('bb-num-qh-coss', 'qh', 'coss', 1e-12);
     bindDevField('bb-num-qh-tr', 'qh', 'tr', 1e-9);
@@ -851,12 +897,13 @@
     bindDevField('bb-num-qh-qg', 'qh', 'qg', 1e-9);
     bindDevField('bb-num-qh-vf', 'qh', 'vf', 1);
     bindDevField('bb-num-qh-vgs', 'qh', 'vgs', 1);
+    bindDevField('bb-num-ql-vds', 'ql', 'vdsMax', 1);
     bindDevField('bb-num-ql-rds', 'ql', 'rds25', 1e-3);
     bindDevField('bb-num-ql-coss', 'ql', 'coss', 1e-12);
     bindDevField('bb-num-ql-qrr', 'ql', 'qrr', 1e-9);
     bindDevField('bb-num-ql-qg', 'ql', 'qg', 1e-9);
 
-    // Save / delete custom 100V MOSFET & PDF dropzone
+    // Save / delete custom MOSFET & PDF dropzone
     if ($('bb-btn-save-qh')) {
       $('bb-btn-save-qh').addEventListener('click', function () {
         var res = {
@@ -865,12 +912,12 @@
           engineUsed: '手动参数核对'
         };
         if (DABCyclo.DABApp && DABCyclo.DABApp.openMosImportModal) {
-          DABCyclo.DABApp.openMosImportModal('bb', '自定义 100V MOS', res, function (base) {
-            base.pkg = state.params.pkgPreset;
+          DABCyclo.DABApp.openMosImportModal('bb', '自定义 Buck/Boost MOS', res, function (base) {
             var saved = BBPresets.saveCustomDevice(base);
             populateDeviceSelects();
             state.params.qhDevId = saved.id;
             state.params.qhDev = BBPresets.cloneObj(saved);
+            state.params.pkgPreset = saved.pkg || 'Custom';
             if (state.params.linkDevices) {
               state.params.qlDevId = saved.id;
               state.params.qlDev = BBPresets.cloneObj(saved);
@@ -885,7 +932,7 @@
       $('bb-btn-del-qh').addEventListener('click', function () {
         if (BBPresets.deleteCustomDevice(state.params.qhDevId)) {
           populateDeviceSelects();
-          applyPkgPreset(state.params.pkgPreset);
+          applyDeviceById('tolt_100_1m4');
         }
       });
     }
@@ -898,18 +945,18 @@
         Datasheets.parseFile(file).then(function (res) {
           if (DABCyclo.DABApp && DABCyclo.DABApp.openMosImportModal) {
             DABCyclo.DABApp.openMosImportModal('bb', file.name, res, function (base) {
-              base.pkg = (String(base.name || '').toUpperCase().indexOf('DFN') >= 0) ? 'DFN5x6' : state.params.pkgPreset;
               var saved = BBPresets.saveCustomDevice(base);
               populateDeviceSelects();
               state.params.qhDevId = saved.id;
               state.params.qhDev = BBPresets.cloneObj(saved);
+              state.params.pkgPreset = saved.pkg || 'Custom';
               if (state.params.linkDevices) {
                 state.params.qlDevId = saved.id;
                 state.params.qlDev = BBPresets.cloneObj(saved);
               }
               syncInputsFromParams();
               recomputeAll();
-              if ($('bb-status-drop')) $('bb-status-drop').textContent = '已导入至 100V 库: ' + saved.name;
+              if ($('bb-status-drop')) $('bb-status-drop').textContent = '已导入器件库: ' + saved.name;
             });
           }
         });
@@ -1140,7 +1187,7 @@
         else if (row.id === 'TCM') state.params.ctrlMode = 'TCM';
         else if (row.id === 'OPT_FULL') { state.params.ctrlMode = 'OPT_EFF'; state.params.optAllowPhaseShed = false; }
         else if (row.id === 'OPT_EFF') { state.params.ctrlMode = 'OPT_EFF'; state.params.optAllowPhaseShed = true; }
-        else if (row.id === 'ALT_PKG') { applyPkgPreset(row.altPkg); return; }
+        else if (row.id === 'ALT_DEV' && row.altDevId) { applyDeviceById(row.altDevId); return; }
         syncInputsFromParams();
         recomputeAll();
       });
@@ -1171,7 +1218,7 @@
         var row = state.matrixData[parseInt(btn.getAttribute('data-apply-matrix'), 10)];
         if (!row) return;
         state.params.nPhases = row.nPhases;
-        applyPkgPreset(row.pkg);
+        applyDeviceById(row.devId);
       });
     }
 

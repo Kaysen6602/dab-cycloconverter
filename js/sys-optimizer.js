@@ -149,15 +149,18 @@
     p.tj = sysParams.tj || 85;
 
     if (pkgChoice && pkgChoice !== 'current') {
-      var devId = pkgChoice === 'DFN5x6' ? 'dfn56_100_2m6' : 'tolt_100_1m4';
-      var dev = BBPresets.getDevice(devId);
+      var dev = BBPresets.getDevice(pkgChoice);
+      if (!dev) {
+        var devIdFallback = pkgChoice === 'DFN5x6' ? 'dfn56_100_2m6' : 'tolt_100_1m4';
+        dev = BBPresets.getDevice(devIdFallback);
+      }
       if (dev) {
-        p.pkgPreset = pkgChoice;
-        p.qhDevId = devId;
-        p.qlDevId = devId;
+        p.pkgPreset = dev.pkg || pkgChoice;
+        p.qhDevId = dev.id;
+        p.qlDevId = dev.id;
         p.qhDev = cloneObj(dev);
         p.qlDev = cloneObj(dev);
-        p.rthJhsH = dev.rthJhs || (pkgChoice === 'DFN5x6' ? 0.95 : 0.45);
+        p.rthJhsH = dev.rthJhs || 0.60;
         p.rthJhsL = p.rthJhsH;
       }
     }
@@ -462,7 +465,23 @@
 
     var phases = (Array.isArray(sysParams.stage1Phases) && sysParams.stage1Phases.length)
       ? sysParams.stage1Phases.slice() : [2, 3, 4];
-    var pkgs = sysParams.stage1PkgMode === 'auto' ? ['TOLT', 'DFN5x6'] : ['current'];
+    var allBbDevs = BBPresets.getDevices();
+    var allBbKeys = Object.keys(allBbDevs);
+    function getQualifiedStage1Devs(vBusVal) {
+      if (sysParams.stage1PkgMode !== 'auto') return ['current'];
+      var reqV = Math.max(vBusVal * 1.22, 20);
+      var qual = allBbKeys.filter(function (k) { return allBbDevs[k].vdsMax >= reqV; });
+      if (!qual.length) qual = ['to247_150_3m9'];
+      qual.sort(function (a, b) { return allBbDevs[a].rds25 - allBbDevs[b].rds25; });
+      // Pick up to 2 best distinct voltage/package options (e.g. best low-Rds + best compact/higher-Vds)
+      var picks = [qual[0]];
+      for (var qi = 1; qi < qual.length && picks.length < 2; qi++) {
+        if (allBbDevs[qual[qi]].pkg !== allBbDevs[picks[0]].pkg || allBbDevs[qual[qi]].vdsMax !== allBbDevs[picks[0]].vdsMax) {
+          picks.push(qual[qi]);
+        }
+      }
+      return picks;
+    }
     var modModes = sysParams.stage2ModMode === 'auto' ? ['SPS', 'TPS'] : [sysParams.stage2ModMode];
     var fs2Min = Math.max(sysParams.stage2FsMin || 65e3, 40e3);
     var fs2Max = Math.max(sysParams.stage2FsMax || 160e3, fs2Min + 10e3);
@@ -486,6 +505,7 @@
       var bestS2Cand = null;
       var s2TopAlts = [];
 
+      var pkgs = getQualifiedStage1Devs(vBus);
       for (var m = 0; m < modModes.length; m++) {
         for (var f = 0; f < fs2Grid.length; f++) {
           for (var g = 0; g < gainGrid.length; g++) {

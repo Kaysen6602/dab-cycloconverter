@@ -4,11 +4,131 @@
   var DABCyclo = global.DABCyclo = global.DABCyclo || {};
 
   var BB_BUILTIN_DEVICES = {
+    dfn56_40_0m7: {
+      id: 'dfn56_40_0m7',
+      name: 'BSC007N04LS6 40V/0.7mΩ (DFN5×6)',
+      pkg: 'DFN5x6',
+      type: 'LV Si MOSFET',
+      vdsMax: 40,
+      rds25: 0.0007,
+      alphaT: 0.0050,
+      tr: 7e-9,
+      tf: 6e-9,
+      coss: 1350e-12,
+      cossGamma: 0.42,
+      vCossRef: 20,
+      vf: 0.80,
+      rd: 0.0018,
+      qrr: 22e-9,
+      qg: 44e-9,
+      vgs: 10,
+      rthJhs: 0.90
+    },
+    toll_60_0m65: {
+      id: 'toll_60_0m65',
+      name: 'IPT007N06N 60V/0.65mΩ (TOLL)',
+      pkg: 'TOLL',
+      type: 'LV Si MOSFET',
+      vdsMax: 60,
+      rds25: 0.00065,
+      alphaT: 0.0052,
+      tr: 11e-9,
+      tf: 9e-9,
+      coss: 1850e-12,
+      cossGamma: 0.42,
+      vCossRef: 30,
+      vf: 0.82,
+      rd: 0.0018,
+      qrr: 38e-9,
+      qg: 95e-9,
+      vgs: 10,
+      rthJhs: 0.50
+    },
+    dfn56_60_1m1: {
+      id: 'dfn56_60_1m1',
+      name: 'BSC011N06NS 60V/1.1mΩ (DFN5×6)',
+      pkg: 'DFN5x6',
+      type: 'LV Si MOSFET',
+      vdsMax: 60,
+      rds25: 0.0011,
+      alphaT: 0.0052,
+      tr: 9e-9,
+      tf: 7.5e-9,
+      coss: 1150e-12,
+      cossGamma: 0.42,
+      vCossRef: 30,
+      vf: 0.83,
+      rd: 0.0024,
+      qrr: 30e-9,
+      qg: 56e-9,
+      vgs: 10,
+      rthJhs: 0.92
+    },
+    toll_80_0m9: {
+      id: 'toll_80_0m9',
+      name: 'IPT009N08NM5 80V/0.9mΩ (TOLL)',
+      pkg: 'TOLL',
+      type: 'LV Si MOSFET',
+      vdsMax: 80,
+      rds25: 0.0009,
+      alphaT: 0.0054,
+      tr: 14e-9,
+      tf: 11e-9,
+      coss: 1700e-12,
+      cossGamma: 0.42,
+      vCossRef: 40,
+      vf: 0.84,
+      rd: 0.0022,
+      qrr: 54e-9,
+      qg: 105e-9,
+      vgs: 10,
+      rthJhs: 0.48
+    },
+    tolt_80_1m1: {
+      id: 'tolt_80_1m1',
+      name: 'IPTG011N08NM5 80V/1.1mΩ (TOLT)',
+      pkg: 'TOLT',
+      type: 'LV Si MOSFET',
+      vdsMax: 80,
+      rds25: 0.0011,
+      alphaT: 0.0054,
+      tr: 13e-9,
+      tf: 10e-9,
+      coss: 1480e-12,
+      cossGamma: 0.42,
+      vCossRef: 40,
+      vf: 0.84,
+      rd: 0.0025,
+      qrr: 50e-9,
+      qg: 94e-9,
+      vgs: 10,
+      rthJhs: 0.45
+    },
+    dfn56_80_1m6: {
+      id: 'dfn56_80_1m6',
+      name: 'BSC016N08NS6 80V/1.6mΩ (DFN5×6)',
+      pkg: 'DFN5x6',
+      type: 'LV Si MOSFET',
+      vdsMax: 80,
+      rds25: 0.0016,
+      alphaT: 0.0054,
+      tr: 9.5e-9,
+      tf: 8e-9,
+      coss: 960e-12,
+      cossGamma: 0.42,
+      vCossRef: 40,
+      vf: 0.85,
+      rd: 0.0030,
+      qrr: 38e-9,
+      qg: 58e-9,
+      vgs: 10,
+      rthJhs: 0.92
+    },
     tolt_100_1m4: {
       id: 'tolt_100_1m4',
-      name: 'IPTG014N10NM5 100V/1.4mΩ (TOLT 顶部散热)',
+      name: 'IPTG014N10NM5 100V/1.4mΩ (TOLT)',
       pkg: 'TOLT',
-      type: 'LV Si MOSFET (TOLT)',
+      type: 'LV Si MOSFET',
       vdsMax: 100,
       rds25: 0.0014,
       alphaT: 0.0055,
@@ -26,9 +146,9 @@
     },
     tolt_100_1m8: {
       id: 'tolt_100_1m8',
-      name: 'IPTG018N10NM6 100V/1.8mΩ (TOLT OptiMOS 6)',
+      name: 'IPTG018N10NM6 100V/1.8mΩ (TOLT)',
       pkg: 'TOLT',
-      type: 'LV Si MOSFET (TOLT)',
+      type: 'LV Si MOSFET',
       vdsMax: 100,
       rds25: 0.0018,
       alphaT: 0.0055,
@@ -48,7 +168,7 @@
       id: 'tolt_100_2m2',
       name: 'IPTG022N10N5 100V/2.2mΩ (TOLT)',
       pkg: 'TOLT',
-      type: 'LV Si MOSFET (TOLT)',
+      type: 'LV Si MOSFET',
       vdsMax: 100,
       rds25: 0.0022,
       alphaT: 0.0055,
@@ -66,9 +186,9 @@
     },
     dfn56_100_2m6: {
       id: 'dfn56_100_2m6',
-      name: 'BSC026N10NS6 100V/2.6mΩ (DFN5×6 OptiMOS 6)',
+      name: 'BSC026N10NS6 100V/2.6mΩ (DFN5×6)',
       pkg: 'DFN5x6',
-      type: 'LV Si MOSFET (DFN5×6)',
+      type: 'LV Si MOSFET',
       vdsMax: 100,
       rds25: 0.0026,
       alphaT: 0.0055,
@@ -88,7 +208,7 @@
       id: 'dfn56_100_3m0',
       name: 'BSC030N10NS5 100V/3.0mΩ (DFN5×6)',
       pkg: 'DFN5x6',
-      type: 'LV Si MOSFET (DFN5×6)',
+      type: 'LV Si MOSFET',
       vdsMax: 100,
       rds25: 0.0030,
       alphaT: 0.0055,
@@ -108,7 +228,7 @@
       id: 'dfn56_100_3m9',
       name: 'BSC039N10NS5 100V/3.9mΩ (DFN5×6)',
       pkg: 'DFN5x6',
-      type: 'LV Si MOSFET (DFN5×6)',
+      type: 'LV Si MOSFET',
       vdsMax: 100,
       rds25: 0.0039,
       alphaT: 0.0055,
@@ -123,6 +243,26 @@
       qg: 46e-9,
       vgs: 10,
       rthJhs: 1.20
+    },
+    to247_150_3m9: {
+      id: 'to247_150_3m9',
+      name: 'IPW039N15N5 150V/3.9mΩ (TO-247)',
+      pkg: 'TO-247',
+      type: 'LV Si MOSFET',
+      vdsMax: 150,
+      rds25: 0.0039,
+      alphaT: 0.0058,
+      tr: 18e-9,
+      tf: 14e-9,
+      coss: 1320e-12,
+      cossGamma: 0.42,
+      vCossRef: 75,
+      vf: 0.90,
+      rd: 0.0048,
+      qrr: 115e-9,
+      qg: 142e-9,
+      vgs: 10,
+      rthJhs: 0.55
     }
   };
 
@@ -189,14 +329,20 @@
       copy.id = 'bb_cust_' + Date.now();
     }
     if (!copy.pkg) {
-      copy.pkg = (String(copy.name || '').toUpperCase().indexOf('DFN') >= 0) ? 'DFN5x6' : 'TOLT';
+      var up = String(copy.name || '').toUpperCase();
+      if (up.indexOf('DFN') >= 0 || up.indexOf('5X6') >= 0 || up.indexOf('5×6') >= 0) copy.pkg = 'DFN5x6';
+      else if (up.indexOf('TOLL') >= 0) copy.pkg = 'TOLL';
+      else if (up.indexOf('TOLT') >= 0) copy.pkg = 'TOLT';
+      else if (up.indexOf('TO-247') >= 0 || up.indexOf('TO247') >= 0) copy.pkg = 'TO-247';
+      else if (up.indexOf('TO-263') >= 0 || up.indexOf('D2PAK') >= 0) copy.pkg = 'D2PAK';
+      else copy.pkg = 'Custom';
     }
     if (typeof copy.rthJhs !== 'number') {
-      copy.rthJhs = copy.pkg === 'DFN5x6' ? 0.95 : 0.45;
+      copy.rthJhs = copy.pkg === 'DFN5x6' ? 0.95 : 0.60;
     }
     if (typeof copy.alphaT !== 'number') copy.alphaT = 0.0055;
     if (typeof copy.cossGamma !== 'number') copy.cossGamma = 0.42;
-    if (typeof copy.vCossRef !== 'number') copy.vCossRef = 50;
+    if (typeof copy.vCossRef !== 'number') copy.vCossRef = Math.min(Math.max((copy.vdsMax || 80) * 0.5, 10), 100);
     BB_CUSTOM_DEVICES[copy.id] = copy;
     persistCustomDevices();
     return cloneObj(copy);
@@ -292,8 +438,8 @@
   var BB_OPERATING_PRESETS = [
     {
       id: 'bb_4kw_boost_4ph_tolt',
-      label: '4kW 19.2→50V 4相 Boost (TOLT)',
-      desc: '4000W · 19.2V→50V Boost · 4路交错 · 100V TOLT 1.4mΩ×2并 · 0.3mΩ采样 · CCM 100kHz',
+      label: '4kW 19.2→50V 4相 Boost',
+      desc: '4000W · 19.2V→50V Boost · 4路交错 · 100V/1.4mΩ×2并 · 0.3mΩ采样 · CCM 100kHz',
       overrides: {
         mode: 'boost', vL: 19.2, vH: 50.0, pOut: 4000, nPhases: 4,
         ctrlMode: 'CCM', fs: 100e3, fsMin: 20e3, fsMax: 250e3, tcmIrevMargin: 3.0,
@@ -307,7 +453,7 @@
     {
       id: 'bb_4kw_buck_4ph_tolt',
       label: '4kW 50→19.2V 4相 Buck (反向)',
-      desc: '4000W · 50V→19.2V Buck 反向回馈 · 4路交错 · 100V TOLT · CCM 100kHz',
+      desc: '4000W · 50V→19.2V Buck 反向回馈 · 4路交错 · CCM 100kHz',
       overrides: {
         mode: 'buck', vL: 19.2, vH: 50.0, pOut: 4000, nPhases: 4,
         ctrlMode: 'CCM', fs: 100e3, fsMin: 20e3, fsMax: 250e3, tcmIrevMargin: 3.0,
@@ -334,16 +480,16 @@
     },
     {
       id: 'bb_4kw_dfn56_opt',
-      label: '4kW 4相 DFN5×6 + 最优效率',
-      desc: '4000W · 19.2V→50V · 4路交错 · DFN5×6 2.6mΩ · 自动最优效率控制 (变频+CCM/TCM+切相)',
+      label: '4kW 4相 80V 低阻 + 最优效率',
+      desc: '4000W · 19.2V→50V · 4路交错 · 80V/0.9mΩ 低阻管 (1.6×耐压裕量) · 自动最优效率控制',
       overrides: {
         mode: 'boost', vL: 19.2, vH: 50.0, pOut: 4000, nPhases: 4,
         ctrlMode: 'OPT_EFF', fs: 100e3, fsMin: 25e3, fsMax: 220e3, tcmIrevMargin: 3.0,
         optAllowPhaseShed: true, optAllowTcm: true,
         L: 4.7e-6, rShuntUnit: 0.0003, rShuntNpar: 1, rShunt: 0.0003, td: 60e-9,
-        pkgPreset: 'DFN5x6', linkDevices: true,
-        qhDevId: 'dfn56_100_2m6', qlDevId: 'dfn56_100_2m6', nParH: 2, nParL: 2,
-        rthJhsH: 0.95, rthJhsL: 0.95
+        pkgPreset: 'TOLL', linkDevices: true,
+        qhDevId: 'toll_80_0m9', qlDevId: 'toll_80_0m9', nParH: 2, nParL: 2,
+        rthJhsH: 0.48, rthJhsL: 0.48
       }
     }
   ];

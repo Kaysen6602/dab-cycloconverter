@@ -148,7 +148,10 @@
     if ($('sys-kpi-loss')) $('sys-kpi-loss').textContent = b.pLossTot.toFixed(1) + ' W';
     if ($('sys-kpi-loss-sub')) $('sys-kpi-loss-sub').textContent = '前级 ' + b.pLoss1.toFixed(1) + 'W · 母线 ' + b.pLossBus.toFixed(1) + 'W · 后级 ' + b.pLoss2.toFixed(1) + 'W';
     if ($('sys-kpi-vbus')) $('sys-kpi-vbus').textContent = b.vBus.toFixed(1) + ' V';
-    if ($('sys-kpi-vbus-sub')) $('sys-kpi-vbus-sub').textContent = '前级 D=' + (bb.dutyH * 100).toFixed(1) + '% · 100V管裕量 ' + (100 / Math.max(b.vBus, 1)).toFixed(2) + '×';
+    if ($('sys-kpi-vbus-sub')) {
+      var vdsLim = Math.min(b.bbParams.qhDev ? b.bbParams.qhDev.vdsMax : 100, dp.priDev ? dp.priDev.vdsMax : 100);
+      $('sys-kpi-vbus-sub').textContent = '前级 D=' + (bb.dutyH * 100).toFixed(1) + '% · ' + vdsLim + 'V管裕量 ' + (vdsLim / Math.max(b.vBus, 1)).toFixed(2) + '×';
+    }
     if ($('sys-kpi-fs')) $('sys-kpi-fs').textContent = (bb.fs / 1e3).toFixed(1) + ' / ' + (dp.fs / 1e3).toFixed(1) + ' kHz';
     if ($('sys-kpi-fs-sub')) $('sys-kpi-fs-sub').textContent = 'S1 ' + bb.nActive + '相' + b.bbSol.subMode + ' · S2 ' + dp.modMode + ' (fr=' + frKhz.toFixed(0) + 'k)';
     if ($('sys-kpi-dab')) $('sys-kpi-dab').textContent = np + ':' + ns + ' (' + dp.modMode + ')';

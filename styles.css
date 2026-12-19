@@ -502,6 +502,9 @@ html, body {
 .op-select {
   font-family: var(--font-sans);
   min-width: 126px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .op-num {

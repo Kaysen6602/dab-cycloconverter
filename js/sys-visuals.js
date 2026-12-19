@@ -96,7 +96,8 @@
     txt('η₁ = ' + b.eta1.toFixed(2) + '% · 损耗 ' + b.pLoss1.toFixed(1) + ' W', { x: 341, y: 74, 'text-anchor': 'middle', 'class': 'bb-topo-port-v', style: 'font-size:12.5px;' }, g1);
     txt(bb.nActive + '/' + bb.nPhasesTotal + '相交错 · ' + b.bbSol.subMode + ' @ ' + (bb.fs / 1e3).toFixed(1) + ' kHz', { x: 341, y: 100, 'text-anchor': 'middle', 'class': 'bb-topo-label' }, g1);
     txt('L₁ = ' + (bb.L * 1e6).toFixed(1) + 'µH (' + b.bbParams.mag.turns + 'T) · D=' + (bb.dutyH * 100).toFixed(1) + '%', { x: 341, y: 124, 'text-anchor': 'middle', 'class': 'bb-topo-sub' }, g1);
-    txt('器件: 100V ' + b.bbParams.pkgPreset + ' ×' + b.bbParams.nParH + '并 · ' + (bb.rShunt * 1e3).toFixed(2) + 'mΩ采样', { x: 341, y: 148, 'text-anchor': 'middle', 'class': 'bb-topo-sub' }, g1);
+    var s1Vds = Math.min(b.bbParams.qhDev ? b.bbParams.qhDev.vdsMax : 100, b.bbParams.qlDev ? b.bbParams.qlDev.vdsMax : 100);
+    txt('器件: ' + s1Vds + 'V ' + (b.bbParams.pkgPreset || '') + ' ×' + b.bbParams.nParH + '并 · ' + (bb.rShunt * 1e3).toFixed(2) + 'mΩ采样', { x: 341, y: 148, 'text-anchor': 'middle', 'class': 'bb-topo-sub' }, g1);
     txt('ZVS: QH ' + (bb.zvs.qh.zvs ? '✓' : '×') + ' / QL ' + (bb.zvs.ql.zvs ? '✓' : '×') + ' · Bpk=' + (bb.bPkTot * 1e3).toFixed(0) + 'mT', { x: 341, y: 172, 'text-anchor': 'middle', 'class': 'bb-topo-sub' }, g1);
     txt('[点击跳转至 Buck/Boost 分页详析]', { x: 341, y: 206, 'text-anchor': 'middle', 'class': 'bb-topo-sub', style: 'fill:#38bdf8;' }, g1);
 
@@ -702,13 +703,13 @@
           kv('电感量 / 纹波', (bb.L * 1e6).toFixed(1) + ' µH/相 · ΔIL=' + bb.deltaILPh.toFixed(1) + 'A (K=' + bb.kCancel.toFixed(2) + ')') +
           kv('电感磁芯与匝数', (bbp.mag.coreVendor || '') + ' ' + (bbp.mag.coreGrade || '') + ' · ' + bbp.mag.turns + 'T · Ae=' + (bbp.mag.ae * 1e6).toFixed(0) + 'mm²') +
           kv('电感磁密 / 绕组', 'Bpk=' + (bb.bPkTot * 1e3).toFixed(0) + '/' + (bbp.mag.bsat * 1e3).toFixed(0) + 'mT · Scu=' + bbp.mag.scu + 'mm²') +
-          kv('MOS 封装 / 采样', '100V ' + bbp.pkgPreset + ' (' + bbp.nParH + '/' + bbp.nParL + '并) · ' + (bb.rShunt * 1e3).toFixed(2) + 'mΩ') +
+          kv('MOS 器件 / 采样', (bbp.qhDev ? (bbp.qhDev.vdsMax + 'V ' + (bbp.qhDev.pkg || bbp.pkgPreset)) : bbp.pkgPreset) + ' (' + bbp.nParH + '/' + bbp.nParL + '并) · ' + (bb.rShunt * 1e3).toFixed(2) + 'mΩ') +
         '</div>' +
       '</div>' +
       '<div class="sys-design-card">' +
         '<div class="sys-design-head" style="color:#f59e0b;">② 中间母线与 2fg 解耦设计</div>' +
         '<div class="sys-kv-list">' +
-          kv('最优母线电压 Vbus*', b.vBus.toFixed(1) + ' V (耐压裕量 ' + (100 / Math.max(b.vBus, 1)).toFixed(2) + '×)') +
+          kv('最优母线电压 Vbus*', b.vBus.toFixed(1) + ' V (耐压裕量 ' + (Math.min(bbp.qhDev ? bbp.qhDev.vdsMax : 100, dp.priDev ? dp.priDev.vdsMax : 100) / Math.max(b.vBus, 1)).toFixed(2) + '×)') +
           kv('母线传输功率 / 电流', b.pBus.toFixed(0) + ' W · Ibus=' + (b.pBus / Math.max(b.vBus, 1)).toFixed(1) + ' A') +
           kv('解耦方式', b.busCap.mode === 'cap' ? '电解电容平抑 2fg 脉动' : '2fg 脉动直通 (薄膜滤波)') +
           kv('2fg 纹波电流 RMS', b.busCap.i2fgRms.toFixed(1) + ' A (' + (result.sysParams.fg * 2) + ' Hz)') +

@@ -195,7 +195,7 @@
     txt('0.3mΩ 电感电流采样 + 交错储能电感 Lk', { x: 370, y: 31, 'text-anchor': 'middle', 'class': 'topo-zone-title' }, svgEl);
 
     el('rect', { x: 540, y: 14, width: 362, height: H - 28, rx: 10, 'class': 'topo-zone' }, svgEl);
-    txt('双向同步半桥阵列 (100V TOLT / DFN5×6)', { x: 721, y: 31, 'text-anchor': 'middle', 'class': 'topo-zone-title' }, svgEl);
+    txt('双向同步半桥阵列 (QH / QL MOSFET)', { x: 721, y: 31, 'text-anchor': 'middle', 'class': 'topo-zone-title' }, svgEl);
 
     el('rect', { x: 914, y: 14, width: 192, height: H - 28, rx: 10, 'class': 'topo-zone' }, svgEl);
     txt('高压电解电容 CH & 端口 VH', { x: 1010, y: 31, 'text-anchor': 'middle', 'class': 'topo-zone-title' }, svgEl);

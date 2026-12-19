@@ -1500,7 +1500,7 @@
       }
       var d = res.device;
       var hits = res.fieldHits || {};
-      var sideTag = side === 'pri' ? '原边备用库' : (side === 'sec' ? '副边备用库' : 'Buck/Boost 100V 库');
+      var sideTag = side === 'pri' ? '原边备用库' : (side === 'sec' ? '副边备用库' : 'Buck/Boost 器件库');
       var engTag = res.engineUsed ? (' · ' + res.engineUsed) : '';
       if ($('mi-title')) $('mi-title').textContent = sideTag + ' MOS 解析核对' + (fileName ? (' — ' + fileName) : '') + engTag;
       if ($('mi-name')) $('mi-name').value = d.name || '';

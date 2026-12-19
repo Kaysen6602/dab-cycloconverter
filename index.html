@@ -1281,7 +1281,7 @@
     <aside class="sidebar">
       <div class="sidebar-tabs" id="bb-sidebar-tabs">
         <button class="sidebar-tab-btn active" data-bb-side-tab="port" type="button">端口与控制</button>
-        <button class="sidebar-tab-btn" data-bb-side-tab="device" type="button">100V MOS器件</button>
+        <button class="sidebar-tab-btn" data-bb-side-tab="device" type="button">MOS器件</button>
         <button class="sidebar-tab-btn" data-bb-side-tab="passives" type="button">电感/采样/电容</button>
       </div>
 
@@ -1438,14 +1438,11 @@
         </div>
       </div>
 
-      <!-- BB Tab 2: 100V MOSFET Devices (TOLT / DFN5x6) + Thermal -->
+      <!-- BB Tab 2: MOSFET Devices (Multi-Voltage / Multi-Package) + Thermal -->
       <div class="sidebar-scroll hidden" id="bb-side-pane-device">
         <div class="param-group">
-          <div class="param-group-title">100V MOSFET 封装快速选择</div>
-          <div class="seg-control" style="margin-bottom:8px;">
-            <button class="seg-btn active" id="bb-pkg-tolt" type="button">100V TOLT (默认顶部散热)</button>
-            <button class="seg-btn" id="bb-pkg-dfn56" type="button">100V DFN5×6 (可选)</button>
-          </div>
+          <div class="param-group-title">MOSFET 器件选型与耐压应力校验</div>
+          <div class="opt-banner" id="bb-mos-stress-note" style="margin-top:0; margin-bottom:8px;">✓ 耐压裕量充足: 100V / 50.0V (2.00×) · 满足应力要求</div>
 
           <label class="checkbox-line" style="margin-bottom:8px;">
             <input type="checkbox" id="bb-chk-link-dev" checked>
@@ -1460,15 +1457,16 @@
           </div>
           <div class="dropzone" id="bb-drop-mos">
             <input type="file" id="bb-file-mos" accept=".pdf,.txt,.csv,.json,.html" hidden>
-            <div class="dropzone-main">📄 拖入 100V MOS 规格书 (PDF/TXT) 或 <span>点击导入</span></div>
-            <div class="drop-status" id="bb-status-drop">自动解析参数并存入 100V Buck/Boost 器件库</div>
+            <div class="dropzone-main">📄 拖入 MOS 规格书 (PDF/TXT/CSV) 或 <span>点击导入</span></div>
+            <div class="drop-status" id="bb-status-drop">自动解析参数并存入 Buck/Boost 器件库</div>
           </div>
 
           <div class="mag-grid-2">
             <label class="mag-cell"><span>QH 并联管数</span><input class="param-num" id="bb-num-npar-h" type="number" min="1" max="6" step="1" value="2"></label>
             <label class="mag-cell"><span>QL 并联管数</span><input class="param-num" id="bb-num-npar-l" type="number" min="1" max="6" step="1" value="2"></label>
-            <label class="mag-cell"><span>QH Rds25 (mΩ)</span><input class="param-num" id="bb-num-qh-rds" type="number" min="0.2" max="50" step="0.1" value="1.4"></label>
-            <label class="mag-cell"><span>QH Coss (pF)</span><input class="param-num" id="bb-num-qh-coss" type="number" min="50" max="10000" step="20" value="1550"></label>
+            <label class="mag-cell"><span>QH 耐压 Vds (V)</span><input class="param-num" id="bb-num-qh-vds" type="number" min="20" max="650" step="5" value="100"></label>
+            <label class="mag-cell"><span>QH Rds25 (mΩ)</span><input class="param-num" id="bb-num-qh-rds" type="number" min="0.1" max="100" step="0.1" value="1.4"></label>
+            <label class="mag-cell"><span>QH Coss (pF)</span><input class="param-num" id="bb-num-qh-coss" type="number" min="50" max="15000" step="20" value="1550"></label>
             <label class="mag-cell"><span>QH tr / tf (ns)</span>
               <div style="display:flex; gap:4px;">
                 <input class="param-num" id="bb-num-qh-tr" type="number" min="2" max="150" step="1" value="16" style="width:50%">
@@ -1481,8 +1479,12 @@
                 <input class="param-num" id="bb-num-qh-qg" type="number" min="2" max="500" step="2" value="118" style="width:50%">
               </div>
             </label>
-            <label class="mag-cell"><span>QH Vf (V)</span><input class="param-num" id="bb-num-qh-vf" type="number" min="0.3" max="4" step="0.05" value="0.85"></label>
-            <label class="mag-cell"><span>Vgs 驱动 (V)</span><input class="param-num" id="bb-num-qh-vgs" type="number" min="4" max="20" step="0.5" value="10"></label>
+            <label class="mag-cell"><span>QH Vf / Vgs (V)</span>
+              <div style="display:flex; gap:4px;">
+                <input class="param-num" id="bb-num-qh-vf" type="number" min="0.3" max="4" step="0.05" value="0.85" style="width:50%">
+                <input class="param-num" id="bb-num-qh-vgs" type="number" min="4" max="20" step="0.5" value="10" style="width:50%">
+              </div>
+            </label>
           </div>
 
           <div id="bb-ql-custom-box" class="hidden" style="margin-top:8px;">
@@ -1491,10 +1493,15 @@
               <select class="param-select" id="bb-sel-ql"></select>
             </div>
             <div class="mag-grid-2">
-              <label class="mag-cell"><span>QL Rds25 (mΩ)</span><input class="param-num" id="bb-num-ql-rds" type="number" min="0.2" max="50" step="0.1" value="1.4"></label>
-              <label class="mag-cell"><span>QL Coss (pF)</span><input class="param-num" id="bb-num-ql-coss" type="number" min="50" max="10000" step="20" value="1550"></label>
-              <label class="mag-cell"><span>QL Qrr (nC)</span><input class="param-num" id="bb-num-ql-qrr" type="number" min="0" max="500" step="2" value="78"></label>
-              <label class="mag-cell"><span>QL Qg (nC)</span><input class="param-num" id="bb-num-ql-qg" type="number" min="2" max="500" step="2" value="118"></label>
+              <label class="mag-cell"><span>QL 耐压 Vds (V)</span><input class="param-num" id="bb-num-ql-vds" type="number" min="20" max="650" step="5" value="100"></label>
+              <label class="mag-cell"><span>QL Rds25 (mΩ)</span><input class="param-num" id="bb-num-ql-rds" type="number" min="0.1" max="100" step="0.1" value="1.4"></label>
+              <label class="mag-cell"><span>QL Coss (pF)</span><input class="param-num" id="bb-num-ql-coss" type="number" min="50" max="15000" step="20" value="1550"></label>
+              <label class="mag-cell"><span>QL Qrr / Qg (nC)</span>
+                <div style="display:flex; gap:4px;">
+                  <input class="param-num" id="bb-num-ql-qrr" type="number" min="0" max="500" step="2" value="78" style="width:50%">
+                  <input class="param-num" id="bb-num-ql-qg" type="number" min="2" max="500" step="2" value="118" style="width:50%">
+                </div>
+              </label>
             </div>
           </div>
         </div>
@@ -1654,11 +1661,8 @@
           </select>
         </div>
         <div class="op-field">
-          <label for="bb-op-pkg">MOS 封装</label>
-          <select id="bb-op-pkg" class="op-select">
-            <option value="TOLT">100V TOLT</option>
-            <option value="DFN5x6">100V DFN5×6</option>
-          </select>
+          <label for="bb-op-dev">MOS 器件</label>
+          <select id="bb-op-dev" class="op-select" style="max-width:255px;"></select>
         </div>
         <div class="op-field">
           <label for="bb-op-pout">功率 P</label>
@@ -1823,14 +1827,14 @@
         </div>
 
         <div class="compare-head">
-          <h3 class="sub-section-title" style="margin:0;">控制模式与封装横向对比 (点击任一行直接应用)</h3>
-          <button class="btn-outline" id="bb-btn-compare" type="button">一键对比 CCM / TCM / 最优效率 / 封装</button>
+          <h3 class="sub-section-title" style="margin:0;">控制模式与候选器件横向对比 (点击任一行直接应用)</h3>
+          <button class="btn-outline" id="bb-btn-compare" type="button">一键对比 CCM / TCM / 最优效率 / 候选器件</button>
         </div>
         <div class="table-scroll" style="margin-bottom:14px;">
           <table class="data-table">
             <thead>
               <tr>
-                <th>控制 / 封装策略</th>
+                <th>控制 / 器件策略</th>
                 <th>整机效率 η</th>
                 <th>总损耗 (W)</th>
                 <th>运行频率 &amp; 相数</th>
@@ -1840,7 +1844,7 @@
               </tr>
             </thead>
             <tbody id="bb-compare-body">
-              <tr><td colspan="7" style="text-align:center; color:var(--text-dim);">点击上方按钮并行对比当前工况下的 CCM、TCM、最优效率与 TOLT/DFN5×6 封装表现</td></tr>
+              <tr><td colspan="7" style="text-align:center; color:var(--text-dim);">点击上方按钮并行对比当前工况下的 CCM、TCM、最优效率与满足耐压应力的候选 MOS 表现</td></tr>
             </tbody>
           </table>
         </div>
@@ -1928,12 +1932,12 @@
       <!-- Deep Engineering Analysis -->
       <section class="card">
         <div class="card-header">
-          <h2 class="card-title">深度工程分析：全负载效率对比、参数扫参与 2/3/4相 × TOLT/DFN5×6 选型矩阵</h2>
+          <h2 class="card-title">深度工程分析：全负载效率对比、参数扫参与 2/3/4相 × MOS 选型矩阵</h2>
           <div class="card-controls">
             <div class="tab-bar">
               <button class="tab-btn active" data-bb-ana-tab="load" type="button">全负载效率 (CCM vs TCM vs 最优)</button>
               <button class="tab-btn" data-bb-ana-tab="sweep" type="button">参数扫参 (相数/fs/L/并联)</button>
-              <button class="tab-btn" data-bb-ana-tab="matrix" type="button">2/3/4相 × TOLT/DFN5×6 选型矩阵</button>
+              <button class="tab-btn" data-bb-ana-tab="matrix" type="button">2/3/4相 × MOS 选型矩阵</button>
             </div>
           </div>
         </div>
@@ -2009,15 +2013,15 @@
 
         <div id="bb-ana-pane-matrix" class="hidden">
           <div class="ana-toolbar">
-            <span class="ana-hint">在当前控制模式与功率工况下，一键横向评估 2/3/4 相 × TOLT / DFN5×6 封装组合</span>
-            <button class="btn-primary" id="bb-btn-run-matrix" type="button">生成 6 方案选型矩阵</button>
+            <span class="ana-hint">在当前控制模式与功率工况下，一键横向评估 2/3/4 相 × 满足耐压应力的多耐压/多封装 MOS 组合</span>
+            <button class="btn-primary" id="bb-btn-run-matrix" type="button">生成多方案选型矩阵</button>
           </div>
           <div class="table-scroll">
             <table class="data-table">
               <thead>
                 <tr>
                   <th>交错相数</th>
-                  <th>100V MOSFET 封装</th>
+                  <th>MOSFET 器件型号</th>
                   <th>整机效率 η</th>
                   <th>总损耗 (W)</th>
                   <th>MOS / 电感 / 电容 (W)</th>
@@ -2162,9 +2166,9 @@
                 <option value="TCM">仅 TCM 软开关</option>
               </select>
             </label>
-            <label class="mag-cell"><span>MOS 封装寻优</span>
+            <label class="mag-cell"><span>MOS 器件寻优</span>
               <select class="param-select" id="sys-sel-s1pkg">
-                <option value="auto" selected>自动对比 TOLT/DFN5×6</option>
+                <option value="auto" selected>自动择优 (按耐压匹配器件库)</option>
                 <option value="current">固定 Buck/Boost 页当前</option>
               </select>
             </label>

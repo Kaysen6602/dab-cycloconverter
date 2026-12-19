@@ -1010,26 +1010,32 @@
       sol: s4
     });
 
-    // 5. Alternate package comparison (TOLT <-> DFN5x6)
+    // 5. Alternate stress-qualified MOSFET comparison (pick lowest-Rds qualified candidate different from current)
     var devices = DABCyclo.BBPresets.getDevices();
-    var altPkg = params.pkgPreset === 'DFN5x6' ? 'TOLT' : 'DFN5x6';
-    var altId = altPkg === 'DFN5x6' ? 'dfn56_100_2m6' : 'tolt_100_1m4';
+    var minVdsReq = Math.max(params.vH * 1.25, 20);
+    var candKeys = Object.keys(devices).filter(function (k) {
+      return k !== params.qhDevId && devices[k].vdsMax >= minVdsReq;
+    });
+    if (!candKeys.length) {
+      candKeys = Object.keys(devices).filter(function (k) { return k !== params.qhDevId; });
+    }
+    candKeys.sort(function (a, b) { return devices[a].rds25 - devices[b].rds25; });
+    var altId = candKeys[0] || params.qhDevId;
     var altDev = devices[altId] || params.qhDev;
     var pAlt = Object.assign({}, params, {
-      pkgPreset: altPkg,
+      pkgPreset: altDev.pkg || params.pkgPreset,
       qhDevId: altId,
       qlDevId: altId,
       qhDev: altDev,
       qlDev: altDev,
-      rthJhsH: altDev.rthJhs || (altPkg === 'DFN5x6' ? 0.95 : 0.45),
-      rthJhsL: altDev.rthJhs || (altPkg === 'DFN5x6' ? 0.95 : 0.45)
+      rthJhsH: altDev.rthJhs || 0.60,
+      rthJhsL: altDev.rthJhs || 0.60
     });
     var s5 = solveOperatingPoint(pAlt, params.ctrlMode);
     rows.push({
-      id: 'ALT_PKG',
-      altPkg: altPkg,
+      id: 'ALT_DEV',
       altDevId: altId,
-      label: '对比封装 (' + (altPkg === 'DFN5x6' ? 'DFN5×6 2.6mΩ' : 'TOLT 1.4mΩ') + ' · ' + params.ctrlMode + ')',
+      label: '对比候选 MOS (' + altDev.vdsMax + 'V/' + (altDev.rds25 * 1e3).toFixed(2).replace(/0$/, '') + 'mΩ ' + (altDev.pkg || '') + ' · ' + params.ctrlMode + ')',
       sol: s5
     });
 
@@ -1105,28 +1111,46 @@
 
   function computeSelectionMatrix(params) {
     var devices = DABCyclo.BBPresets.getDevices();
-    var pkgs = [
-      { pkg: 'TOLT', devId: 'tolt_100_1m4', title: 'TOLT 100V/1.4mΩ' },
-      { pkg: 'DFN5x6', devId: 'dfn56_100_2m6', title: 'DFN5×6 100V/2.6mΩ' }
-    ];
+    var minVdsReq = Math.max(params.vH * 1.25, 20);
+    var allKeys = Object.keys(devices);
+    // Pick representative stress-qualified MOSFETs (up to 4 diverse voltage/package options + current if custom)
+    var qualified = allKeys.filter(function (k) { return devices[k].vdsMax >= minVdsReq; });
+    if (!qualified.length) qualified = allKeys.slice();
+    qualified.sort(function (a, b) { return devices[a].rds25 - devices[b].rds25; });
+
+    var picked = [];
+    var seenGroup = {};
+    if (params.qhDevId && devices[params.qhDevId] && devices[params.qhDevId].vdsMax >= minVdsReq) {
+      picked.push(params.qhDevId);
+      seenGroup[devices[params.qhDevId].vdsMax + '_' + (devices[params.qhDevId].pkg || '')] = true;
+    }
+    for (var qi = 0; qi < qualified.length && picked.length < 4; qi++) {
+      var dk = qualified[qi];
+      var dv = devices[dk];
+      var grp = dv.vdsMax + '_' + (dv.pkg || '');
+      if (seenGroup[grp]) continue;
+      seenGroup[grp] = true;
+      picked.push(dk);
+    }
+
     var phases = [2, 3, 4];
     var rows = [];
     var bestEff = -1;
     var bestIdx = 0;
 
     for (var p = 0; p < phases.length; p++) {
-      for (var k = 0; k < pkgs.length; k++) {
-        var pk = pkgs[k];
-        var dev = devices[pk.devId] || params.qhDev;
+      for (var k = 0; k < picked.length; k++) {
+        var devId = picked[k];
+        var dev = devices[devId] || params.qhDev;
         var pTest = Object.assign({}, params, {
           nPhases: phases[p],
-          pkgPreset: pk.pkg,
-          qhDevId: pk.devId,
-          qlDevId: pk.devId,
+          pkgPreset: dev.pkg || params.pkgPreset,
+          qhDevId: devId,
+          qlDevId: devId,
           qhDev: dev,
           qlDev: dev,
-          rthJhsH: dev.rthJhs || (pk.pkg === 'DFN5x6' ? 0.95 : 0.45),
-          rthJhsL: dev.rthJhs || (pk.pkg === 'DFN5x6' ? 0.95 : 0.45)
+          rthJhsH: dev.rthJhs || 0.60,
+          rthJhsL: dev.rthJhs || 0.60
         });
         var sol = solveOperatingPoint(pTest, params.ctrlMode);
         if (sol.losses.efficiency > bestEff) {
@@ -1135,9 +1159,9 @@
         }
         rows.push({
           nPhases: phases[p],
-          pkg: pk.pkg,
-          devId: pk.devId,
-          pkgTitle: pk.title,
+          pkg: dev.pkg || '',
+          devId: devId,
+          pkgTitle: dev.name,
           sol: sol,
           isBest: false
         });

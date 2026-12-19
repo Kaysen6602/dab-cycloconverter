@@ -226,8 +226,10 @@
     var diag = document.getElementById('bb-diag-stress-strip');
     if (diag) {
       var chips = [];
-      var vdsMargin = Math.min(cyc.effH.vdsMax, cyc.effL.vdsMax) / Math.max(cyc.vH, 1);
-      chips.push('<span class="diag-chip ' + (vdsMargin < 1.35 ? 'warn' : 'ok') + '">耐压裕量: ' + Math.min(cyc.effH.vdsMax, cyc.effL.vdsMax) + 'V / ' + cyc.vH.toFixed(1) + 'V (' + vdsMargin.toFixed(2) + '×)</span>');
+      var vdsMin = Math.min(cyc.effH.vdsMax, cyc.effL.vdsMax);
+      var vdsMargin = vdsMin / Math.max(cyc.vH, 1);
+      var vdsState = vdsMargin <= 1.0 ? ' (过压风险!)' : (vdsMargin < 1.25 ? ' (裕量偏紧)' : '');
+      chips.push('<span class="diag-chip ' + (vdsMargin < 1.25 ? 'warn' : 'ok') + '">耐压裕量: ' + vdsMin + 'V / ' + cyc.vH.toFixed(1) + 'V (' + vdsMargin.toFixed(2) + '×)' + vdsState + '</span>');
       chips.push('<span class="diag-chip ' + (l.corePh.satWarn ? 'warn' : 'ok') + '">电感峰值磁密 Bpk,tot: ' + (cyc.bPkTot * 1e3).toFixed(0) + ' mT / Bsat ' + (l.corePh.bsat * 1e3).toFixed(0) + ' mT</span>');
       chips.push('<span class="diag-chip ' + (l.capLUtil > 1.0 ? 'warn' : 'ok') + '">CL纹波利用: ' + (l.capLUtil * 100).toFixed(0) + '% (ΔVL=' + (cyc.deltaVLpp * 1e3).toFixed(0) + 'mV)</span>');
       chips.push('<span class="diag-chip ' + (l.capHUtil > 1.0 ? 'warn' : 'ok') + '">CH纹波利用: ' + (l.capHUtil * 100).toFixed(0) + '% (ΔVH=' + (cyc.deltaVHpp * 1e3).toFixed(0) + 'mV)</span>');
