@@ -2677,9 +2677,10 @@
             <button type="button" class="btn-mini" id="mag-btn-spin">自动旋转</button>
           </div>
           <div class="tab-bar">
-            <button class="tab-btn active" data-mag-2d-mode="H" type="button">2D |H| 磁场</button>
-            <button class="tab-btn" data-mag-2d-mode="T" type="button">2D 温度场</button>
-            <button class="tab-btn" data-mag-2d-mode="P" type="button">2D 气隙涡流热源</button>
+            <button class="tab-btn active" data-mag-2d-mode="CAD" type="button">2D 纯结构与占窗</button>
+            <button class="tab-btn" data-mag-2d-mode="H" type="button">2D |H| 磁场云图</button>
+            <button class="tab-btn" data-mag-2d-mode="T" type="button">2D 温度云图</button>
+            <button class="tab-btn" data-mag-2d-mode="P" type="button">2D 涡流热源</button>
           </div>
         </div>
 
@@ -2690,6 +2691,9 @@
           <div class="canvas-box">
             <canvas id="mag-canvas-2d" class="mag-canvas-2d"></canvas>
           </div>
+        </div>
+        <div class="opt-banner" id="mag-2d-legend-bar" style="margin-top:8px; font-size:11.5px; line-height:1.5;">
+          说明：中柱与内层线圈之间的空隙为 <strong>骨架筒壁 + 气隙避让垫层</strong>（用于隔离气隙处向外扩散的边缘漏磁，大幅减少内层铜线涡流发热，可在「绕组与气隙」页调节避让距离）。
         </div>
       </section>
 

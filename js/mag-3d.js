@@ -10,12 +10,12 @@
   function thermalColorRgb(t) {
     var x = clamp(t, 0, 1);
     var stops = [
-      [0.00, [28, 52, 130]],
-      [0.22, [34, 130, 195]],
-      [0.45, [48, 192, 132]],
-      [0.66, [245, 198, 42]],
-      [0.84, [246, 102, 34]],
-      [1.00, [255, 236, 168]]
+      [0.00, [24, 52, 134]],
+      [0.24, [32, 132, 198]],
+      [0.48, [46, 192, 130]],
+      [0.70, [245, 198, 42]],
+      [0.86, [244, 96, 36]],
+      [1.00, [255, 238, 172]]
     ];
     for (var i = 0; i < stops.length - 1; i++) {
       if (x <= stops[i + 1][0]) {
@@ -28,13 +28,13 @@
         ];
       }
     }
-    return [255, 236, 168];
+    return [255, 238, 172];
   }
 
   function fieldColorRgb(t) {
     var x = clamp(t, 0, 1);
     var stops = [
-      [0.00, [24, 38, 92]],
+      [0.00, [20, 36, 88]],
       [0.25, [14, 132, 210]],
       [0.52, [16, 198, 152]],
       [0.78, [248, 196, 36]],
@@ -75,10 +75,11 @@
       grid: isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(148, 163, 184, 0.10)',
       text: isLight ? '#334155' : '#94a3b8',
       textStrong: isLight ? '#0f172a' : '#f1f5f9',
-      coreBase: isLight ? [72, 84, 102] : [76, 90, 112],
-      bobbin: isLight ? [148, 163, 184] : [100, 116, 139],
-      priCu: [226, 132, 56],
+      coreBase: isLight ? [70, 82, 100] : [74, 88, 110],
+      bobbin: isLight ? [148, 163, 184] : [96, 112, 134],
+      priCu: [228, 132, 54],
       secCu: [45, 190, 172],
+      kapton: [215, 165, 38],
       pcbSub: [24, 118, 76],
       gapSpacer: [56, 189, 248]
     };
@@ -127,7 +128,93 @@
     return { transform: transform, project: project };
   }
 
-  // Emit 3D box (crisp structural outlines on edges only)
+  // ==================== Shared Exact Winding Turn Layout (1:1 for 3D & 2D) ====================
+  // Computes exact physical position (in mm) of EVERY individual turn in the core window
+  function computeTurnLayout(core, wind, rStartMm, isSec) {
+    var bwUsable = Math.max(core.bw - 1.6, 3.0);
+    var z0Mm = (core.bw - bwUsable) * 0.5;
+    var totalTurns = Math.max(Math.round(wind.turns * (wind.wireType === 'flat' || wind.wireType === 'foil' ? wind.nPar : 1)), 1);
+    var nLayers = Math.max(Math.round(wind.layers || 1), 1);
+    var tpl = Math.max(Math.round(wind.turnsPerLayer || Math.ceil(totalTurns / nLayers)), 1);
+    if (nLayers * tpl < totalTurns) nLayers = Math.ceil(totalTurns / tpl);
+
+    var radStep = wind.fillHeightMm / nLayers;
+    var axStep = bwUsable / tpl;
+    var turns = [];
+
+    if (wind.wireType === 'foil') {
+      // Foil: N concentric thin vertical sheets spanning full usable axial width
+      var foilAx = Math.min(wind.condAxialMm || bwUsable * 0.92, bwUsable);
+      for (var fi = 0; fi < totalTurns; fi++) {
+        var rF = rStartMm + (fi + 0.5) * (wind.fillHeightMm / totalTurns);
+        turns.push({
+          idx: fi, layer: fi, posInLayer: 0,
+          rMm: rF, zMm: core.bw * 0.5,
+          radThickMm: Math.max((wind.fillHeightMm / totalTurns) * 0.72, 0.12),
+          axHeightMm: foilAx,
+          wireType: 'foil',
+          isSec: !!isSec
+        });
+      }
+      return { turns: turns, nLayers: totalTurns, tpl: 1, rStartMm: rStartMm, rEndMm: rStartMm + wind.fillHeightMm };
+    }
+
+    if (wind.wireType === 'pcb') {
+      // PCB planar: stacked horizontally along Z (vertical axis), multiple concentric tracks along R
+      var nBoards = Math.max(nLayers, 1);
+      var tracksPerBoard = Math.max(Math.ceil(totalTurns / nBoards), 1);
+      var zStepP = bwUsable / nBoards;
+      var rStepP = wind.fillHeightMm / tracksPerBoard;
+      var cntP = 0;
+      for (var bi = 0; bi < nBoards; bi++) {
+        for (var trk = 0; trk < tracksPerBoard && cntP < totalTurns; trk++) {
+          turns.push({
+            idx: cntP++, layer: bi, posInLayer: trk,
+            rMm: rStartMm + (trk + 0.5) * rStepP,
+            zMm: z0Mm + (bi + 0.5) * zStepP,
+            radThickMm: Math.max(rStepP * 0.80, 0.35),
+            axHeightMm: Math.min(Math.max(wind.dEffMm * 2.2, 0.25), zStepP * 0.52),
+            wireType: 'pcb',
+            isSec: !!isSec
+          });
+        }
+      }
+      return { turns: turns, nLayers: nBoards, tpl: tracksPerBoard, rStartMm: rStartMm, rEndMm: rStartMm + wind.fillHeightMm };
+    }
+
+    // Round, Litz, and Flat wire: exact turn-by-turn placement layer by layer
+    var cnt = 0;
+    for (var ly = 0; ly < nLayers; ly++) {
+      var turnsInThisLayer = Math.min(tpl, totalTurns - cnt);
+      var rLay = rStartMm + (ly + 0.5) * radStep;
+      // Pack actual turns centered vertically inside window (or aligned cleanly from bottom to top)
+      var actualSpanZ = turnsInThisLayer * Math.min(axStep, (wind.condAxialMm || axStep) * 1.12);
+      var zStart = (core.bw - actualSpanZ) * 0.5;
+      var localStepZ = actualSpanZ / Math.max(turnsInThisLayer, 1);
+
+      for (var ti = 0; ti < turnsInThisLayer; ti++) {
+        var zPos = zStart + (ti + 0.5) * localStepZ;
+        var radT = Math.min(wind.condRadialMm || radStep * 0.86, radStep * 0.88);
+        var axH = Math.min(wind.condAxialMm || localStepZ * 0.88, localStepZ * 0.90);
+        if (wind.wireType === 'round' || wind.wireType === 'litz') {
+          var diam = Math.min(radT, axH);
+          radT = diam;
+          axH = diam;
+        }
+        turns.push({
+          idx: cnt++, layer: ly, posInLayer: ti,
+          rMm: rLay, zMm: zPos,
+          radThickMm: Math.max(radT, 0.22),
+          axHeightMm: Math.max(axH, 0.22),
+          wireType: wind.wireType,
+          isSec: !!isSec
+        });
+      }
+    }
+    return { turns: turns, nLayers: nLayers, tpl: tpl, rStartMm: rStartMm, rEndMm: rStartMm + wind.fillHeightMm };
+  }
+
+  // ==================== 3D Primitive Builders ====================
   function addBox(faces, cx, cy, cz, sx, sy, sz, colorRgb, alpha, edgeStroke, glossy) {
     var hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
     var v = [
@@ -145,15 +232,223 @@
       var q = quads[i];
       faces.push({
         pts: [v[q[0]], v[q[1]], v[q[2]], v[q[3]]],
-        rgb: colorRgb,
-        alpha: alpha === undefined ? 1 : alpha,
-        stroke: edgeStroke || null,
-        glossy: !!glossy
+        rgb: colorRgb, alpha: alpha === undefined ? 1 : alpha,
+        stroke: edgeStroke || null, glossy: !!glossy
       });
     }
   }
 
-  // Smooth cylinder/shell with ZERO vertical facet seams (only clean cutaway cross-section caps!)
+  // Extrude any 2D XZ polygon vertically along [y0, y1] (used for authentic PQ / RM sculpted top & bottom plates!)
+  function addExtrudedPolyY(faces, polyXZ, y0, y1, colorRgb, alpha, edgeStroke) {
+    var n = polyXZ.length;
+    if (n < 3) return;
+    // Compute centroid for fan triangulation of top & bottom caps (works cleanly for star-convex PQ/RM plates!)
+    var cx = 0, cz = 0;
+    for (var i = 0; i < n; i++) { cx += polyXZ[i][0]; cz += polyXZ[i][1]; }
+    cx /= n; cz /= n;
+
+    for (i = 0; i < n; i++) {
+      var p0 = polyXZ[i];
+      var p1 = polyXZ[(i + 1) % n];
+      // Side wall quad
+      faces.push({
+        pts: [[p0[0], y0, p0[1]], [p1[0], y0, p1[1]], [p1[0], y1, p1[1]], [p0[0], y1, p0[1]]],
+        rgb: colorRgb, alpha: alpha, stroke: null, glossy: false
+      });
+      // Top cap triangle
+      faces.push({
+        pts: [[cx, y1, cz], [p0[0], y1, p0[1]], [p1[0], y1, p1[1]]],
+        rgb: colorRgb, alpha: alpha, stroke: null, glossy: false
+      });
+      // Bottom cap triangle
+      faces.push({
+        pts: [[cx, y0, cz], [p1[0], y0, p1[1]], [p0[0], y0, p0[1]]],
+        rgb: colorRgb, alpha: alpha, stroke: null, glossy: false
+      });
+    }
+    // Draw crisp outer perimeter wire outline on top & bottom cap rims for CAD sharpness
+    if (edgeStroke) {
+      var topRim = [], botRim = [];
+      for (i = 0; i < n; i++) {
+        topRim.push([polyXZ[i][0], y1, polyXZ[i][1]]);
+        botRim.push([polyXZ[i][0], y0, polyXZ[i][1]]);
+      }
+      faces.push({ pts: topRim, rgb: colorRgb, alpha: 0, stroke: edgeStroke, isRimOnly: true });
+      faces.push({ pts: botRim, rgb: colorRgb, alpha: 0, stroke: edgeStroke, isRimOnly: true });
+    }
+  }
+
+  // Exact Non-Self-Intersecting Industrial PQ Core Top/Bottom Base Plate (IEC 62317-13):
+  // Broad beveled shoulders over the left/right curved outer legs + deep sculpted front (+Z) & back (-Z)
+  // trapezoidal/curved recesses down to the center-post waist so coils & bobbin naturally peek out!
+  function addPQPlateY(faces, y0, y1, L, D, cRad, rWin, cutaway, colorRgb, alpha, edgeStroke) {
+    var hx = L * 0.5;
+    var hz = D * 0.5;
+    // IEC 62317-13 PQ proportions (e.g. PQ40/40: A=40.5, C=28.0, G=28.0 => G/A ≈ 0.69, waist ≈ 0.60*C)
+    var gHalf = Math.min(hx * 0.69, Math.max(rWin * 0.78, cRad * 1.48));
+    var waistX = Math.min(gHalf * 0.52, Math.max(cRad * 0.88, hx * 0.24));
+    var zWaist = clamp(Math.max(cRad * 1.08, hz * 0.56), hz * 0.50, hz * 0.72);
+    var chamX = hx * 0.085;
+    var chamZ = hz * 0.14;
+
+    // Single-valued symmetric half-depth zHalf(x) for x in [0, hx] (exact, smooth, zero self-intersection!)
+    function pqHalfZ(ax) {
+      if (ax <= waistX) {
+        // Gentle curved waist right over the round center post
+        var u0 = ax / Math.max(waistX, 0.01);
+        return zWaist + (hz - zWaist) * 0.06 * u0 * u0;
+      }
+      if (ax <= gHalf) {
+        // Iconic sloped PQ cutaway cheek from center waist out to the outer leg shoulder
+        var u1 = (ax - waistX) / Math.max(gHalf - waistX, 0.01);
+        // Smooth S-blend bevel (matches molded ferrite fillet transitions)
+        var blend = u1 * u1 * (3 - 2 * u1);
+        return zWaist + (hz - zWaist) * (0.06 + 0.94 * blend);
+      }
+      if (ax <= hx - chamX) {
+        return hz;
+      }
+      // Crisp outer corner chamfer
+      var u2 = (ax - (hx - chamX)) / Math.max(chamX, 0.01);
+      return hz - chamZ * u2;
+    }
+
+    // Sample X stations symmetrically from -hx to +hx (dense across the sculpted cheeks!)
+    var posXs = [0, waistX * 0.5, waistX];
+    for (var si = 1; si <= 5; si++) {
+      posXs.push(waistX + (gHalf - waistX) * (si / 5));
+    }
+    posXs.push(gHalf + (hx - chamX - gHalf) * 0.5);
+    posXs.push(hx - chamX);
+    posXs.push(hx);
+
+    var xs = [];
+    for (var k = posXs.length - 1; k >= 1; k--) xs.push(-posXs[k]);
+    for (k = 0; k < posXs.length; k++) xs.push(posXs[k]);
+
+    // On PQ cores, the front coil window is ALREADY wide open! Keep the sculpted PQ top/bottom plates
+    // 100% intact for cutaway <= 0.55 (so the user always sees the authentic PQ cap while inspecting the
+    // exposed center post & air gaps); only slice back the front of the PQ plate for deep cutaway > 0.55.
+    var plateCut = cutaway > 0.55 ? ((cutaway - 0.55) / 0.45) : 0;
+    var zCut = plateCut > 0.01 ? (hz * (1 - 1.18 * plateCut)) : (hz + 10);
+
+    var zFronts = [], zBacks = [];
+    for (k = 0; k < xs.length; k++) {
+      var zh = pqHalfZ(Math.abs(xs[k]));
+      var zf = Math.min(zh, zCut);
+      var zb = -zh;
+      if (zf < zb + 0.01) zf = zb + 0.01;
+      zFronts.push(zf);
+      zBacks.push(zb);
+    }
+
+    // Extrude exact convex quad strips along X (100% watertight, NEVER fills over concave notches!)
+    for (k = 0; k < xs.length - 1; k++) {
+      var x0 = xs[k], x1 = xs[k + 1];
+      var zf0 = zFronts[k], zf1 = zFronts[k + 1];
+      var zb0 = zBacks[k], zb1 = zBacks[k + 1];
+      // Top cap quad
+      faces.push({ pts: [[x0, y1, zb0], [x1, y1, zb1], [x1, y1, zf1], [x0, y1, zf0]], rgb: colorRgb, alpha: alpha, stroke: null, glossy: false });
+      // Bottom cap quad
+      faces.push({ pts: [[x0, y0, zf0], [x1, y0, zf1], [x1, y0, zb1], [x0, y0, zb0]], rgb: colorRgb, alpha: alpha, stroke: null, glossy: false });
+      // Front side wall quad
+      faces.push({ pts: [[x0, y0, zf0], [x1, y0, zf1], [x1, y1, zf1], [x0, y1, zf0]], rgb: colorRgb, alpha: alpha, stroke: null, glossy: false });
+      // Back side wall quad
+      faces.push({ pts: [[x1, y0, zb1], [x0, y0, zb0], [x0, y1, zb0], [x1, y1, zb1]], rgb: colorRgb, alpha: alpha, stroke: null, glossy: false });
+    }
+    // Left & right end cap walls
+    var last = xs.length - 1;
+    faces.push({ pts: [[xs[0], y0, zBacks[0]], [xs[0], y0, zFronts[0]], [xs[0], y1, zFronts[0]], [xs[0], y1, zBacks[0]]], rgb: colorRgb, alpha: alpha, stroke: null, glossy: false });
+    faces.push({ pts: [[xs[last], y0, zFronts[last]], [xs[last], y0, zBacks[last]], [xs[last], y1, zBacks[last]], [xs[last], y1, zFronts[last]]], rgb: colorRgb, alpha: alpha, stroke: null, glossy: false });
+
+    // Crisp CAD perimeter rims as per-segment edges (properly Z-sorted, zero bleed-through!)
+    if (edgeStroke) {
+      function pushRimLoop(yVal) {
+        var loop = [];
+        for (var r = 0; r < xs.length; r++) loop.push([xs[r], yVal, zFronts[r]]);
+        for (r = xs.length - 1; r >= 0; r--) loop.push([xs[r], yVal, zBacks[r]]);
+        for (r = 0; r < loop.length; r++) {
+          var pA = loop[r], pB = loop[(r + 1) % loop.length];
+          faces.push({ pts: [pA, pB], rgb: colorRgb, alpha: 0, stroke: edgeStroke, isRimOnly: true });
+        }
+      }
+      pushRimLoop(y1);
+      pushRimLoop(y0);
+    }
+  }
+
+  // Authentic PQ Curved Side Shielding Walls (crescent outer legs hugging the round winding on left & right,
+  // with crisp center mating line y=0 where upper and lower PQ core halves join!)
+  function addPQSideWallY(faces, sideSign, y0, y1, L, D, rWin, cutaway, colorRgb, alpha) {
+    var hx = L * 0.5;
+    var hz = D * 0.5;
+    var plateCut = cutaway > 0.55 ? ((cutaway - 0.55) / 0.45) : 0;
+    var zCut = plateCut > 0.01 ? (hz * (1 - 1.18 * plateCut)) : (hz + 10);
+    var segs = 12;
+    var chamX = hx * 0.085;
+    var chamZ = hz * 0.14;
+    // Inner circular arc hugs the round winding up to z ≈ hz * 0.86 (leaving the front & back window wide open!)
+    var maxAng = Math.min(0.84, Math.asin(clamp((hz * 0.88) / Math.max(rWin, 0.2), 0.35, 0.92)));
+    var poly = [];
+    for (var i = 0; i <= segs; i++) {
+      var a = -maxAng + (2 * maxAng * i) / segs;
+      var ix = sideSign * rWin * Math.cos(a);
+      var iz = rWin * Math.sin(a);
+      poly.push([ix, iz]);
+    }
+    // Outer PQ flank contour matching the top/bottom plate shoulders
+    var zShoulder = Math.min(hz, rWin * Math.sin(maxAng) + 0.06);
+    poly.push([sideSign * (hx - chamX), zShoulder]);
+    poly.push([sideSign * hx, zShoulder - chamZ]);
+    poly.push([sideSign * hx, -(zShoulder - chamZ)]);
+    poly.push([sideSign * (hx - chamX), -zShoulder]);
+
+    if (sideSign < 0) poly.reverse();
+
+    if (plateCut > 0.01) {
+      var cl = [];
+      for (i = 0; i < poly.length; i++) {
+        var A = poly[i], B = poly[(i + 1) % poly.length];
+        var inA = A[1] <= zCut, inB = B[1] <= zCut;
+        if (inA) cl.push(A);
+        if (inA !== inB) {
+          var t = (zCut - A[1]) / (B[1] - A[1]);
+          cl.push([A[0] + (B[0] - A[0]) * t, zCut]);
+        }
+      }
+      poly = cl;
+    }
+    if (poly.length >= 3) {
+      // Split cleanly into lower half [y0, -0.005] and upper half [+0.005, y1] to show the authentic PQ mating seam!
+      var yMid = 0.5 * (y0 + y1);
+      addExtrudedPolyY(faces, poly, y0, yMid - 0.004, colorRgb, alpha, 'rgba(255,255,255,0.12)');
+      addExtrudedPolyY(faces, poly, yMid + 0.004, y1, colorRgb, alpha, 'rgba(255,255,255,0.12)');
+    }
+  }
+
+  // Authentic RM Octagonal/Beveled Core Plate
+  function buildRMPlatePoly(L, D, cutaway) {
+    var hx = L * 0.5, hz = D * 0.5;
+    var cut = L * 0.24;
+    var poly = [
+      [-hx + cut, -hz], [hx - cut, -hz], [hx, -hz + cut], [hx, hz - cut],
+      [hx - cut, hz], [-hx + cut, hz], [-hx, hz - cut], [-hx, -hz + cut]
+    ];
+    if (cutaway <= 0.05) return poly;
+    var zCut = hz * (1 - 1.25 * cutaway);
+    var cl = [];
+    for (var i = 0; i < poly.length; i++) {
+      var A = poly[i], B = poly[(i + 1) % poly.length];
+      var inA = A[1] <= zCut, inB = B[1] <= zCut;
+      if (inA) cl.push(A);
+      if (inA !== inB) {
+        var t = (zCut - A[1]) / (B[1] - A[1]);
+        cl.push([A[0] + (B[0] - A[0]) * t, zCut]);
+      }
+    }
+    return cl.length >= 3 ? cl : poly;
+  }
+
   function addSmoothShellY(faces, cx, y0, y1, cz, rOuter, rInner, segs, startAng, endAng, colorRgb, alpha, glossy) {
     var n = Math.max(segs || 32, 12);
     var a0 = startAng || 0;
@@ -170,7 +465,6 @@
       var ob1 = [cx + rOuter * c1, y0, cz + rOuter * s1];
       var ot1 = [cx + rOuter * c1, y1, cz + rOuter * s1];
       var ot0 = [cx + rOuter * c0, y1, cz + rOuter * s0];
-      // No facet stroke on curved wall -> looks completely smooth and continuous!
       faces.push({ pts: [ob0, ob1, ot1, ot0], rgb: colorRgb, alpha: alpha, stroke: null, glossy: !!glossy });
 
       if (rInner > 0.001) {
@@ -187,10 +481,10 @@
       }
     }
 
-    // Crisp illuminated cutaway cross-section end-caps
     if (!full && rInner > 0.001) {
       var ca0 = Math.cos(a0), sa0 = Math.sin(a0);
       var ca1 = Math.cos(a1), sa1 = Math.sin(a1);
+      var capRgb = [Math.min(255, colorRgb[0] + 24), Math.min(255, colorRgb[1] + 18), Math.min(255, colorRgb[2] + 12)];
       faces.push({
         pts: [
           [cx + rInner * ca0, y0, cz + rInner * sa0],
@@ -198,7 +492,7 @@
           [cx + rOuter * ca0, y1, cz + rOuter * sa0],
           [cx + rInner * ca0, y1, cz + rInner * sa0]
         ],
-        rgb: colorRgb, alpha: Math.min(1, alpha + 0.1), stroke: 'rgba(255,255,255,0.42)', glossy: true
+        rgb: capRgb, alpha: 1, stroke: 'rgba(255,255,255,0.48)', glossy: true
       });
       faces.push({
         pts: [
@@ -207,15 +501,15 @@
           [cx + rInner * ca1, y1, cz + rInner * sa1],
           [cx + rOuter * ca1, y1, cz + rOuter * sa1]
         ],
-        rgb: colorRgb, alpha: Math.min(1, alpha + 0.1), stroke: 'rgba(255,255,255,0.42)', glossy: true
+        rgb: capRgb, alpha: 1, stroke: 'rgba(255,255,255,0.48)', glossy: true
       });
     }
   }
 
-  // Smooth rounded torus ring representing a single round/Litz wire turn (no blocky squares!)
-  function addWireTurnTorusY(faces, yCenter, rMajor, rWire, segMaj, segMin, startAng, endAng, colorRgb, alpha) {
-    var nM = Math.max(segMaj || 26, 12);
-    var nP = Math.max(segMin || 6, 5);
+  // Smooth tubular round/Litz wire turn (round cross-section + directional ridge shading so every turn pops in 3D!)
+  function addWireTurnTorusY(faces, yCenter, rMajor, rRad, rAx, segMaj, segMin, startAng, endAng, colorRgb, alpha) {
+    var nM = Math.max(segMaj || 24, 12);
+    var nP = Math.max(segMin || 10, 8);
     var a0 = startAng || 0;
     var a1 = endAng !== undefined ? endAng : (Math.PI * 2);
     var full = Math.abs(a1 - a0) >= Math.PI * 1.99;
@@ -228,8 +522,16 @@
       for (var j = 0; j < nP; j++) {
         var p0 = (Math.PI * 2 * j) / nP;
         var p1 = (Math.PI * 2 * (j + 1)) / nP;
-        var r0 = rMajor + rWire * Math.cos(p0), yy0 = yCenter + rWire * Math.sin(p0);
-        var r1 = rMajor + rWire * Math.cos(p1), yy1 = yCenter + rWire * Math.sin(p1);
+        var pMid = 0.5 * (p0 + p1);
+        // Subtle crevice darkening on underside & bright ridge on top/outer curve of each wire turn
+        var tubeTint = clamp(0.80 + 0.24 * Math.sin(pMid) + 0.12 * Math.cos(pMid), 0.58, 1.14);
+        var segRgb = [
+          clamp(Math.round(colorRgb[0] * tubeTint), 0, 255),
+          clamp(Math.round(colorRgb[1] * tubeTint), 0, 255),
+          clamp(Math.round(colorRgb[2] * tubeTint), 0, 255)
+        ];
+        var r0 = rMajor + rRad * Math.cos(p0), yy0 = yCenter + rAx * Math.sin(p0);
+        var r1 = rMajor + rRad * Math.cos(p1), yy1 = yCenter + rAx * Math.sin(p1);
         faces.push({
           pts: [
             [r0 * ct0, yy0, r0 * st0],
@@ -237,12 +539,11 @@
             [r1 * ct1, yy1, r1 * st1],
             [r1 * ct0, yy1, r1 * st0]
           ],
-          rgb: colorRgb, alpha: alpha, stroke: null, glossy: true
+          rgb: segRgb, alpha: alpha, stroke: null, glossy: true
         });
       }
     }
 
-    // Crisp circular copper cross-section end caps on cutaway plane
     if (!full) {
       var capAngles = [a0, a1];
       for (var ci = 0; ci < 2; ci++) {
@@ -251,26 +552,93 @@
         var capPts = [];
         for (var k = 0; k < nP; k++) {
           var ph = (Math.PI * 2 * k) / nP;
-          var rc = rMajor + rWire * Math.cos(ph);
-          capPts.push([rc * ca, yCenter + rWire * Math.sin(ph), rc * sa]);
+          var rc = rMajor + rRad * Math.cos(ph);
+          capPts.push([rc * ca, yCenter + rAx * Math.sin(ph), rc * sa]);
         }
         faces.push({
           pts: capPts,
-          rgb: [Math.min(255, colorRgb[0] + 28), Math.min(255, colorRgb[1] + 22), Math.min(255, colorRgb[2] + 15)],
-          alpha: 1,
-          stroke: 'rgba(255,255,255,0.55)',
-          glossy: true
+          rgb: [Math.min(255, colorRgb[0] + 34), Math.min(255, colorRgb[1] + 24), Math.min(255, colorRgb[2] + 16)],
+          alpha: 1, stroke: 'rgba(255,255,255,0.68)', glossy: true
         });
       }
     }
   }
 
-  // Smooth rounded-rectangle winding shell for EE / Planar rectangular center posts
-  function addRoundedRectCoilY(faces, y0, y1, rxOut, rzOut, rxIn, rzIn, cutaway, colorRgb, alpha) {
-    // 28-point superellipse contour so rectangular coils have realistic curved corners, no sharp jagged seams
-    var n = 28;
-    var a0 = cutaway > 0.05 ? (0.42 * Math.PI * cutaway) : 0;
-    var a1 = cutaway > 0.05 ? (Math.PI * 2 - 0.52 * Math.PI * cutaway) : (Math.PI * 2);
+  // Individual Beveled Flat Enameled Copper Wire Turn (rounded/chamfered top & bottom edges, never a flat merged wall!)
+  function addBeveledFlatTurnY(faces, yCenter, rMajor, rHalf, yHalf, segMaj, startAng, endAng, colorRgb, alpha) {
+    var nM = Math.max(segMaj || 24, 14);
+    var a0 = startAng || 0;
+    var a1 = endAng !== undefined ? endAng : (Math.PI * 2);
+    var full = Math.abs(a1 - a0) >= Math.PI * 1.99;
+    var bevR = Math.min(rHalf * 0.34, yHalf * 0.32);
+    var bevY = Math.min(yHalf * 0.24, rHalf * 0.42);
+    // 8-point chamfered-rectangle cross-section (dr, dy) around (rMajor, yCenter)
+    var prof = [
+      [ rHalf,         -yHalf + bevY],
+      [ rHalf,          yHalf - bevY],
+      [ rHalf - bevR,   yHalf       ],
+      [-rHalf + bevR,   yHalf       ],
+      [-rHalf,          yHalf - bevY],
+      [-rHalf,         -yHalf + bevY],
+      [-rHalf + bevR,  -yHalf       ],
+      [ rHalf - bevR,  -yHalf       ]
+    ];
+    var tints = [1.02, 1.15, 1.10, 0.92, 0.78, 0.62, 0.56, 0.76];
+    var nP = prof.length;
+
+    for (var i = 0; i < nM; i++) {
+      var t0 = a0 + (a1 - a0) * (i / nM);
+      var t1 = a0 + (a1 - a0) * ((i + 1) / nM);
+      var ct0 = Math.cos(t0), st0 = Math.sin(t0);
+      var ct1 = Math.cos(t1), st1 = Math.sin(t1);
+      for (var j = 0; j < nP; j++) {
+        var p0 = prof[j];
+        var p1 = prof[(j + 1) % nP];
+        var ti = tints[j];
+        var segRgb = [
+          clamp(Math.round(colorRgb[0] * ti), 0, 255),
+          clamp(Math.round(colorRgb[1] * ti), 0, 255),
+          clamp(Math.round(colorRgb[2] * ti), 0, 255)
+        ];
+        var r0 = rMajor + p0[0], yy0 = yCenter + p0[1];
+        var r1 = rMajor + p1[0], yy1 = yCenter + p1[1];
+        faces.push({
+          pts: [
+            [r0 * ct0, yy0, r0 * st0],
+            [r0 * ct1, yy0, r0 * st1],
+            [r1 * ct1, yy1, r1 * st1],
+            [r1 * ct0, yy1, r1 * st0]
+          ],
+          rgb: segRgb, alpha: alpha, stroke: null, glossy: true
+        });
+      }
+    }
+
+    if (!full) {
+      var capAngles = [a0, a1];
+      for (var ci = 0; ci < 2; ci++) {
+        var ang = capAngles[ci];
+        var ca = Math.cos(ang), sa = Math.sin(ang);
+        var capPts = [];
+        for (var k = 0; k < nP; k++) {
+          var rc = rMajor + prof[k][0];
+          capPts.push([rc * ca, yCenter + prof[k][1], rc * sa]);
+        }
+        faces.push({
+          pts: capPts,
+          rgb: [Math.min(255, colorRgb[0] + 32), Math.min(255, colorRgb[1] + 22), Math.min(255, colorRgb[2] + 14)],
+          alpha: 1, stroke: 'rgba(255,255,255,0.65)', glossy: true
+        });
+      }
+    }
+  }
+
+  // Individual rectangular-bevel turn around rectangular center post (EE / Planar)
+  function addRoundedRectTurnY(faces, y0, y1, rxOut, rzOut, rxIn, rzIn, cutaway, colorRgb, alpha) {
+    var n = 24;
+    var openHalf = cutaway > 0.04 ? (0.58 * Math.PI * cutaway) : 0;
+    var a0 = openHalf > 0 ? (Math.PI * 0.5 + openHalf) : 0;
+    var a1 = openHalf > 0 ? (Math.PI * 2.5 - openHalf) : (Math.PI * 2);
     var full = Math.abs(a1 - a0) >= Math.PI * 1.99;
 
     function sePt(rx, rz, ang) {
@@ -292,21 +660,21 @@
     }
     if (!full) {
       var endAs = [a0, a1];
+      var capRgb = [Math.min(255, colorRgb[0] + 24), Math.min(255, colorRgb[1] + 18), Math.min(255, colorRgb[2] + 12)];
       for (var ei = 0; ei < 2; ei++) {
         var oE = sePt(rxOut, rzOut, endAs[ei]);
         var iE = sePt(rxIn, rzIn, endAs[ei]);
         faces.push({
           pts: [[iE[0], y0, iE[1]], [oE[0], y0, oE[1]], [oE[0], y1, oE[1]], [iE[0], y1, iE[1]]],
-          rgb: colorRgb, alpha: 1, stroke: 'rgba(255,255,255,0.45)', glossy: true
+          rgb: capRgb, alpha: 1, stroke: 'rgba(255,255,255,0.55)', glossy: true
         });
       }
     }
   }
 
-  // Emit smooth Toroid ring + sleek wrapped copper turns
-  function addToroidMesh(faces, Rmaj, rTube, cutawayFrac, coreColorFn, cuColorFn, nTurnsVis, alphaCore) {
-    var segMaj = 36;
-    var segMin = 12;
+  // Smooth Toroid ring + exact radial turns
+  function addToroidMesh(faces, Rmaj, rTube, cutawayFrac, coreColorFn, cuColorFn, nTurnsActual, alphaCore) {
+    var segMaj = 36, segMin = 12;
     var maxAng = Math.PI * 2 * (1 - 0.40 * cutawayFrac);
     for (var i = 0; i < segMaj; i++) {
       var a0 = (maxAng * i) / segMaj;
@@ -322,10 +690,9 @@
         faces.push({ pts: [pt(a0, b0), pt(a1, b0), pt(a1, b1), pt(a0, b1)], rgb: col, alpha: alphaCore, stroke: null, glossy: false });
       }
     }
-
-    var turns = clamp(nTurnsVis || 14, 6, 22);
-    var rWire = rTube * 1.17;
-    var wAng = 0.055;
+    var turns = clamp(nTurnsActual || 6, 2, 28);
+    var rWire = rTube * 1.18;
+    var wAng = clamp((Math.PI * 1.1) / Math.max(turns, 6), 0.04, 0.14);
     for (var ti = 0; ti < turns; ti++) {
       var ang = (maxAng * (ti + 0.5)) / turns;
       var cuCol = cuColorFn(ti / turns);
@@ -343,110 +710,131 @@
     }
   }
 
-  // Build smooth, realistic 3D coil windings (NO blocky squares!)
-  function addRealistic3DWindings(faces, core, sol, params, s, bw, hw, cRad, cDepth, cutaway, mode, windAlpha, T, tempNorm) {
+  // ==================== Exact-Turn 3D Coil Builder (1:1 with actual N & wire shape!) ====================
+  function addExact3DWindings(faces, core, sol, params, s, bw, hw, cRad, cDepth, cutaway, mode, windAlpha, T, tempNorm) {
     var isTr = params.compType === 'transformer';
     var th = sol.thermal;
     var f2d = sol.field2D;
     var wPri = sol.windPri;
+    var wSec = sol.windSec;
 
-    var rStand = clamp((params.gapStandoffMm || 1.5) * s, 0.035, hw * 0.36);
-    var rIn = cRad + rStand;
-    var rFill = Math.min(rIn + Math.max(wPri.fillHeightMm * s, hw * 0.25), cRad + hw * 0.92);
-    var rOutMax = isTr ? (cRad + hw * 0.92) : rFill;
-    var wStartAng = cutaway > 0.05 ? (0.42 * Math.PI * cutaway) : 0;
-    var wEndAng = cutaway > 0.05 ? (Math.PI * 2 - 0.52 * Math.PI * cutaway) : (Math.PI * 2);
-    var wy0 = -bw * 0.44;
-    var wy1 = bw * 0.44;
-    var wHeight = wy1 - wy0;
+    // Center coil cutaway right at the FRONT (+Z, angle = +PI/2) facing the viewer!
+    // That directly exposes both wire cross-section faces, the center post, and all air-gap spacers!
+    var openHalf = cutaway > 0.04 ? (0.58 * Math.PI * cutaway) : 0;
+    var wStartAng = openHalf > 0 ? (Math.PI * 0.5 + openHalf) : 0;
+    var wEndAng = openHalf > 0 ? (Math.PI * 2.5 - openHalf) : (Math.PI * 2);
+    var wy0 = -bw * 0.46;
+    var wy1 = bw * 0.46;
 
-    // Subtle bobbin top/bottom flange collars for authentic industrial look
-    addSmoothShellY(faces, 0, wy1, wy1 + 0.028, 0, rOutMax + 0.02, cRad + 0.015, 28, wStartAng, wEndAng, T.bobbin, 0.72, false);
-    addSmoothShellY(faces, 0, wy0 - 0.028, wy0, 0, rOutMax + 0.02, cRad + 0.015, 28, wStartAng, wEndAng, T.bobbin, 0.72, false);
+    // Collect exact turns for primary + secondary (matching 2D window layout millimeter-for-millimeter!)
+    var rStart = params.gapStandoffMm || 1.5;
+    var allTurns = [];
+    if (!isTr) {
+      allTurns = computeTurnLayout(core, wPri, rStart, false).turns;
+    } else if (params.interleave === 'PSP' && wSec) {
+      var halfPri = JSON.parse(JSON.stringify(wPri));
+      halfPri.turns = Math.max(1, Math.ceil(wPri.turns * 0.5));
+      halfPri.fillHeightMm = wPri.fillHeightMm * 0.5;
+      halfPri.layers = Math.max(1, Math.ceil(wPri.layers * 0.5));
+      var lP1 = computeTurnLayout(core, halfPri, rStart, false);
+      var lS = computeTurnLayout(core, wSec, lP1.rEndMm + 0.25, true);
+      var halfPri2 = JSON.parse(JSON.stringify(halfPri));
+      halfPri2.turns = Math.max(1, wPri.turns - halfPri.turns);
+      var lP2 = computeTurnLayout(core, halfPri2, lS.rEndMm + 0.25, false);
+      allTurns = lP1.turns.concat(lS.turns, lP2.turns);
+    } else {
+      var layP = computeTurnLayout(core, wPri, rStart, false);
+      allTurns = layP.turns;
+      if (wSec) {
+        allTurns = allTurns.concat(computeTurnLayout(core, wSec, layP.rEndMm + 0.3, true).turns);
+      }
+    }
 
-    function colorAt(rFrac, zFrac, isSecLayer) {
+    // Bobbin top & bottom thin flange collars (matching actual winding radius)
+    var maxRMm = rStart + wPri.fillHeightMm + (wSec ? wSec.fillHeightMm + 0.4 : 0);
+    var rBobOut = cRad + Math.min(maxRMm, core.hw * 0.96) * s;
+    addSmoothShellY(faces, 0, wy1, wy1 + 0.022, 0, rBobOut + 0.016, cRad + 0.01, 28, wStartAng, wEndAng, T.bobbin, 0.72, false);
+    addSmoothShellY(faces, 0, wy0 - 0.022, wy0, 0, rBobOut + 0.016, cRad + 0.01, 28, wStartAng, wEndAng, T.bobbin, 0.72, false);
+
+    function turnColor(tk) {
+      var rFrac = clamp(tk.rMm / Math.max(core.hw, 1), 0, 1);
+      var zFrac = clamp(tk.zMm / Math.max(core.bw, 1), 0, 1);
       if (mode === 'thermal') {
         var iz = clamp(Math.floor(zFrac * f2d.NZ), 0, f2d.NZ - 1);
-        var ir = clamp(Math.floor(((f2d.priR0 + rFrac * (Math.max(f2d.secR1, f2d.priR1) - f2d.priR0)) / core.hw) * f2d.NR), 0, f2d.NR - 1);
-        return thermalColorRgb(tempNorm(isSecLayer ? th.tSecAvg : th.Tgrid[iz][ir]));
+        var ir = clamp(Math.floor(rFrac * f2d.NR), 0, f2d.NR - 1);
+        return thermalColorRgb(tempNorm(tk.isSec ? th.tSecAvg : th.Tgrid[iz][ir]));
       }
       if (mode === 'current') {
         var iz2 = clamp(Math.floor(zFrac * f2d.NZ), 0, f2d.NZ - 1);
-        var ir2 = clamp(Math.floor(((f2d.priR0 + rFrac * (f2d.priR1 - f2d.priR0)) / core.hw) * f2d.NR), 0, f2d.NR - 1);
+        var ir2 = clamp(Math.floor(rFrac * f2d.NR), 0, f2d.NR - 1);
         var pR = f2d.maxPdens > 1e-4 ? (f2d.pDens[iz2][ir2] / f2d.maxPdens) : 0;
-        return fieldColorRgb(clamp((isSecLayer ? 0.25 : 0.36) + 0.64 * pR, 0, 1));
+        return fieldColorRgb(clamp((tk.isSec ? 0.25 : 0.36) + 0.64 * pR, 0, 1));
       }
-      return isSecLayer ? T.secCu : T.priCu;
+      return tk.isSec ? T.secCu : T.priCu;
     }
 
-    var wType = params.wireTypePri;
-    if (wType === 'pcb') {
-      // Crisp stacked horizontal PCB planar layers (FR4 substrate + copper discs)
-      var nPcb = clamp(wPri.layers, 2, 8);
-      var pitchP = wHeight / nPcb;
-      for (var pi = 0; pi < nPcb; pi++) {
-        var py = wy0 + (pi + 0.5) * pitchP;
-        var pCol = colorAt(0.4, (pi + 0.5) / nPcb, false);
+    // Cap mesh budget gracefully if a transformer has > 34 turns (e.g. 60-turn secondary), while keeping exact 1:1 count for N <= 34!
+    var maxRenderTurns = 34;
+    var step = allTurns.length > maxRenderTurns ? (allTurns.length / maxRenderTurns) : 1;
+    var segMaj = allTurns.length > 16 ? 18 : 24;
+
+    for (var ti = 0; ti < allTurns.length; ti += step) {
+      var tk = allTurns[Math.floor(ti)];
+      var rCenter = cRad + Math.min(tk.rMm, core.hw * 0.94) * s;
+      var yCenter = (tk.zMm / Math.max(core.bw, 1) - 0.5) * bw;
+      var rHalf = Math.max((tk.radThickMm * 0.46) * s, 0.012);
+      var yHalf = Math.max((tk.axHeightMm * 0.45) * s, 0.014);
+      var col = turnColor(tk);
+
+      if (tk.wireType === 'round' || tk.wireType === 'litz') {
         if (core.isRoundCenter) {
-          addSmoothShellY(faces, 0, py - pitchP * 0.34, py + pitchP * 0.34, 0, rOutMax, rIn, 28, wStartAng, wEndAng, mode === 'cad' ? T.pcbSub : pCol, windAlpha, true);
-          addSmoothShellY(faces, 0, py - pitchP * 0.14, py + pitchP * 0.14, 0, rOutMax + 0.015, rIn - 0.005, 28, wStartAng, wEndAng, pCol, windAlpha, true);
+          addWireTurnTorusY(faces, yCenter, rCenter, rHalf, yHalf, segMaj, 10, wStartAng, wEndAng, col, windAlpha);
         } else {
-          var rxO = cRad + hw * 0.90, rzO = cDepth + hw * 0.85;
-          var rxI = cRad + rStand, rzI = cDepth + rStand;
-          addRoundedRectCoilY(faces, py - pitchP * 0.30, py + pitchP * 0.30, rxO, rzO, rxI, rzI, cutaway, pCol, windAlpha);
+          var dr = Math.min(tk.rMm, core.hw * 0.94) * s;
+          addRoundedRectTurnY(faces, yCenter - yHalf, yCenter + yHalf, cRad + dr + rHalf, cDepth + dr + rHalf, Math.max(cRad + dr - rHalf, cRad + 0.01), Math.max(cDepth + dr - rHalf, cDepth + 0.01), cutaway, col, windAlpha);
         }
-      }
-      return;
-    }
-
-    if ((wType === 'round' || wType === 'litz') && core.isRoundCenter) {
-      // Realistic wound tubular wire turns stacked cleanly along the bobbin!
-      var nLayersVis = isTr ? 2 : clamp(wPri.layers, 1, 3);
-      var turnsVis = clamp(Math.min(wPri.turnsPerLayer || wPri.turns, 9), 3, 9);
-      var rWire = Math.min((wHeight / turnsVis) * 0.45, ((rOutMax - rIn) / Math.max(nLayersVis, 1)) * 0.48);
-      rWire = clamp(rWire, 0.022, 0.095);
-
-      for (var ly = 0; ly < nLayersVis; ly++) {
-        var isSecL = isTr && ly === nLayersVis - 1;
-        var rLay = rIn + rWire + ly * ((rOutMax - rIn - 2 * rWire) / Math.max(nLayersVis - 1, 1));
-        if (nLayersVis === 1) rLay = 0.5 * (rIn + rOutMax);
-        for (var ti = 0; ti < turnsVis; ti++) {
-          var zFrac = (ti + 0.5) / turnsVis;
-          var yTurn = wy0 + zFrac * wHeight;
-          var cTurn = colorAt(ly / Math.max(nLayersVis, 1), zFrac, isSecL);
-          addWireTurnTorusY(faces, yTurn, rLay, rWire, 26, 6, wStartAng, wEndAng, cTurn, windAlpha);
+      } else if (tk.wireType === 'foil') {
+        // Individual concentric foil wrap + visible thin amber Kapton insulation overhang on top/bottom!
+        var rInF = Math.max(rCenter - rHalf, cRad + 0.012);
+        var rOutF = rCenter + rHalf;
+        var y0F = yCenter - yHalf;
+        var y1F = yCenter + yHalf;
+        if (core.isRoundCenter) {
+          addSmoothShellY(faces, 0, y0F, y1F, 0, rOutF, rInF, segMaj, wStartAng, wEndAng, col, windAlpha, true);
+          // Subtle Kapton film rim protruding slightly past copper foil
+          addSmoothShellY(faces, 0, y1F, y1F + 0.014, 0, rOutF + 0.005, rOutF - 0.002, segMaj, wStartAng, wEndAng, T.kapton, 0.72, false);
+        } else {
+          var drF = Math.min(tk.rMm, core.hw * 0.94) * s;
+          addRoundedRectTurnY(faces, y0F, y1F, cRad + drF + rHalf, cDepth + drF + rHalf, Math.max(cRad + drF - rHalf, cRad + 0.01), Math.max(cDepth + drF - rHalf, cDepth + 0.01), cutaway, col, windAlpha);
         }
-      }
-      return;
-    }
-
-    // Continuous smooth concentric copper shells (flat wire / foil / rectangular EE / Planar)
-    var nRadLayers = isTr ? (params.interleave === 'PSP' ? 3 : (params.interleave === 'PSPSP' ? 4 : 2)) : clamp(wPri.layers, 1, 3);
-    var drLay = (rOutMax - rIn) / nRadLayers;
-    var gapIns = Math.min(drLay * 0.14, 0.016);
-
-    for (var rl = 0; rl < nRadLayers; rl++) {
-      var isSecLayer = false;
-      if (isTr) {
-        if (params.interleave === 'PS') isSecLayer = (rl >= 1);
-        else if (params.interleave === 'PSP') isSecLayer = (rl === 1);
-        else isSecLayer = (rl % 2 === 1);
-      }
-      var r0 = rIn + rl * drLay;
-      var r1 = rIn + (rl + 1) * drLay - gapIns;
-      var colLay = colorAt((rl + 0.5) / nRadLayers, 0.5, isSecLayer);
-
-      if (core.isRoundCenter) {
-        // Single continuous smooth cylinder per concentric layer (no horizontal brick gaps!)
-        addSmoothShellY(faces, 0, wy0, wy1, 0, r1, r0, 32, wStartAng, wEndAng, colLay, windAlpha, true);
+      } else if (tk.wireType === 'pcb') {
+        // PCB copper track ring + green FR4 slab
+        var rInP = Math.max(rCenter - rHalf, cRad + 0.012);
+        var rOutP = rCenter + rHalf;
+        if (core.isRoundCenter) {
+          addSmoothShellY(faces, 0, yCenter - yHalf * 1.4, yCenter + yHalf * 1.4, 0, rOutP + 0.008, rInP - 0.004, segMaj, wStartAng, wEndAng, mode === 'cad' ? T.pcbSub : col, windAlpha * 0.85, false);
+          addSmoothShellY(faces, 0, yCenter - yHalf * 0.7, yCenter + yHalf * 0.7, 0, rOutP, rInP, segMaj, wStartAng, wEndAng, col, windAlpha, true);
+        } else {
+          var drP = Math.min(tk.rMm, core.hw * 0.94) * s;
+          addRoundedRectTurnY(faces, yCenter - yHalf, yCenter + yHalf, cRad + drP + rHalf, cDepth + drP + rHalf, Math.max(cRad + drP - rHalf, cRad + 0.01), Math.max(cDepth + drP - rHalf, cDepth + 0.01), cutaway, col, windAlpha);
+        }
       } else {
-        var dr0 = r0 - cRad, dr1 = r1 - cRad;
-        addRoundedRectCoilY(faces, wy0, wy1, cRad + dr1, cDepth + dr1, cRad + dr0, cDepth + dr0, cutaway, colLay, windAlpha);
+        // Flat rectangular enameled copper wire: EVERY SINGLE TURN rendered as its own beveled ring
+        // with rounded top/bottom chamfers and crisp turn-to-turn groove (never a merged flat plane!)
+        var yGap = Math.max(yHalf * 0.14, 0.018);
+        var yHalfFlat = Math.max(yHalf - yGap, 0.014);
+        var rHalfFlat = Math.max(rHalf * 0.88, 0.012);
+        if (core.isRoundCenter) {
+          addBeveledFlatTurnY(faces, yCenter, rCenter, rHalfFlat, yHalfFlat, segMaj, wStartAng, wEndAng, col, windAlpha);
+        } else {
+          var drFl = Math.min(tk.rMm, core.hw * 0.94) * s;
+          addRoundedRectTurnY(faces, yCenter - yHalfFlat, yCenter + yHalfFlat, cRad + drFl + rHalfFlat, cDepth + drFl + rHalfFlat, Math.max(cRad + drFl - rHalfFlat, cRad + 0.01), Math.max(cDepth + drFl - rHalfFlat, cDepth + 0.01), cutaway, col, windAlpha);
+        }
       }
     }
   }
 
-  // Main 3D Magnetic Core + Smooth Winding + Imported Mesh + Field/Current/Thermal Renderer
+  // ==================== Main 3D Renderer ====================
   function render3DView(canvas, sol, params, viewState) {
     var setup = setupCanvas(canvas, 380);
     if (!setup || !sol) return;
@@ -488,7 +876,7 @@
 
     var cam = makeCamera(yaw, pitch, zoom, W, H, 1.0);
 
-    // Reference floor grid
+    // Subtle floor grid
     var yFloor = -Ht * 0.5 - 0.12;
     ctx.strokeStyle = T.grid;
     ctx.lineWidth = 1;
@@ -514,12 +902,11 @@
       ? thermalColorRgb(tempNorm(th.tCoreOuter))
       : (mode === 'flux' ? fieldColorRgb(bRatio * 0.72) : T.coreBase);
 
-    var coreAlpha = mode === 'flux' ? 0.46 : (mode === 'current' ? 0.40 : 0.95);
-    var windAlpha = mode === 'flux' ? 0.58 : 0.96;
+    var coreAlpha = mode === 'flux' ? 0.46 : (mode === 'current' ? 0.40 : 0.96);
+    var windAlpha = mode === 'flux' ? 0.60 : 0.96;
     var faces = [];
 
     if (useMesh) {
-      // Render real imported STL/OBJ triangle mesh with cutaway clipping + physical coloring!
       var tris = importedMesh.renderTris;
       var zCutLimit = (1 - cutaway * 1.15) * (importedMesh.normDims.D * 0.55);
       for (var ti = 0; ti < tris.length; ti++) {
@@ -533,9 +920,8 @@
           : (mode === 'flux' ? fieldColorRgb(bRatio * (1 - radFrac * 0.35)) : T.coreBase);
         faces.push({ pts: tr, rgb: colTri, alpha: coreAlpha, stroke: null, glossy: false });
       }
-      // Overlay smooth windings around the imported core's calibrated center window!
       if (core.shape !== 'TOROID') {
-        addRealistic3DWindings(faces, core, sol, params, s, bw, hw, cRad, cDepth, cutaway, mode, windAlpha, T, tempNorm);
+        addExact3DWindings(faces, core, sol, params, s, bw, hw, cRad, cDepth, cutaway, mode, windAlpha, T, tempNorm);
       }
     } else if (core.shape === 'TOROID') {
       var Rmaj = (core.outerL * 0.36) * s;
@@ -548,29 +934,40 @@
           if (mode === 'current') return fieldColorRgb(clamp(sol.cuPri.jRms / 8.5, 0.25, 1.0));
           return T.priCu;
         },
-        Math.min(Math.max(params.turnsPri * 2, 8), 20),
+        params.turnsPri,
         coreAlpha
       );
     } else {
-      // Parametric E-family: PQ / EE / ETD / RM / PLANAR
-      var cutD = D * (1 - 0.48 * cutaway);
-      var zShift = -0.24 * D * cutaway;
-
-      addBox(faces, 0, bw * 0.5 + yokeH * 0.5, zShift, L, yokeH, cutD, coreOuterCol, coreAlpha, 'rgba(255,255,255,0.10)', false);
-      addBox(faces, 0, -bw * 0.5 - yokeH * 0.5, zShift, L, yokeH, cutD, coreOuterCol, coreAlpha, 'rgba(255,255,255,0.10)', false);
-
-      var xOut = L * 0.5 - outLegW * 0.5;
-      var legDepth = core.shape === 'PQ' ? cutD * 0.82 : (core.shape === 'RM' ? cutD * 0.72 : cutD);
-      addBox(faces, -xOut, 0, zShift, outLegW, bw, legDepth, coreOuterCol, coreAlpha, 'rgba(255,255,255,0.08)', false);
-      addBox(faces, xOut, 0, zShift, outLegW, bw, legDepth, coreOuterCol, coreAlpha, 'rgba(255,255,255,0.08)', false);
-      if (core.shape === 'RM' && cutaway < 0.6) {
-        addBox(faces, 0, 0, -D * 0.46, L * 0.62, bw, outLegW * 0.75, coreOuterCol, coreAlpha * 0.9, 'rgba(255,255,255,0.08)', false);
+      // --- Authentic Shape-Specific Core Geometry ---
+      if (core.shape === 'PQ') {
+        // REAL PQ Core (IEC 62317-13): Sculpted recessed top/bottom base plates + curved side shielding walls!
+        var rWinPQ = Math.min(cRad + hw * 0.98, L * 0.455);
+        addPQPlateY(faces, bw * 0.5, bw * 0.5 + yokeH, L, D, cRad, rWinPQ, cutaway, coreOuterCol, coreAlpha, 'rgba(255,255,255,0.22)');
+        addPQPlateY(faces, -bw * 0.5 - yokeH, -bw * 0.5, L, D, cRad, rWinPQ, cutaway, coreOuterCol, coreAlpha, 'rgba(255,255,255,0.22)');
+        addPQSideWallY(faces, -1, -bw * 0.5, bw * 0.5, L, D, rWinPQ, cutaway, coreOuterCol, coreAlpha);
+        addPQSideWallY(faces, 1, -bw * 0.5, bw * 0.5, L, D, rWinPQ, cutaway, coreOuterCol, coreAlpha);
+      } else if (core.shape === 'RM') {
+        var rmPoly = buildRMPlatePoly(L, D, cutaway);
+        addExtrudedPolyY(faces, rmPoly, bw * 0.5, bw * 0.5 + yokeH, coreOuterCol, coreAlpha, 'rgba(255,255,255,0.15)');
+        addExtrudedPolyY(faces, rmPoly, -bw * 0.5 - yokeH, -bw * 0.5, coreOuterCol, coreAlpha, 'rgba(255,255,255,0.15)');
+        var rWinRM = Math.min(cRad + hw * 0.98, L * 0.43);
+        addPQSideWallY(faces, -1, -bw * 0.5, bw * 0.5, L, D * 0.92, rWinRM, cutaway, coreOuterCol, coreAlpha);
+        addPQSideWallY(faces, 1, -bw * 0.5, bw * 0.5, L, D * 0.92, rWinRM, cutaway, coreOuterCol, coreAlpha);
+      } else {
+        // EE / ETD / PLANAR E-core
+        var cutD = D * (1 - 0.48 * cutaway);
+        var zShift = -0.24 * D * cutaway;
+        addBox(faces, 0, bw * 0.5 + yokeH * 0.5, zShift, L, yokeH, cutD, coreOuterCol, coreAlpha, 'rgba(255,255,255,0.12)', false);
+        addBox(faces, 0, -bw * 0.5 - yokeH * 0.5, zShift, L, yokeH, cutD, coreOuterCol, coreAlpha, 'rgba(255,255,255,0.12)', false);
+        var xOut = L * 0.5 - outLegW * 0.5;
+        addBox(faces, -xOut, 0, zShift, outLegW, bw, cutD, coreOuterCol, coreAlpha, 'rgba(255,255,255,0.10)', false);
+        addBox(faces, xOut, 0, zShift, outLegW, bw, cutD, coreOuterCol, coreAlpha, 'rgba(255,255,255,0.10)', false);
       }
 
-      // Smooth center post divided into (nGaps + 1) pillars separated by visible air-gap spacers
+      // Center post sliced into (nGaps + 1) pillars separated by visible air-gap spacers
       var hasGap = !mag.isDistPowder && mag.gapTotalMm > 0.02;
       var nGaps = hasGap ? mag.nGaps : 0;
-      var visGapH = hasGap ? clamp(mag.gapSubMm * s * 1.45, 0.026, bw * 0.14 / Math.max(nGaps, 1)) : 0;
+      var visGapH = hasGap ? clamp(mag.gapSubMm * s * 1.45, 0.024, bw * 0.14 / Math.max(nGaps, 1)) : 0;
       var totalVisGap = visGapH * nGaps;
       var segCount = nGaps + 1;
       var segH = (bw - totalVisGap) / segCount;
@@ -595,8 +992,8 @@
         }
       }
 
-      // Smooth, realistic windings (wire rings / concentric copper foil / PCB slabs)
-      addRealistic3DWindings(faces, core, sol, params, s, bw, hw, cRad, cDepth, cutaway, mode, windAlpha, T, tempNorm);
+      // Exact turn-by-turn 3D coils (matching N & real wire cross-section!)
+      addExact3DWindings(faces, core, sol, params, s, bw, hw, cRad, cDepth, cutaway, mode, windAlpha, T, tempNorm);
     }
 
     // Painter's algorithm Z-sort + Lambert + metallic Phong specular lighting
@@ -619,6 +1016,10 @@
         tPts.push(tv);
         zSum += tv[2];
         pPts.push(cam.project(pts3[pi]));
+      }
+      if (f.isRimOnly) {
+        projectedFaces.push({ pPts: pPts, zAvg: zSum / pts3.length + 0.02, fill: null, stroke: f.stroke });
+        continue;
       }
       var e1 = [tPts[1][0] - tPts[0][0], tPts[1][1] - tPts[0][1], tPts[1][2] - tPts[0][2]];
       var e2 = [tPts[2][0] - tPts[0][0], tPts[2][1] - tPts[0][1], tPts[2][2] - tPts[0][2]];
@@ -648,11 +1049,13 @@
       ctx.moveTo(pf.pPts[0].x, pf.pPts[0].y);
       for (var k = 1; k < pf.pPts.length; k++) ctx.lineTo(pf.pPts[k].x, pf.pPts[k].y);
       ctx.closePath();
-      ctx.fillStyle = pf.fill;
-      ctx.fill();
+      if (pf.fill) {
+        ctx.fillStyle = pf.fill;
+        ctx.fill();
+      }
       if (pf.stroke) {
         ctx.strokeStyle = pf.stroke;
-        ctx.lineWidth = 0.85;
+        ctx.lineWidth = pf.fill ? 0.85 : 1.05;
         ctx.stroke();
       }
     }
@@ -689,8 +1092,8 @@
             [dirX * xLoop, -yLoop, 0.04],
             [dirX * cRad * 0.35, -yLoop, 0.04]
           ];
-          ctx.strokeStyle = mode === 'flux' ? '#38bdf8' : 'rgba(56,189,248,0.42)';
-          ctx.lineWidth = mode === 'flux' ? 2.2 : 1.2;
+          ctx.strokeStyle = mode === 'flux' ? '#38bdf8' : 'rgba(56,189,248,0.38)';
+          ctx.lineWidth = mode === 'flux' ? 2.2 : 1.1;
           ctx.setLineDash([6, 4]);
           ctx.beginPath();
           for (var lp = 0; lp < loopPts.length; lp++) {
@@ -742,10 +1145,10 @@
       }
     }
 
-    // --- 3D Helical Current Flow Particles ---
+    // --- 3D Helical Current Particles ---
     if (mode === 'current' && core.shape !== 'TOROID') {
       var rCurP = cRad + hw * 0.38;
-      var nHelix = 5;
+      var nHelix = Math.min(Math.max(params.turnsPri, 3), 10);
       ctx.strokeStyle = 'rgba(251, 146, 60, 0.72)';
       ctx.lineWidth = 1.8;
       ctx.beginPath();
@@ -831,7 +1234,6 @@
       ctx.strokeStyle = T.text;
       ctx.lineWidth = 1;
       ctx.strokeRect(cbX, cbY, cbW, cbH);
-
       ctx.fillStyle = T.textStrong;
       ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
       var unitTitle = mode === 'thermal' ? '温度 °C' : (mode === 'flux' ? '磁密 mT' : 'J A/mm²');
@@ -846,7 +1248,7 @@
       ctx.fillText(vBot, cbX + cbW + 5, cbY + cbH - 3);
     }
 
-    // --- HUD Top-Left Info Overlay ---
+    // --- HUD Top-Left Info ---
     ctx.fillStyle = T.textStrong;
     ctx.font = '700 12.5px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'left'; ctx.textBaseline = 'top';
@@ -857,19 +1259,66 @@
     var gapSummary = mag.isDistPowder
       ? '磁粉芯分布微气隙'
       : ('气隙 lg=' + mag.gapTotalMm.toFixed(2) + 'mm (' + mag.nGaps + '段×' + mag.gapSubMm.toFixed(2) + 'mm)');
+    var turnStr = params.compType === 'transformer' ? (params.turnsPri + 'T:' + params.turnsSec + 'T') : (params.turnsPri + 'T (' + sol.windPri.layers + '层)');
     ctx.fillText(
-      core.outerL.toFixed(1) + '×' + core.outerW.toFixed(1) + '×' + core.outerH.toFixed(1) + 'mm · ' + gapSummary +
-      ' · Bsat(' + th.tCoreCenter.toFixed(0) + '°C)=' + (mag.bsat * 1e3).toFixed(0) + 'mT',
+      turnStr + ' · ' + gapSummary + ' · Bsat(' + th.tCoreCenter.toFixed(0) + '°C)=' + (mag.bsat * 1e3).toFixed(0) + 'mT',
       12, 28
     );
 
     ctx.fillStyle = T.text;
     ctx.font = '10.5px system-ui, -apple-system, sans-serif';
     ctx.textBaseline = 'bottom';
-    ctx.fillText('拖拽旋转 3D · 滚轮缩放 · 剖切滑块查看内部绕组与分段气隙', 12, H - 8);
+    ctx.fillText('拖拽旋转 3D · 滚轮缩放 · 3D 匝数与右侧 2D 绕组剖面 1:1 对应', 12, H - 8);
   }
 
-  // Upgraded 2D Core Window Cross-Section with Crisp Conductor Turns, Layer Boundaries & Window Utilization Gauge
+  // ==================== Smooth Bilinear 2D Field Heatmap Helper (ZERO Pixelated Grid Squares!) ====================
+  var _heatCanvas = null;
+  function drawSmoothHeatmap(ctx, grid, NR, NZ, x0, y0, w, h, colorFn, alpha, maskGrid) {
+    if (!_heatCanvas) _heatCanvas = document.createElement('canvas');
+    var rw = Math.max(Math.round(w), 40);
+    var rh = Math.max(Math.round(h), 40);
+    if (_heatCanvas.width !== rw || _heatCanvas.height !== rh) {
+      _heatCanvas.width = rw;
+      _heatCanvas.height = rh;
+    }
+    var hctx = _heatCanvas.getContext('2d');
+    var img = hctx.createImageData(rw, rh);
+    var data = img.data;
+    var aByte = Math.round(clamp(alpha, 0, 1) * 255);
+
+    for (var py = 0; py < rh; py++) {
+      // py=0 is top -> iz = NZ-1; py=rh-1 is bottom -> iz = 0
+      var fz = (1 - (py + 0.5) / rh) * (NZ - 1);
+      var iz0 = clamp(Math.floor(fz), 0, NZ - 1);
+      var iz1 = Math.min(iz0 + 1, NZ - 1);
+      var tz = fz - iz0;
+
+      for (var px = 0; px < rw; px++) {
+        var fr = ((px + 0.5) / rw) * (NR - 1);
+        var ir0 = clamp(Math.floor(fr), 0, NR - 1);
+        var ir1 = Math.min(ir0 + 1, NR - 1);
+        var tr = fr - ir0;
+
+        var idx = (py * rw + px) * 4;
+        if (maskGrid && maskGrid[Math.round(fz)][Math.round(fr)] === 0) {
+          data[idx + 3] = 0;
+          continue;
+        }
+        var v00 = grid[iz0][ir0], v10 = grid[iz0][ir1];
+        var v01 = grid[iz1][ir0], v11 = grid[iz1][ir1];
+        var v = (v00 * (1 - tr) + v10 * tr) * (1 - tz) + (v01 * (1 - tr) + v11 * tr) * tz;
+        var rgb = colorFn(v);
+        data[idx] = rgb[0];
+        data[idx + 1] = rgb[1];
+        data[idx + 2] = rgb[2];
+        data[idx + 3] = aByte;
+      }
+    }
+    hctx.putImageData(img, 0, 0);
+    ctx.drawImage(_heatCanvas, x0, y0, w, h);
+  }
+
+  // ==================== Crystal-Clear 2D Core Window Cross-Section (Smooth Field + Exact Turns + Clear Callouts) ====================
   function renderWindowCrossSection(canvas, sol, params, mapMode) {
     var setup = setupCanvas(canvas, 380);
     if (!setup || !sol) return;
@@ -882,25 +1331,26 @@
     var wPri = sol.windPri;
     var wSec = sol.windSec;
     var isTr = params.compType === 'transformer';
-    var mode = mapMode || 'H';
+    var mode = mapMode || 'CAD'; // 'CAD' | 'H' | 'T' | 'P'
 
     ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = T.bgBot;
     ctx.fillRect(0, 0, W, H);
 
-    var pad = { left: 46, right: 62, top: 56, bottom: 52 };
+    var showBar = (mode === 'H' || mode === 'T' || mode === 'P');
+    var pad = { left: 46, right: showBar ? 62 : 20, top: 56, bottom: 52 };
     var pw = W - pad.left - pad.right;
     var ph = H - pad.top - pad.bottom;
 
-    var legW = Math.max(pw * 0.14, 24);
-    var outW = Math.max(pw * 0.11, 18);
+    var legW = Math.max(pw * 0.14, 26);
+    var outW = Math.max(pw * 0.11, 20);
     var yokeH = Math.max(ph * 0.10, 16);
     var winX = pad.left + legW;
     var winW = Math.max(pw - legW - outW, 70);
     var winY = pad.top + yokeH;
     var winH = Math.max(ph - 2 * yokeH, 70);
 
-    // 1. Core frame (top/bottom yoke, center post, outer leg)
+    // 1. Core frame
     var coreFill = mode === 'T'
       ? rgbStr(thermalColorRgb(clamp((th.tCoreOuter - th.tAmb) / Math.max(th.tHotspot - th.tAmb, 5), 0, 1)), 0.9, 1)
       : (T.isLight ? '#64748b' : '#334155');
@@ -914,6 +1364,10 @@
     ctx.fillRect(winX + winW, winY, outW, winH);
     ctx.fillStyle = centerFill;
     ctx.fillRect(pad.left, winY, legW, winH);
+
+    // Clean window air background
+    ctx.fillStyle = T.isLight ? '#f8fafc' : '#091120';
+    ctx.fillRect(winX, winY, winW, winH);
 
     // Discrete air gaps cut into center leg
     var hasGap = !mag.isDistPowder && mag.gapTotalMm > 0.02;
@@ -929,176 +1383,197 @@
       }
     }
 
-    // 2. Render semi-transparent 2D physical field heatmap across the window
+    // 2. Smooth Continuous Bilinear Heatmap (NO blocky pixelated squares!)
     var NR = f2d.NR, NZ = f2d.NZ;
-    var cw = winW / NR, ch = winH / NZ;
     var tSpan = Math.max(th.tHotspot - th.tAmb, 5);
+    if (mode === 'H') {
+      drawSmoothHeatmap(ctx, f2d.Hmag, NR, NZ, winX, winY, winW, winH, function (v) {
+        return fieldColorRgb(Math.pow(clamp(v / Math.max(f2d.maxH, 1), 0, 1), 0.58));
+      }, 0.65, null);
+    } else if (mode === 'T') {
+      drawSmoothHeatmap(ctx, th.Tgrid, NR, NZ, winX, winY, winW, winH, function (v) {
+        return thermalColorRgb(clamp((v - th.tAmb) / tSpan, 0, 1));
+      }, 0.72, null);
+    } else if (mode === 'P') {
+      drawSmoothHeatmap(ctx, f2d.pDens, NR, NZ, winX, winY, winW, winH, function (v) {
+        return thermalColorRgb(f2d.maxPdens > 1e-5 ? Math.pow(clamp(v / f2d.maxPdens, 0, 1), 0.52) : 0);
+      }, 0.82, f2d.cellType);
+    }
 
-    for (var iz = 0; iz < NZ; iz++) {
-      var yCell = winY + winH - (iz + 1) * ch;
-      for (var ir = 0; ir < NR; ir++) {
-        var xCell = winX + ir * cw;
-        var norm;
-        if (mode === 'T') {
-          norm = (th.Tgrid[iz][ir] - th.tAmb) / tSpan;
-          ctx.fillStyle = rgbStr(thermalColorRgb(norm), 1, 0.72);
-        } else if (mode === 'P') {
-          norm = f2d.maxPdens > 1e-5 ? Math.pow(f2d.pDens[iz][ir] / f2d.maxPdens, 0.55) : 0;
-          ctx.fillStyle = f2d.cellType[iz][ir] === 0
-            ? (T.isLight ? 'rgba(226,232,240,0.45)' : 'rgba(15,23,42,0.72)')
-            : rgbStr(thermalColorRgb(norm), 1, 0.78);
-        } else {
-          norm = Math.pow(f2d.Hmag[iz][ir] / Math.max(f2d.maxH, 1), 0.58);
-          ctx.fillStyle = rgbStr(fieldColorRgb(norm), 1, 0.68);
+    // Draw smooth fringing flux arcs radiating from each air gap (makes gap-standoff purpose 100% obvious!)
+    if (hasGap && (mode === 'H' || mode === 'CAD')) {
+      var pxPerMmX0 = winW / Math.max(core.hw, 1);
+      var fringeR = clamp(mag.gapSubMm * 1.9 * pxPerMmX0, 8, winW * 0.42);
+      ctx.strokeStyle = mode === 'H' ? 'rgba(255, 255, 255, 0.72)' : 'rgba(250, 204, 21, 0.65)';
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([3, 3]);
+      for (g = 0; g < f2d.gapZs.length; g++) {
+        var gyArc = winY + winH - (f2d.gapZs[g] / core.bw) * winH;
+        for (var ring = 1; ring <= 2; ring++) {
+          var rr = fringeR * (ring * 0.55);
+          ctx.beginPath();
+          ctx.arc(winX, gyArc, rr, -Math.PI * 0.46, Math.PI * 0.46);
+          ctx.stroke();
         }
-        ctx.fillRect(xCell, yCell, cw + 0.6, ch + 0.6);
       }
+      ctx.setLineDash([]);
     }
 
-    // 3. Draw Bobbin flange & inner tube + diagonal hatched air-gap standoff clearance zone
-    var standPx = clamp(((params.gapStandoffMm || 1.5) / core.hw) * winW, 6, winW * 0.45);
-    var bobThick = Math.max(winH * 0.035, 5);
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.42)';
-    ctx.fillRect(winX, winY, winW, bobThick); // top bobbin wall
-    ctx.fillRect(winX, winY + winH - bobThick, winW, bobThick); // bottom bobbin wall
-    ctx.fillRect(winX, winY, Math.min(standPx * 0.35, 4), winH); // bobbin center tube
-
-    // Diagonal hatch inside standoff gap clearance zone
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(winX, winY + bobThick, standPx, winH - 2 * bobThick);
-    ctx.clip();
-    ctx.strokeStyle = 'rgba(250, 204, 21, 0.32)';
-    ctx.lineWidth = 1;
-    for (var sh = -winH; sh < winH + standPx; sh += 8) {
-      ctx.beginPath();
-      ctx.moveTo(winX, winY + sh);
-      ctx.lineTo(winX + standPx, winY + sh + standPx);
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    // 4. Draw EVERY INDIVIDUAL CONDUCTOR TURN & LAYER TO TRUE MILLIMETER SCALE!
-    var usableY = winY + bobThick + 2;
-    var usableH = Math.max(winH - 2 * bobThick - 4, 24);
+    // 3. Bobbin Walls & Explicitly Labeled Center-Leg Gap Standoff Zone
+    var standMm = params.gapStandoffMm || 1.5;
     var pxPerMmX = winW / Math.max(core.hw, 1);
-    var pxPerMmY = usableH / Math.max(core.bw - 1.4, 2);
+    var standPx = clamp(standMm * pxPerMmX, 8, winW * 0.45);
+    var bobThick = Math.max(winH * 0.032, 4.5);
+    var bobTubeW = Math.min(standPx * 0.38, 6);
 
-    function drawWindingBlock(wind, rStartMm, strokeHex, fillRgba, tag) {
-      var nLayers = Math.max(wind.layers, 1);
-      var tpl = Math.max(wind.turnsPerLayer || Math.ceil(wind.turns / nLayers), 1);
-      var layerStepMm = wind.fillHeightMm / nLayers;
-      var envW = Math.min(wind.fillHeightMm * pxPerMmX, winW - (rStartMm * pxPerMmX) + 12);
-      var x0 = winX + rStartMm * pxPerMmX;
+    ctx.fillStyle = T.isLight ? 'rgba(100,116,139,0.55)' : 'rgba(148,163,184,0.38)';
+    ctx.fillRect(winX, winY, winW, bobThick); // top bobbin flange
+    ctx.fillRect(winX, winY + winH - bobThick, winW, bobThick); // bottom bobbin flange
+    ctx.fillRect(winX, winY, bobTubeW, winH); // bobbin center tube
 
-      // Outer crisp bounding envelope of this winding
+    // Subtle shaded standoff zone + crisp label explaining why this space exists!
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.09)';
+    ctx.fillRect(winX + bobTubeW, winY + bobThick, Math.max(standPx - bobTubeW, 2), winH - 2 * bobThick);
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(winX + standPx, winY + bobThick);
+    ctx.lineTo(winX + standPx, winY + winH - bobThick);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (standPx >= 18) {
+      ctx.save();
+      ctx.translate(winX + standPx * 0.54, winY + winH * 0.5);
+      ctx.rotate(-Math.PI / 2);
+      var lblGap = '骨架 + 气隙避让 ' + standMm.toFixed(1) + 'mm';
+      ctx.font = '700 9.5px system-ui, -apple-system, sans-serif';
+      var twGap = ctx.measureText(lblGap).width + 10;
+      ctx.fillStyle = T.isLight ? 'rgba(255,255,255,0.86)' : 'rgba(9,17,32,0.82)';
+      ctx.fillRect(-twGap * 0.5, -7.5, twGap, 15);
+      ctx.strokeStyle = 'rgba(251,191,36,0.55)';
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(-twGap * 0.5, -7.5, twGap, 15);
+      ctx.fillStyle = T.isLight ? '#b45309' : '#fbbf24';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(lblGap, 0, 0.5);
+      ctx.restore();
+    }
+
+    // 4. Draw EVERY INDIVIDUAL TURN 1:1 Using Shared Exact Turn Layout!
+    var usableY = winY + bobThick + 1;
+    var usableH = Math.max(winH - 2 * bobThick - 2, 24);
+    var pxPerMmY = winH / Math.max(core.bw, 2);
+
+    function drawExactTurns2D(layout, strokeHex, fillHex, labelTxt) {
+      var x0 = winX + layout.rStartMm * pxPerMmX;
+      var envW = Math.max((layout.rEndMm - layout.rStartMm) * pxPerMmX, 4);
+
       ctx.save();
       ctx.beginPath();
-      ctx.rect(winX, usableY - 1, winW + 8, usableH + 2);
+      ctx.rect(winX, usableY - 1, winW + 10, usableH + 2);
       ctx.clip();
 
-      ctx.fillStyle = fillRgba;
-      ctx.fillRect(x0, usableY, Math.max(envW, 4), usableH);
+      // Subtle winding zone background tint
+      ctx.fillStyle = fillHex;
+      ctx.fillRect(x0, usableY, envW, usableH);
 
-      var drawnTurns = 0;
-      var maxVisLayers = Math.min(nLayers, 14);
-      var maxVisTpl = Math.min(tpl, 18);
-      for (var ly = 0; ly < maxVisLayers; ly++) {
-        var rLayMm = rStartMm + (ly + 0.5) * (wind.fillHeightMm / maxVisLayers);
-        var cxL = winX + rLayMm * pxPerMmX;
-        var cellW = Math.max((layerStepMm * 0.80) * pxPerMmX, 2.5);
-        var cellH = Math.max((usableH / maxVisTpl) * 0.84, 3);
+      var turns = layout.turns;
+      for (var i = 0; i < turns.length; i++) {
+        var tk = turns[i];
+        var cx = winX + tk.rMm * pxPerMmX;
+        var cy = winY + winH - tk.zMm * pxPerMmY;
+        var rw = Math.max(tk.radThickMm * pxPerMmX, 2.2);
+        var rh = Math.max(tk.axHeightMm * pxPerMmY, 2.4);
 
-        for (var ti = 0; ti < maxVisTpl; ti++) {
-          if (drawnTurns >= wind.turns * wind.nPar && maxVisLayers === nLayers && maxVisTpl === tpl) break;
-          drawnTurns++;
-          var cyT = usableY + ((ti + 0.5) / maxVisTpl) * usableH;
-
-          if (wind.wireType === 'round' || wind.wireType === 'litz') {
-            var rad = Math.max(Math.min(cellW, cellH) * 0.46, 2.2);
-            ctx.fillStyle = fillRgba;
-            ctx.beginPath();
-            ctx.arc(cxL, cyT, rad, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.strokeStyle = strokeHex;
-            ctx.lineWidth = 1.45;
-            ctx.stroke();
-            if (wind.wireType === 'litz' && rad >= 4.5) {
-              // Subtle multi-strand dots inside Litz bundle
-              ctx.fillStyle = strokeHex;
-              for (var sd = 0; sd < 5; sd++) {
-                var angS = (Math.PI * 2 * sd) / 5;
-                ctx.beginPath();
-                ctx.arc(cxL + Math.cos(angS) * rad * 0.45, cyT + Math.sin(angS) * rad * 0.45, 0.9, 0, Math.PI * 2);
-                ctx.fill();
-              }
+        if (tk.wireType === 'round' || tk.wireType === 'litz') {
+          var rad = Math.max(Math.min(rw, rh) * 0.48, 2.2);
+          ctx.fillStyle = mode === 'CAD' ? 'rgba(228, 132, 54, 0.78)' : fillHex;
+          if (tk.isSec && mode === 'CAD') ctx.fillStyle = 'rgba(45, 190, 172, 0.78)';
+          ctx.beginPath();
+          ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = strokeHex;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          if (tk.wireType === 'litz' && rad >= 4.2) {
+            ctx.fillStyle = '#fff7ed';
+            for (var sd = 0; sd < 5; sd++) {
+              var aS = (Math.PI * 2 * sd) / 5;
+              ctx.beginPath();
+              ctx.arc(cx + Math.cos(aS) * rad * 0.44, cy + Math.sin(aS) * rad * 0.44, 0.95, 0, Math.PI * 2);
+              ctx.fill();
             }
-          } else {
-            // Flat / Foil / PCB crisp rectangular conductor bar
-            var rx = cxL - cellW * 0.5;
-            var ry = cyT - cellH * 0.5;
-            ctx.fillStyle = fillRgba;
-            ctx.fillRect(rx, ry, cellW, cellH);
-            ctx.strokeStyle = strokeHex;
-            ctx.lineWidth = 1.35;
-            ctx.strokeRect(rx, ry, cellW, cellH);
           }
+        } else {
+          // Flat / Foil / PCB crisp rectangular conductor bar
+          ctx.fillStyle = mode === 'CAD' ? (tk.isSec ? 'rgba(45, 190, 172, 0.78)' : 'rgba(228, 132, 54, 0.78)') : fillHex;
+          ctx.fillRect(cx - rw * 0.47, cy - rh * 0.47, rw * 0.94, rh * 0.94);
+          ctx.strokeStyle = strokeHex;
+          ctx.lineWidth = 1.4;
+          ctx.strokeRect(cx - rw * 0.47, cy - rh * 0.47, rw * 0.94, rh * 0.94);
         }
       }
 
-      // Razor-sharp winding group border
+      // Crisp bounding frame around the winding group
       ctx.strokeStyle = strokeHex;
       ctx.lineWidth = 2.0;
-      ctx.strokeRect(x0, usableY, Math.max(envW, 4), usableH);
+      ctx.strokeRect(x0, usableY, envW, usableH);
 
-      // Floating tag ("原边 P" or "副边 S")
-      if (tag && envW >= 18) {
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-        ctx.fillRect(x0 + 3, usableY + 3, Math.min(envW - 6, 46), 15);
+      if (labelTxt && envW >= 22) {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+        ctx.fillRect(x0 + 3, usableY + 3, Math.min(envW - 6, 78), 15);
         ctx.fillStyle = strokeHex;
-        ctx.font = '700 10px system-ui, -apple-system, sans-serif';
+        ctx.font = '700 9.5px system-ui, -apple-system, sans-serif';
         ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-        ctx.fillText(tag, x0 + 6, usableY + 10.5);
+        ctx.fillText(labelTxt, x0 + 6, usableY + 10.5);
       }
       ctx.restore();
-      return rStartMm + wind.fillHeightMm;
+      return layout.rEndMm;
     }
 
-    var rCursor = params.gapStandoffMm || 1.5;
+    var rCursor = standMm;
     if (!isTr) {
-      rCursor = drawWindingBlock(wPri, rCursor, '#fb923c', 'rgba(251, 146, 60, 0.24)', '绕组 N=' + wPri.turns);
+      var laySingle = computeTurnLayout(core, wPri, rCursor, false);
+      rCursor = drawExactTurns2D(laySingle, '#fb923c', 'rgba(251, 146, 60, 0.22)', wPri.turns + 'T (' + laySingle.nLayers + '层)');
     } else if (params.interleave === 'PSP' && wSec) {
       var halfPri = JSON.parse(JSON.stringify(wPri));
+      halfPri.turns = Math.max(1, Math.ceil(wPri.turns * 0.5));
       halfPri.fillHeightMm = wPri.fillHeightMm * 0.5;
       halfPri.layers = Math.max(1, Math.ceil(wPri.layers * 0.5));
-      rCursor = drawWindingBlock(halfPri, rCursor, '#fb923c', 'rgba(251, 146, 60, 0.24)', 'P1');
-      rCursor += 0.25;
-      rCursor = drawWindingBlock(wSec, rCursor, '#2dd4bf', 'rgba(45, 212, 191, 0.24)', 'S');
-      rCursor += 0.25;
-      rCursor = drawWindingBlock(halfPri, rCursor, '#fb923c', 'rgba(251, 146, 60, 0.24)', 'P2');
+      var lP1 = computeTurnLayout(core, halfPri, rCursor, false);
+      rCursor = drawExactTurns2D(lP1, '#fb923c', 'rgba(251, 146, 60, 0.22)', 'P1') + 0.25;
+      var lS = computeTurnLayout(core, wSec, rCursor, true);
+      rCursor = drawExactTurns2D(lS, '#2dd4bf', 'rgba(45, 212, 191, 0.22)', 'S ' + wSec.turns + 'T') + 0.25;
+      var halfPri2 = JSON.parse(JSON.stringify(halfPri));
+      halfPri2.turns = Math.max(1, wPri.turns - halfPri.turns);
+      var lP2 = computeTurnLayout(core, halfPri2, rCursor, false);
+      rCursor = drawExactTurns2D(lP2, '#fb923c', 'rgba(251, 146, 60, 0.22)', 'P2');
     } else {
-      rCursor = drawWindingBlock(wPri, rCursor, '#fb923c', 'rgba(251, 146, 60, 0.24)', '原边 P');
+      var lP = computeTurnLayout(core, wPri, rCursor, false);
+      rCursor = drawExactTurns2D(lP, '#fb923c', 'rgba(251, 146, 60, 0.22)', '原边 ' + wPri.turns + 'T');
       if (wSec) {
-        rCursor += 0.3;
-        rCursor = drawWindingBlock(wSec, rCursor, '#2dd4bf', 'rgba(45, 212, 191, 0.24)', '副边 S');
+        var lS2 = computeTurnLayout(core, wSec, rCursor + 0.3, true);
+        rCursor = drawExactTurns2D(lS2, '#2dd4bf', 'rgba(45, 212, 191, 0.22)', '副边 ' + wSec.turns + 'T');
       }
     }
 
-    // Highlight remaining empty window margin (or red overflow warning if winding > hw!)
+    // Remaining empty radial clearance arrow or overflow warning
     var usedPx = Math.min(rCursor * pxPerMmX, winW);
     var remainMm = core.hw - rCursor;
     if (remainMm > 0.3) {
-      ctx.strokeStyle = 'rgba(16, 185, 129, 0.75)';
-      ctx.lineWidth = 1.2;
-      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = '#34d399';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 3]);
       ctx.beginPath();
       ctx.moveTo(winX + usedPx + 2, winY + winH * 0.5);
       ctx.lineTo(winX + winW - 2, winY + winH * 0.5);
       ctx.stroke();
       ctx.setLineDash([]);
-      if (winW - usedPx > 34) {
+      if (winW - usedPx > 32) {
         ctx.fillStyle = '#34d399';
-        ctx.font = '700 9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
         ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
         ctx.fillText('余 ' + remainMm.toFixed(1) + 'mm', winX + usedPx + (winW - usedPx) * 0.5, winY + winH * 0.5 - 3);
       }
@@ -1112,41 +1587,40 @@
       ctx.fillText('⚠ 绕组径向超窗!', winX + winW - 4, usableY + 4);
     }
 
-    // Outer crisp window frame outline
     ctx.strokeStyle = 'rgba(226, 232, 240, 0.55)';
     ctx.lineWidth = 1.2;
     ctx.strokeRect(winX, winY, winW, winH);
 
-    // 5. Hotspot crosshair
-    var hx = winX + ((f2d.hotspotR + 0.5) / NR) * winW;
-    var hy = winY + winH - ((f2d.hotspotZ + 0.5) / NZ) * winH;
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(hx, hy, 5.5, 0, Math.PI * 2);
-    ctx.moveTo(hx - 9, hy); ctx.lineTo(hx + 9, hy);
-    ctx.moveTo(hx, hy - 9); ctx.lineTo(hx, hy + 9);
-    ctx.stroke();
+    // Hotspot crosshair (in field/thermal/eddy modes)
+    if (mode !== 'CAD') {
+      var hx = winX + ((f2d.hotspotR + 0.5) / NR) * winW;
+      var hy = winY + winH - ((f2d.hotspotZ + 0.5) / NZ) * winH;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(hx, hy, 5.5, 0, Math.PI * 2);
+      ctx.moveTo(hx - 9, hy); ctx.lineTo(hx + 9, hy);
+      ctx.moveTo(hx, hy - 9); ctx.lineTo(hx, hy + 9);
+      ctx.stroke();
+    }
 
-    // 6. Crisp Header & Dedicated Visual Window Utilization Bar!
+    // 5. Title & Visual Window Utilization Bar
     ctx.fillStyle = T.textStrong;
     ctx.font = '700 12px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-    var titleTxt = mode === 'H'
-      ? '2D 窗口绕组排布 & |H(r,z)| 磁场剖面'
-      : (mode === 'T' ? '2D 窗口绕组排布 & 内部温度场 T(r,z)' : '2D 窗口绕组排布 & 气隙涡流热源');
+    var titleTxt = mode === 'CAD'
+      ? '2D 窗口绕组结构与窗口利用率剖面 (1:1 实际匝数)'
+      : (mode === 'H' ? '2D 窗口磁场 |H(r,z)| 平滑云图与气隙边缘漏磁'
+        : (mode === 'T' ? '2D 窗口内部稳态温度场 T(r,z) 云图' : '2D 铜导体内部气隙涡流热源密度'));
     ctx.fillText(titleTxt, 12, 8);
 
-    // Visual Window Fill Bar directly under title
     var barX = 12, barY = 26, barW = W - 24, barH = 16;
     var kuPct = sol.ku * 100;
     var envPct = Math.min((rCursor / Math.max(core.hw, 1)) * 100, 130);
     ctx.fillStyle = T.isLight ? '#cbd5e1' : '#1e293b';
     ctx.fillRect(barX, barY, barW, barH);
-    // Envelope fill bar (translucent)
     ctx.fillStyle = remainMm < 0 ? 'rgba(239, 68, 68, 0.45)' : 'rgba(56, 189, 248, 0.30)';
     ctx.fillRect(barX, barY, Math.min(envPct / 100, 1) * barW, barH);
-    // Pure copper Ku bar (solid)
     ctx.fillStyle = sol.fillWarn ? '#ef4444' : (kuPct > 40 ? '#f59e0b' : '#10b981');
     ctx.fillRect(barX, barY, Math.min(kuPct / 100, 1) * barW, barH);
     ctx.strokeStyle = 'rgba(148,163,184,0.45)';
@@ -1155,18 +1629,17 @@
     ctx.font = '700 10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     ctx.fillText(
-      '铜填充 Ku=' + kuPct.toFixed(1) + '% (' + (wPri.totalCuAreaMm2 + (wSec ? wSec.totalCuAreaMm2 : 0)).toFixed(1) + '/' + core.aw.toFixed(0) + 'mm²) · 径向占窗 ' + envPct.toFixed(0) + '%',
+      '纯铜填充 Ku=' + kuPct.toFixed(1) + '% (' + (wPri.totalCuAreaMm2 + (wSec ? wSec.totalCuAreaMm2 : 0)).toFixed(1) + '/' + core.aw.toFixed(0) + 'mm²) · 径向占窗 ' + envPct.toFixed(0) + '%',
       barX + 6, barY + barH * 0.5
     );
 
-    // Core labels
     ctx.fillStyle = '#ffffff';
     ctx.font = '700 10px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('中柱', pad.left + legW * 0.5, winY + 13);
     ctx.fillText('外柱', winX + winW + outW * 0.5, winY + 13);
 
-    // Millimeter ruler ticks along bottom radial axis (0 .. hw mm)
+    // Millimeter ruler along bottom radial axis
     ctx.fillStyle = T.text;
     ctx.font = '9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
@@ -1175,30 +1648,32 @@
       ctx.fillText(((core.hw * rt) / 4).toFixed(1), rxTick, winY + winH + yokeH + 4);
     }
     ctx.textAlign = 'left';
-    ctx.fillText('r (mm) · 避让=' + (params.gapStandoffMm || 1.5).toFixed(1) + 'mm · 窗高 bw=' + core.bw.toFixed(1) + 'mm · ⊕ 热点', pad.left, H - 15);
+    ctx.fillText('径向 r (mm) · 窗高 bw=' + core.bw.toFixed(1) + 'mm · 窗宽 hw=' + core.hw.toFixed(1) + 'mm', pad.left, H - 15);
 
-    // Right colorbar
-    var cbX = W - 48, cbY = winY, cbW = 12, cbH = winH;
-    for (var yi = 0; yi < cbH; yi++) {
-      var fr = 1 - yi / cbH;
-      var cc = mode === 'H' ? fieldColorRgb(fr) : thermalColorRgb(fr);
-      ctx.fillStyle = rgbStr(cc, 1, 1);
-      ctx.fillRect(cbX, cbY + yi, cbW, 1.5);
+    if (showBar) {
+      var cbX = W - 48, cbY = winY, cbW = 12, cbH = winH;
+      for (var yi = 0; yi < cbH; yi++) {
+        var fr = 1 - yi / cbH;
+        var cc = mode === 'H' ? fieldColorRgb(fr) : thermalColorRgb(fr);
+        ctx.fillStyle = rgbStr(cc, 1, 1);
+        ctx.fillRect(cbX, cbY + yi, cbW, 1.5);
+      }
+      ctx.strokeStyle = T.text;
+      ctx.strokeRect(cbX, cbY, cbW, cbH);
+      ctx.fillStyle = T.textStrong;
+      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      var topStr = mode === 'T' ? th.tHotspot.toFixed(0) + '°C' : (mode === 'H' ? (f2d.maxH / 1e3).toFixed(1) + 'k' : f2d.maxPdens.toFixed(1));
+      var botStr = mode === 'T' ? th.tAmb.toFixed(0) + '°C' : '0';
+      ctx.fillText(topStr, cbX + cbW + 4, cbY + 5);
+      ctx.fillText(botStr, cbX + cbW + 4, cbY + cbH - 4);
+      ctx.textAlign = 'center';
+      ctx.fillText(mode === 'T' ? '°C' : (mode === 'H' ? 'A/m' : 'W/cm³'), cbX + cbW * 0.5, cbY - 10);
     }
-    ctx.strokeStyle = T.text;
-    ctx.strokeRect(cbX, cbY, cbW, cbH);
-    ctx.fillStyle = T.textStrong;
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    var topStr = mode === 'T' ? th.tHotspot.toFixed(0) + '°C' : (mode === 'H' ? (f2d.maxH / 1e3).toFixed(1) + 'k' : f2d.maxPdens.toFixed(1));
-    var botStr = mode === 'T' ? th.tAmb.toFixed(0) + '°C' : '0';
-    ctx.fillText(topStr, cbX + cbW + 4, cbY + 5);
-    ctx.fillText(botStr, cbX + cbW + 4, cbY + cbH - 4);
-    ctx.textAlign = 'center';
-    ctx.fillText(mode === 'T' ? '°C' : (mode === 'H' ? 'A/m' : 'W/cm³'), cbX + cbW * 0.5, cbY - 10);
   }
 
   DABCyclo.Mag3D = {
+    computeTurnLayout: computeTurnLayout,
     render3DView: render3DView,
     renderWindowCrossSection: renderWindowCrossSection
   };

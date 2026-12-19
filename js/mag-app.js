@@ -24,7 +24,7 @@
       animT: 0,
       importedMesh: null
     },
-    map2DMode: 'H',       // 'H' | 'T' | 'P'
+    map2DMode: 'CAD',     // 'CAD' | 'H' | 'T' | 'P'
     rafId: null,
     lastTs: 0
   };
@@ -402,10 +402,29 @@
     }
   }
 
+  function update2DLegendText() {
+    var el = $('mag-2d-legend-bar');
+    if (!el || !state.params) return;
+    var standStr = (state.params.gapStandoffMm || 1.5).toFixed(1) + ' mm';
+    var baseGapTip = '<strong>① 中柱与线圈间空隙 (' + standStr + ')</strong> = 骨架筒壁 + 气隙避让垫层，用于隔开气隙处向外弧形扩散的强边缘漏磁，大幅抑制内层铜线涡流发热（可在「绕组与气隙」页调节避让距离）；';
+    var modeTip = '';
+    if (state.map2DMode === 'CAD') {
+      modeTip = '<strong>② 当前为纯结构剖面图</strong>：直接按真实毫米比例显示每一匝铜线、气隙位置、黄色虚线边缘漏磁范围与顶部窗口利用率进度条（不含云图底色）。';
+    } else if (state.map2DMode === 'H') {
+      modeTip = '<strong>② 当前为平滑磁场云图 |H(r,z)|</strong>：背景连续色带表示窗口内磁场强度（深蓝弱 → 青绿中 → 黄红强），气隙口附近的黄红色亮斑即向外扩散的边缘漏磁集中区。';
+    } else if (state.map2DMode === 'T') {
+      modeTip = '<strong>② 当前为内部温度云图 T(r,z)</strong>：连续色带表示稳态温度分布（蓝低 → 橙高 → 亮黄为最热点 ⊕），可直观观察气隙涡流或铁芯中柱温升集中位置。';
+    } else {
+      modeTip = '<strong>② 当前为铜内涡流热源图</strong>：仅对铜导体内部着色，显示气隙边缘漏磁在导线内部激发的局部涡流发热密度 (W/cm³)，越靠近气隙越亮。';
+    }
+    el.innerHTML = baseGapTip + ' ' + modeTip;
+  }
+
   function renderAll() {
     if (!state.sol) return;
     updateKpis();
     updateHeaderStatusPill();
+    update2DLegendText();
     Mag3D.render3DView($('mag-canvas-3d'), state.sol, state.params, state.view3D);
     Mag3D.renderWindowCrossSection($('mag-canvas-2d'), state.sol, state.params, state.map2DMode);
     MagVis.renderWaveFluxChart($('mag-canvas-wave'), state.sol);
@@ -839,6 +858,7 @@
         btn.addEventListener('click', function () {
           state.map2DMode = btn.getAttribute('data-mag-2d-mode');
           for (var j = 0; j < m2Btns.length; j++) m2Btns[j].classList.toggle('active', m2Btns[j] === btn);
+          update2DLegendText();
           Mag3D.renderWindowCrossSection($('mag-canvas-2d'), state.sol, state.params, state.map2DMode);
         });
       })(m2Btns[i]);
