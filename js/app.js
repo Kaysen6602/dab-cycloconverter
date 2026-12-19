@@ -3,7 +3,9 @@
 
   var DABCyclo = global.DABCyclo = global.DABCyclo || {};
   var _initHash = (global.location && global.location.hash) || '';
-  DABCyclo.activeBranch = _initHash === '#buckboost' ? 'buckboost' : (_initHash === '#cascade' ? 'cascade' : 'dab');
+  DABCyclo.activeBranch = _initHash === '#buckboost' ? 'buckboost'
+    : (_initHash === '#cascade' ? 'cascade'
+      : (_initHash === '#magnetics' ? 'magnetics' : 'dab'));
   DABCyclo.AppModalHooks = DABCyclo.AppModalHooks || { onMosImport: null, onCoreMaterial: null };
   var Presets = DABCyclo.Presets;
   var Physics = DABCyclo.Physics;
@@ -1570,6 +1572,13 @@
       getParams: function () {
         return Presets.cloneObj(state.params);
       },
+      getLiveSnapshot: function () {
+        return {
+          params: Presets.cloneObj(state.params),
+          cycle: state.cycle,
+          lineResult: state.lineResult
+        };
+      },
       applyExternalParams: function (nextParams) {
         if (!nextParams) return;
         state.params = Presets.cloneObj(nextParams);
@@ -2589,6 +2598,8 @@
         DABCyclo.BBApp.redraw();
       } else if (DABCyclo.activeBranch === 'cascade' && DABCyclo.SysApp && DABCyclo.SysApp.redraw) {
         DABCyclo.SysApp.redraw();
+      } else if (DABCyclo.activeBranch === 'magnetics' && DABCyclo.MagApp && DABCyclo.MagApp.redraw) {
+        DABCyclo.MagApp.redraw();
       } else {
         renderAll(false);
       }
@@ -2602,6 +2613,10 @@
         DABCyclo.SysApp.exportJson();
         return;
       }
+      if (DABCyclo.activeBranch === 'magnetics' && DABCyclo.MagApp && DABCyclo.MagApp.exportJson) {
+        DABCyclo.MagApp.exportJson();
+        return;
+      }
       exportReportJson();
     });
     $('btn-formulas').addEventListener('click', function () {
@@ -2611,6 +2626,10 @@
       }
       if (DABCyclo.activeBranch === 'cascade' && $('sys-formula-modal')) {
         $('sys-formula-modal').classList.remove('hidden');
+        return;
+      }
+      if (DABCyclo.activeBranch === 'magnetics' && $('mag-formula-modal')) {
+        $('mag-formula-modal').classList.remove('hidden');
         return;
       }
       $('formula-modal').classList.remove('hidden');
@@ -2685,6 +2704,8 @@
         DABCyclo.BBApp.redraw();
       } else if (DABCyclo.activeBranch === 'cascade' && DABCyclo.SysApp && DABCyclo.SysApp.redraw) {
         DABCyclo.SysApp.redraw();
+      } else if (DABCyclo.activeBranch === 'magnetics' && DABCyclo.MagApp && DABCyclo.MagApp.redraw) {
+        DABCyclo.MagApp.redraw();
       } else {
         applyTopoHeight(state.topoHeight, false);
         renderAll(false);

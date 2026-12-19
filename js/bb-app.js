@@ -29,6 +29,12 @@
     sub: '双向级联能量流 · 中间母线 Vbus*、两级频率、内外移相角、磁件协同设计与全景损耗优化'
   };
 
+  var MAG_BRAND = {
+    badge: 'MAG',
+    title: '高频磁件设计与 3D 场热仿真平台',
+    sub: 'PQ/EE/ETD/RM/扁平/环形磁芯 · 3D 磁场/电流/温升热点 · 分段气隙边缘涡流 · 拓扑波形导入与效率/成本双寻优'
+  };
+
   var state = {
     activePresetId: 'bb_4kw_boost_4ph_tolt',
     params: null,
@@ -81,36 +87,41 @@
   }
 
   function switchBranch(branch) {
-    var mode = (branch === 'buckboost' || branch === 'cascade') ? branch : 'dab';
+    var mode = (branch === 'buckboost' || branch === 'cascade' || branch === 'magnetics') ? branch : 'dab';
     var isDab = mode === 'dab';
     var isBB = mode === 'buckboost';
     var isSys = mode === 'cascade';
+    var isMag = mode === 'magnetics';
     DABCyclo.activeBranch = mode;
 
     if ($('branch-btn-dab')) $('branch-btn-dab').classList.toggle('active', isDab);
     if ($('branch-btn-bb')) $('branch-btn-bb').classList.toggle('active', isBB);
     if ($('branch-btn-sys')) $('branch-btn-sys').classList.toggle('active', isSys);
+    if ($('branch-btn-mag')) $('branch-btn-mag').classList.toggle('active', isMag);
 
     if ($('workspace-dab')) $('workspace-dab').classList.toggle('hidden', !isDab);
     if ($('workspace-bb')) $('workspace-bb').classList.toggle('hidden', !isBB);
     if ($('workspace-sys')) $('workspace-sys').classList.toggle('hidden', !isSys);
+    if ($('workspace-mag')) $('workspace-mag').classList.toggle('hidden', !isMag);
 
     if ($('preset-strip')) $('preset-strip').classList.toggle('hidden', !isDab);
     if ($('bb-preset-strip')) $('bb-preset-strip').classList.toggle('hidden', !isBB);
     if ($('sys-preset-strip')) $('sys-preset-strip').classList.toggle('hidden', !isSys);
+    if ($('mag-preset-strip')) $('mag-preset-strip').classList.toggle('hidden', !isMag);
 
-    var b = isSys ? SYS_BRAND : (isBB ? BB_BRAND : DAB_BRAND);
+    var b = isMag ? MAG_BRAND : (isSys ? SYS_BRAND : (isBB ? BB_BRAND : DAB_BRAND));
     if ($('main-brand-badge')) {
       $('main-brand-badge').textContent = b.badge;
       $('main-brand-badge').classList.toggle('bb-badge', isBB);
       $('main-brand-badge').classList.toggle('sys-badge', isSys);
+      $('main-brand-badge').classList.toggle('mag-badge', isMag);
     }
     if ($('main-brand-title')) $('main-brand-title').textContent = b.title;
     if ($('main-brand-sub')) $('main-brand-sub').textContent = b.sub;
 
     try {
       if (global.history && global.history.replaceState) {
-        global.history.replaceState(null, '', isSys ? '#cascade' : (isBB ? '#buckboost' : '#dab'));
+        global.history.replaceState(null, '', isMag ? '#magnetics' : (isSys ? '#cascade' : (isBB ? '#buckboost' : '#dab')));
       }
     } catch (e) { /* ignore */ }
 
@@ -125,6 +136,8 @@
       updateHeaderStatusPill();
     } else if (isSys) {
       if (DABCyclo.SysApp && DABCyclo.SysApp.onActivate) DABCyclo.SysApp.onActivate();
+    } else if (isMag) {
+      if (DABCyclo.MagApp && DABCyclo.MagApp.onActivate) DABCyclo.MagApp.onActivate();
     } else {
       if (DABCyclo.DABApp && DABCyclo.DABApp.redraw) DABCyclo.DABApp.redraw();
     }
@@ -1256,6 +1269,8 @@
 
     if (DABCyclo.activeBranch === 'buckboost') {
       switchBranch('buckboost');
+    } else if (DABCyclo.activeBranch === 'magnetics') {
+      switchBranch('magnetics');
     }
   }
 
@@ -1263,6 +1278,12 @@
     switchBranch: switchBranch,
     getParams: function () {
       return BBPresets.cloneObj(state.params);
+    },
+    getLiveSnapshot: function () {
+      return {
+        params: BBPresets.cloneObj(state.params),
+        sol: state.sol
+      };
     },
     applyExternalParams: function (nextParams) {
       if (!nextParams) return;

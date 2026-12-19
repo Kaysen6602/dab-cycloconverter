@@ -21,11 +21,13 @@
       <button class="branch-btn active" id="branch-btn-dab" type="button">DAB 周波变换器</button>
       <button class="branch-btn" id="branch-btn-bb" type="button">双向交错 Buck / Boost</button>
       <button class="branch-btn" id="branch-btn-sys" type="button">★ 两级级联系统寻优</button>
+      <button class="branch-btn" id="branch-btn-mag" type="button">🧲 磁件 3D 场热设计</button>
     </div>
 
     <div class="preset-strip" id="preset-strip"></div>
     <div class="preset-strip hidden" id="bb-preset-strip"></div>
     <div class="preset-strip hidden" id="sys-preset-strip"></div>
+    <div class="preset-strip hidden" id="mag-preset-strip"></div>
 
     <div class="header-actions">
       <span class="status-pill" id="op-status-pill">正常运行 · ZVS</span>
@@ -2382,6 +2384,315 @@
     </main>
   </div>
 
+  <!-- Page 4: High-Frequency Magnetics Design & 3D Field/Thermal Studio -->
+  <div class="workspace-layout hidden" id="workspace-mag">
+    <aside class="sidebar">
+      <div class="sidebar-tabs">
+        <button class="sidebar-tab-btn active" data-mag-side-tab="core" type="button">波形与磁芯</button>
+        <button class="sidebar-tab-btn" data-mag-side-tab="wind" type="button">绕组与气隙</button>
+        <button class="sidebar-tab-btn" data-mag-side-tab="therm" type="button">散热与寻优</button>
+      </div>
+
+      <!-- Mag Tab 1: Excitation Waveform Import & Core Selection -->
+      <div class="sidebar-scroll" id="mag-side-pane-core">
+        <div class="param-group">
+          <div class="param-group-title">磁件类型与拓扑电流波形导入</div>
+          <div class="seg-control" style="margin-bottom:8px;">
+            <button class="seg-btn active" id="mag-type-ind" type="button">储能/谐振电感</button>
+            <button class="seg-btn" id="mag-type-tr" type="button">高频隔离变压器</button>
+          </div>
+          <div class="mag-import-grid">
+            <button type="button" class="mag-import-btn" id="mag-btn-imp-bb">⬇ 从 Buck/Boost 分页导入电感电流 iL(t)</button>
+            <button type="button" class="mag-import-btn" id="mag-btn-imp-dab-tr">⬇ 从 DAB 周波分页导入主变 Tr 波形</button>
+            <button type="button" class="mag-import-btn" id="mag-btn-imp-dab-lr">⬇ 从 DAB 周波分页导入谐振电感 Lr 波形</button>
+          </div>
+          <div class="opt-banner" id="mag-wave-source-badge" style="margin-top:8px;">内置三角波 (Buck/Boost CCM 典型)</div>
+
+          <div class="mag-grid-2" style="margin-top:8px;">
+            <label class="mag-cell"><span>开关频率 fs (kHz)</span><input class="param-num" id="mag-num-fs" type="number" min="10" max="500" step="5" value="100"></label>
+            <label class="mag-cell"><span>目标感量 L (µH)</span><input class="param-num" id="mag-num-targetl" type="number" min="0.2" max="2000" step="0.1" value="4.7"></label>
+          </div>
+          <div class="mag-grid-2" id="mag-ind-excit-row" style="margin-top:6px;">
+            <label class="mag-cell"><span>直流偏置 Idc (A)</span><input class="param-num" id="mag-num-idc" type="number" min="0" max="300" step="1" value="52.1"></label>
+            <label class="mag-cell"><span>峰峰纹波 ΔI (A)</span><input class="param-num" id="mag-num-di" type="number" min="0.5" max="300" step="1" value="25.2"></label>
+            <label class="mag-cell"><span>占空比 D (%)</span><input class="param-num" id="mag-num-duty" type="number" min="5" max="95" step="1" value="38.4"></label>
+          </div>
+          <div class="mag-grid-2 hidden" id="mag-tr-excit-row" style="margin-top:6px;">
+            <label class="mag-cell"><span>原边 RMS (A)</span><input class="param-num" id="mag-num-irms-p" type="number" min="0.5" max="300" step="1" value="72.0"></label>
+            <label class="mag-cell"><span>副边 RMS (A)</span><input class="param-num" id="mag-num-irms-s" type="number" min="0.5" max="150" step="0.5" value="18.0"></label>
+            <label class="mag-cell"><span>原边励磁电压 (V)</span><input class="param-num" id="mag-num-vpri" type="number" min="10" max="1000" step="1" value="70.0"></label>
+          </div>
+        </div>
+
+        <div class="param-group">
+          <div class="param-group-title">标准磁芯形状与磁性材料</div>
+          <div class="param-row">
+            <span class="param-label" style="display:block; margin-bottom:4px;">标准磁芯型号 (PQ / EE / ETD / RM / 扁平 / 环形)</span>
+            <select class="param-select" id="mag-sel-core" style="width:100%;"></select>
+          </div>
+          <div class="mag-grid-2" style="margin-top:6px;">
+            <label class="mag-cell"><span>材料大类</span><select class="param-select" id="mag-sel-mat-cat"></select></label>
+            <label class="mag-cell"><span>磁材厂家</span><select class="param-select" id="mag-sel-mat-vendor"></select></label>
+            <label class="mag-cell" style="grid-column:span 2;"><span>牌号 (Steinmetz 库同步)</span><select class="param-select" id="mag-sel-mat-grade"></select></label>
+            <label class="mag-cell"><span>初始磁导率 μr</span><input class="param-num" id="mag-num-mur" type="number" min="10" max="50000" step="10" value="2600"></label>
+            <label class="mag-cell"><span>饱和磁密 Bsat (T)</span><input class="param-num" id="mag-num-bsat" type="number" min="0.15" max="2.2" step="0.02" value="0.41"></label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mag Tab 2: Winding Design & Multi-Segment Air Gap -->
+      <div class="sidebar-scroll hidden" id="mag-side-pane-wind">
+        <div class="param-group">
+          <div class="param-group-title">气隙与分段分布气隙配置</div>
+          <label class="checkbox-line" style="margin-bottom:8px;">
+            <input type="checkbox" id="mag-chk-autogap" checked>
+            <span>按目标感量 L 自动反推总气隙 (含边缘系数 Ff)</span>
+          </label>
+          <div class="mag-grid-2">
+            <label class="mag-cell"><span>总气隙 lg (mm)</span><input class="param-num" id="mag-num-gap" type="number" min="0" max="15" step="0.05" value="1.85"></label>
+            <label class="mag-cell"><span>分段气隙段数</span>
+              <select class="param-select" id="mag-sel-ngaps">
+                <option value="1">1 段 (集中气隙)</option>
+                <option value="2">2 段分布气隙</option>
+                <option value="3" selected>3 段分布气隙</option>
+                <option value="4">4 段分布气隙</option>
+                <option value="6">6 段分布气隙</option>
+                <option value="8">8 段分布气隙</option>
+              </select>
+            </label>
+            <label class="mag-cell"><span>气隙位置</span>
+              <select class="param-select" id="mag-sel-gaploc">
+                <option value="center" selected>仅中心柱气隙</option>
+                <option value="all">中柱 + 外柱齐磨</option>
+              </select>
+            </label>
+            <label class="mag-cell"><span>铜线避让气隙 (mm)</span><input class="param-num" id="mag-num-standoff" type="number" min="0.3" max="6" step="0.1" value="1.6"></label>
+          </div>
+        </div>
+
+        <div class="param-group">
+          <div class="param-group-title">原边 / 电感绕组设计</div>
+          <div class="mag-grid-2">
+            <label class="mag-cell"><span>匝数 Np</span><input class="param-num" id="mag-num-np" type="number" min="1" max="120" step="1" value="6"></label>
+            <label class="mag-cell"><span>线材类型</span>
+              <select class="param-select" id="mag-sel-wire-p">
+                <option value="flat" selected>扁铜线 / 利立绕</option>
+                <option value="litz">高频利兹线 Litz</option>
+                <option value="foil">宽铜箔 Foil</option>
+                <option value="round">圆漆包线</option>
+                <option value="pcb">PCB 平面绕组</option>
+              </select>
+            </label>
+            <label class="mag-cell"><span>线径/铜厚 (mm)</span><input class="param-num" id="mag-num-dim-p" type="number" min="0.035" max="6" step="0.05" value="1.0"></label>
+            <label class="mag-cell" id="mag-cell-wid-p"><span>线宽/箔宽 (mm)</span><input class="param-num" id="mag-num-wid-p" type="number" min="1" max="50" step="0.5" value="9.5"></label>
+            <label class="mag-cell hidden" id="mag-cell-litz-p"><span>利兹股数</span><input class="param-num" id="mag-num-litz-p" type="number" min="20" max="3000" step="20" value="400"></label>
+            <label class="mag-cell"><span>并联股/层数</span><input class="param-num" id="mag-num-npar-p" type="number" min="1" max="8" step="1" value="1"></label>
+          </div>
+
+          <div id="mag-sec-winding-box" class="hidden" style="margin-top:10px; padding-top:8px; border-top:1px solid var(--border);">
+            <div class="param-group-title">副边绕组与交错三明治结构</div>
+            <div class="mag-grid-2">
+              <label class="mag-cell"><span>副边匝数 Ns</span><input class="param-num" id="mag-num-ns" type="number" min="1" max="200" step="1" value="16"></label>
+              <label class="mag-cell"><span>交错结构</span>
+                <select class="param-select" id="mag-sel-interleave">
+                  <option value="PS">P-S 非交错</option>
+                  <option value="PSP" selected>P-S-P 三明治</option>
+                  <option value="PSPSP">P-S-P-S-P 深度交错</option>
+                </select>
+              </label>
+              <label class="mag-cell"><span>副边线材</span>
+                <select class="param-select" id="mag-sel-wire-s">
+                  <option value="litz" selected>利兹线 Litz</option>
+                  <option value="round">圆漆包线</option>
+                  <option value="flat">扁铜线</option>
+                  <option value="foil">铜箔</option>
+                </select>
+              </label>
+              <label class="mag-cell"><span>副边单股径 (mm)</span><input class="param-num" id="mag-num-dim-s" type="number" min="0.04" max="3" step="0.02" value="0.10"></label>
+              <label class="mag-cell"><span>副边利兹股数</span><input class="param-num" id="mag-num-litz-s" type="number" min="20" max="2000" step="20" value="360"></label>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mag Tab 3: Cooling & Multi-Objective Optimizer -->
+      <div class="sidebar-scroll hidden" id="mag-side-pane-therm">
+        <div class="param-group">
+          <div class="param-group-title">热边界与散热条件</div>
+          <div class="mag-grid-2">
+            <label class="mag-cell" style="grid-column:span 2;"><span>散热方式</span>
+              <select class="param-select" id="mag-sel-cooling">
+                <option value="forced" selected>强制风冷 (Forced Air)</option>
+                <option value="natural">自然对流 (Natural)</option>
+                <option value="coldplate">导热垫 + 底冷板 (Cold Plate)</option>
+              </select>
+            </label>
+            <label class="mag-cell" id="mag-cell-airv"><span>风速 (m/s)</span><input class="param-num" id="mag-num-airv" type="number" min="0.2" max="10" step="0.2" value="2.0"></label>
+            <label class="mag-cell hidden" id="mag-cell-rthc"><span>导热垫热阻 (°C/W)</span><input class="param-num" id="mag-num-rthc" type="number" min="0.1" max="3" step="0.05" value="0.45"></label>
+            <label class="mag-cell"><span>环境/冷板 Tamb (°C)</span><input class="param-num" id="mag-num-tamb" type="number" min="15" max="85" step="5" value="45"></label>
+          </div>
+        </div>
+
+        <div class="param-group">
+          <div class="param-group-title">寻优约束与全局寻优执行</div>
+          <div class="mag-grid-2" style="margin-bottom:8px;">
+            <label class="mag-cell"><span>热点上限 Thot (°C)</span><input class="param-num" id="mag-num-maxt" type="number" min="70" max="150" step="5" value="115"></label>
+            <label class="mag-cell"><span>窗口填充上限 (%)</span><input class="param-num" id="mag-num-maxku" type="number" min="25" max="65" step="2" value="48"></label>
+          </div>
+          <button class="sys-opt-btn" id="mag-btn-run-opt" type="button">★ 执行磁件全局寻优 (效率最优 + 成本最优)</button>
+          <button class="btn-outline" id="mag-btn-writeback" type="button" style="width:100%; margin-top:8px;">↗ 将当前磁件参数写回对应拓扑分页</button>
+          <div class="sys-progress-text" id="mag-sync-status">可从 DAB / Buck/Boost 导入实测电流波形并写回优化结果</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Magnetics 3D Studio Content -->
+    <main class="main-content">
+      <section class="sys-action-bar">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <strong style="font-size:13px;" id="mag-opt-summary">正在准备高频磁件 3D 场热仿真与帕累托寻优...</strong>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn-primary" id="mag-btn-run-opt-top" type="button">★ 刷新效率最优 &amp; 成本最优方案</button>
+        </div>
+      </section>
+
+      <!-- 6 Magnetics KPI Cards -->
+      <section class="kpi-strip">
+        <div class="kpi-card">
+          <div class="kpi-label">磁件总损耗 Ptot</div>
+          <div class="kpi-value" id="mag-kpi-loss">-- W</div>
+          <div class="kpi-sub" id="mag-kpi-loss-sub">铁损 --W · 铜损 --W · 边缘 --W</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">最热点温度 Thot</div>
+          <div class="kpi-value" id="mag-kpi-temp">-- °C</div>
+          <div class="kpi-sub" id="mag-kpi-temp-sub">温升 +--K · 热点定位</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">峰值磁密 Bpk</div>
+          <div class="kpi-value" id="mag-kpi-bpk">-- mT</div>
+          <div class="kpi-sub" id="mag-kpi-bpk-sub">Bsat --mT · ΔB=--mT</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">核算感量与气隙</div>
+          <div class="kpi-value" id="mag-kpi-ind">-- µH</div>
+          <div class="kpi-sub" id="mag-kpi-ind-sub">气隙 --mm · Ff=--</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">窗口填充与电流密度</div>
+          <div class="kpi-value" id="mag-kpi-ku">--%</div>
+          <div class="kpi-sub" id="mag-kpi-ku-sub">J=-- A/mm² · FR=--</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">预估单颗 BOM 成本</div>
+          <div class="kpi-value" id="mag-kpi-cost">¥--</div>
+          <div class="kpi-sub" id="mag-kpi-cost-sub">体积 -- cm³ · 质量 -- g</div>
+        </div>
+      </section>
+
+      <div class="diag-stress-strip" id="mag-diag-strip"></div>
+
+      <!-- Card 1: Interactive 3D Magnetic Core/Field/Current/Thermal Model + 2D Window Cross-Section -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">3D 磁芯几何、磁场/电流/发热热点模型 与 2D 窗口剖面场分布</h2>
+          <div class="card-controls" style="gap:6px;">
+            <div class="tab-bar">
+              <button class="tab-btn active" data-mag-3d-mode="thermal" type="button">🔥 3D 温度场热点</button>
+              <button class="tab-btn" data-mag-3d-mode="flux" type="button">🧲 3D 磁场与气隙边缘</button>
+              <button class="tab-btn" data-mag-3d-mode="current" type="button">⚡ 3D 电流与涡流</button>
+              <button class="tab-btn" data-mag-3d-mode="cad" type="button">🧱 结构与气隙</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="mag-3d-toolbar">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span style="font-size:11.5px; color:var(--text-muted);">剖切视图 (透视内部气隙/热点):</span>
+            <input type="range" id="mag-rng-cutaway" min="0" max="1" step="0.05" value="0.45" style="width:120px;">
+            <strong id="mag-lbl-cutaway" style="font-size:11.5px; font-family:var(--font-mono);">45%</strong>
+            <button type="button" class="btn-mini" id="mag-btn-cam-iso">等轴测</button>
+            <button type="button" class="btn-mini" id="mag-btn-cam-front">正视图</button>
+            <button type="button" class="btn-mini" id="mag-btn-cam-top">俯视图</button>
+            <button type="button" class="btn-mini" id="mag-btn-spin">自动旋转</button>
+          </div>
+          <div class="tab-bar">
+            <button class="tab-btn active" data-mag-2d-mode="H" type="button">2D |H| 磁场</button>
+            <button class="tab-btn" data-mag-2d-mode="T" type="button">2D 温度场</button>
+            <button class="tab-btn" data-mag-2d-mode="P" type="button">2D 气隙涡流热源</button>
+          </div>
+        </div>
+
+        <div class="mag-3d-grid">
+          <div class="canvas-box">
+            <canvas id="mag-canvas-3d" class="mag-canvas-3d"></canvas>
+          </div>
+          <div class="canvas-box">
+            <canvas id="mag-canvas-2d" class="mag-canvas-2d"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- Card 2: Waveforms, Harmonics, Loss Breakdown & Thermal Nodes -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">导入电流与磁密波形、谐波频谱 (Dowell FR) 与损耗/温度节点全景分布</h2>
+        </div>
+        <div class="sys-dual-grid" style="margin-bottom:10px;">
+          <div class="canvas-box"><canvas id="mag-canvas-wave" class="sys-canvas-chart"></canvas></div>
+          <div class="canvas-box"><canvas id="mag-canvas-harm" class="sys-canvas-chart"></canvas></div>
+        </div>
+        <div class="sys-dual-grid">
+          <div class="loss-chart-box">
+            <div class="loss-chart-title">磁件分项损耗构成占比 (iGSE 铁损 / DC 偏置 / 铜损 / 气隙边缘涡流)</div>
+            <canvas id="mag-canvas-donut" class="canvas-loss"></canvas>
+          </div>
+          <div class="loss-chart-box">
+            <div class="loss-chart-title">多节点内部温度分布与温升热图 (°C)</div>
+            <canvas id="mag-canvas-thermal" class="canvas-loss"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- Card 3: Complete Step-by-Step Loss Calculation Process -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">详细磁件损耗计算过程与工程公式实时数值代入</h2>
+        </div>
+        <div class="mag-calc-steps" id="mag-calc-steps"></div>
+      </section>
+
+      <!-- Card 4: Multi-Objective Optimal Design Reference (Efficiency-Optimal & Cost-Optimal) -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">磁件多目标最优设计参考：效率最优 · 成本最优 · 综合帕累托前沿</h2>
+        </div>
+        <div class="sys-design-grid" id="mag-opt-cards" style="margin-bottom:12px;"></div>
+        <div class="canvas-box" style="margin-bottom:12px;">
+          <canvas id="mag-canvas-pareto" class="mag-canvas-pareto"></canvas>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>推荐标签</th>
+                <th>磁芯与材料</th>
+                <th>匝数与绕组方案</th>
+                <th>气隙方案</th>
+                <th>总损耗 (铁+铜)</th>
+                <th>热点温度 · Bpk</th>
+                <th>预估成本</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="mag-opt-table-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
   <!-- Engineering Formulas Modal -->
   <div class="modal-backdrop hidden" id="formula-modal">
     <div class="modal-box">
@@ -2489,6 +2800,35 @@ min_{Vbus, Nph, pkg, fs1, L1, mod2, fs2, n, Lr/Cr} [ Ploss,1 + PCbus + Ploss,2 +
     </div>
   </div>
 
+  <!-- Magnetics 3D Studio Formulas Modal -->
+  <div class="modal-backdrop hidden" id="mag-formula-modal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 style="margin:0; font-size:15px;">高频磁件 3D 场热建模、分段气隙与双目标寻优公式说明</h3>
+        <button class="btn-outline" id="mag-btn-close-modal" type="button">关闭</button>
+      </div>
+      <div class="formula-block">
+        <h4>1. 分段分布气隙磁阻与 McLyman 边缘扩散系数</h4>
+        <div class="formula-code">lg,sub = lg,tot / K ,  Ff = 1 + (lg,sub / √Ae) · ln(2·bw / lg,sub)
+L = N² / [ le/(μ0·μeff·Ae) + lg,tot / (μ0·Ae·Ff) ]</div>
+      </div>
+      <div class="formula-block">
+        <h4>2. 时域任意波形 iGSE 铁损与直流偏置修正</h4>
+        <div class="formula-code">Pv = (1/T) · ∫ ki · |dB/dt|^α · (ΔB)^(β−α) dt ,  Pcore = Ve · Pv · fT(Tcore) · [1 + 0.72·(Bdc/Bsat)^1.85]</div>
+      </div>
+      <div class="formula-block">
+        <h4>3. 谐波逐次 Dowell 绕组铜损与 2D 气隙边缘涡流积分</h4>
+        <div class="formula-code">Pcu = Idc²·Rdc(T) + Σ_{h=1..16} Ih²·Rdc(T)·FR,h(ξh, meff)
+Pfringe = ∭ (π²·d_eff² / 24ρ) · (ω_eff · μ0 · H_fringe(r,z))² dV</div>
+      </div>
+      <div class="formula-block">
+        <h4>4. 耦合热网络迭代与效率/成本帕累托双寻优</h4>
+        <div class="formula-code">Thot = max(Tcore,center, Twind,inner + Pfringe·Rth,spot) ≤ Tmax ,  Bpk ≤ 0.85·Bsat ,  Ku ≤ Ku,max
+min Ptot (效率最优)   vs   min BOM_Cost (成本最优)   vs   Pareto Knee (综合最优)</div>
+      </div>
+    </div>
+  </div>
+
   <!-- Custom Core Material Modal -->
   <div class="modal-backdrop hidden" id="core-material-modal">
     <div class="modal-box" style="max-width:480px;">
@@ -2586,5 +2926,10 @@ min_{Vbus, Nph, pkg, fs1, L1, mod2, fs2, n, Lr/Cr} [ Ploss,1 + PCbus + Ploss,2 +
   <script src="js/sys-optimizer.js"></script>
   <script src="js/sys-visuals.js"></script>
   <script src="js/sys-app.js"></script>
+  <script src="js/mag-catalog.js"></script>
+  <script src="js/mag-physics.js"></script>
+  <script src="js/mag-3d.js"></script>
+  <script src="js/mag-visuals.js"></script>
+  <script src="js/mag-app.js"></script>
 </body>
 </html>

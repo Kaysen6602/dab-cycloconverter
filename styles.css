@@ -2378,3 +2378,124 @@ tr.sweep-best-row {
   align-items: center;
   flex-wrap: wrap;
 }
+
+/* ==================== Magnetics 3D Design Studio ==================== */
+.brand-badge.mag-badge {
+  background: linear-gradient(135deg, #f59e0b, #ef4444);
+}
+
+.mag-3d-grid {
+  display: grid;
+  grid-template-columns: 1.32fr 1fr;
+  gap: 10px;
+}
+
+@media (max-width: 1120px) {
+  .mag-3d-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mag-canvas-3d {
+  width: 100%;
+  height: 380px;
+  display: block;
+  cursor: grab;
+  touch-action: none;
+}
+
+.mag-canvas-3d:active {
+  cursor: grabbing;
+}
+
+.mag-canvas-2d {
+  width: 100%;
+  height: 380px;
+  display: block;
+}
+
+.mag-3d-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.mag-import-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+
+.mag-import-btn {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-inset);
+  color: var(--text-main);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.mag-import-btn:hover {
+  border-color: var(--accent);
+  background: rgba(56, 189, 248, 0.10);
+}
+
+.mag-calc-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+  gap: 10px;
+}
+
+.mag-calc-step {
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.mag-calc-step-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+
+.mag-calc-formula {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--amber);
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.22);
+  border-radius: 6px;
+  padding: 5px 8px;
+  margin-bottom: 7px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.mag-calc-list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.55;
+}
+
+.mag-calc-list li {
+  margin-bottom: 2px;
+}
+
+.mag-canvas-pareto {
+  width: 100%;
+  height: 260px;
+  display: block;
+}

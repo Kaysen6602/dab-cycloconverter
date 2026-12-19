@@ -1,0 +1,362 @@
+(function (global) {
+  'use strict';
+
+  var DABCyclo = global.DABCyclo = global.DABCyclo || {};
+
+  // Standard industrial magnetic core catalog (PQ, EE, ETD, RM, Planar E, Toroid)
+  // Dimensions in mm, Ae in mm^2, Ve in mm^3, Le in mm, Aw in mm^2, MLT in mm, surfaceCm2 in cm^2
+  var CORE_CATALOG = [
+    // --- PQ Series (round center post, excellent EMI shielding & high Ae*Aw) ---
+    {
+      id: 'pq3230', name: 'PQ32/30', shape: 'PQ', shapeLabel: 'PQ 罐形圆芯',
+      ae: 161, ve: 11900, le: 74.6, aw: 122, mlt: 67,
+      bw: 19.0, hw: 6.4, centerDim: 13.5, centerDepth: 13.5, isRoundCenter: true,
+      outerL: 32.0, outerW: 22.0, outerH: 30.3, surfaceCm2: 46.5, massG: 55,
+      unitCostCny: 6.8, maxPowerHint: '0.8–1.5 kW'
+    },
+    {
+      id: 'pq3535', name: 'PQ35/35', shape: 'PQ', shapeLabel: 'PQ 罐形圆芯',
+      ae: 196, ve: 17300, le: 87.9, aw: 162, mlt: 75,
+      bw: 23.0, hw: 7.0, centerDim: 14.4, centerDepth: 14.4, isRoundCenter: true,
+      outerL: 35.1, outerW: 26.0, outerH: 34.8, surfaceCm2: 61.0, massG: 73,
+      unitCostCny: 8.5, maxPowerHint: '1.2–2.2 kW'
+    },
+    {
+      id: 'pq4040', name: 'PQ40/40', shape: 'PQ', shapeLabel: 'PQ 罐形圆芯',
+      ae: 201, ve: 20500, le: 102.0, aw: 245, mlt: 84,
+      bw: 27.6, hw: 8.9, centerDim: 14.9, centerDepth: 14.9, isRoundCenter: true,
+      outerL: 40.5, outerW: 28.0, outerH: 39.8, surfaceCm2: 78.0, massG: 95,
+      unitCostCny: 11.2, maxPowerHint: '1.8–3.2 kW'
+    },
+    {
+      id: 'pq5050', name: 'PQ50/50', shape: 'PQ', shapeLabel: 'PQ 罐形圆芯',
+      ae: 328, ve: 37200, le: 113.0, aw: 352, mlt: 103,
+      bw: 34.0, hw: 10.4, centerDim: 20.0, centerDepth: 20.0, isRoundCenter: true,
+      outerL: 50.0, outerW: 32.0, outerH: 50.0, surfaceCm2: 114.0, massG: 195,
+      unitCostCny: 18.5, maxPowerHint: '3.0–5.5 kW'
+    },
+
+    // --- EE & ETD Series ---
+    {
+      id: 'ee4215', name: 'EE42/21/15', shape: 'EE', shapeLabel: 'EE 矩形中柱',
+      ae: 178, ve: 17300, le: 97.0, aw: 256, mlt: 86,
+      bw: 28.0, hw: 9.1, centerDim: 12.2, centerDepth: 15.2, isRoundCenter: false,
+      outerL: 42.0, outerW: 15.2, outerH: 42.0, surfaceCm2: 68.0, massG: 88,
+      unitCostCny: 6.2, maxPowerHint: '1.0–2.0 kW'
+    },
+    {
+      id: 'ee5521', name: 'EE55/28/21', shape: 'EE', shapeLabel: 'EE 矩形中柱',
+      ae: 354, ve: 44000, le: 124.0, aw: 375, mlt: 116,
+      bw: 35.5, hw: 10.6, centerDim: 17.2, centerDepth: 21.0, isRoundCenter: false,
+      outerL: 55.0, outerW: 21.0, outerH: 55.0, surfaceCm2: 118.0, massG: 216,
+      unitCostCny: 13.8, maxPowerHint: '2.5–5.0 kW'
+    },
+    {
+      id: 'etd39', name: 'ETD39/20/13', shape: 'ETD', shapeLabel: 'ETD 圆形中柱',
+      ae: 125, ve: 11500, le: 92.2, aw: 234, mlt: 74,
+      bw: 26.8, hw: 8.7, centerDim: 12.8, centerDepth: 12.8, isRoundCenter: true,
+      outerL: 39.1, outerW: 12.8, outerH: 39.6, surfaceCm2: 56.0, massG: 60,
+      unitCostCny: 5.8, maxPowerHint: '0.8–1.5 kW'
+    },
+    {
+      id: 'etd49', name: 'ETD49/25/16', shape: 'ETD', shapeLabel: 'ETD 圆形中柱',
+      ae: 211, ve: 24000, le: 114.0, aw: 342, mlt: 94,
+      bw: 33.4, hw: 10.2, centerDim: 16.7, centerDepth: 16.7, isRoundCenter: true,
+      outerL: 48.7, outerW: 16.7, outerH: 49.4, surfaceCm2: 89.0, massG: 124,
+      unitCostCny: 10.5, maxPowerHint: '1.8–3.5 kW'
+    },
+    {
+      id: 'etd59', name: 'ETD59/31/22', shape: 'ETD', shapeLabel: 'ETD 圆形中柱',
+      ae: 368, ve: 51500, le: 139.0, aw: 496, mlt: 118,
+      bw: 42.0, hw: 11.8, centerDim: 22.1, centerDepth: 22.1, isRoundCenter: true,
+      outerL: 59.8, outerW: 22.1, outerH: 62.0, surfaceCm2: 142.0, massG: 260,
+      unitCostCny: 19.0, maxPowerHint: '3.5–6.5 kW'
+    },
+
+    // --- RM Compact Shielded Series ---
+    {
+      id: 'rm12', name: 'RM12/I', shape: 'RM', shapeLabel: 'RM 紧凑屏蔽芯',
+      ae: 146, ve: 8340, le: 56.9, aw: 96, mlt: 61,
+      bw: 16.2, hw: 5.9, centerDim: 12.8, centerDepth: 12.8, isRoundCenter: true,
+      outerL: 29.8, outerW: 29.8, outerH: 24.6, surfaceCm2: 43.0, massG: 45,
+      unitCostCny: 7.4, maxPowerHint: '0.6–1.2 kW'
+    },
+    {
+      id: 'rm14', name: 'RM14/I', shape: 'RM', shapeLabel: 'RM 紧凑屏蔽芯',
+      ae: 198, ve: 13900, le: 70.0, aw: 146, mlt: 71,
+      bw: 20.2, hw: 7.2, centerDim: 15.0, centerDepth: 15.0, isRoundCenter: true,
+      outerL: 34.8, outerW: 34.8, outerH: 30.2, surfaceCm2: 60.0, massG: 74,
+      unitCostCny: 10.2, maxPowerHint: '1.2–2.2 kW'
+    },
+
+    // --- Planar E Series (Low profile, high thermal contact area, Foil / PCB) ---
+    {
+      id: 'planar_e32', name: 'Planar E32/6/20', shape: 'PLANAR', shapeLabel: '扁平 Planar E',
+      ae: 130, ve: 5400, le: 41.7, aw: 68, mlt: 74,
+      bw: 6.4, hw: 10.6, centerDim: 6.4, centerDepth: 20.3, isRoundCenter: false,
+      outerL: 31.8, outerW: 20.3, outerH: 12.7, surfaceCm2: 42.0, massG: 30,
+      unitCostCny: 8.8, maxPowerHint: '0.6–1.5 kW'
+    },
+    {
+      id: 'planar_e43', name: 'Planar E43/10/28', shape: 'PLANAR', shapeLabel: '扁平 Planar E',
+      ae: 229, ve: 13900, le: 61.1, aw: 136, mlt: 96,
+      bw: 10.8, hw: 12.6, centerDim: 8.1, centerDepth: 27.9, isRoundCenter: false,
+      outerL: 43.2, outerW: 27.9, outerH: 19.0, surfaceCm2: 76.0, massG: 72,
+      unitCostCny: 14.5, maxPowerHint: '1.5–3.2 kW'
+    },
+    {
+      id: 'planar_e64', name: 'Planar E64/10/50', shape: 'PLANAR', shapeLabel: '扁平 Planar E',
+      ae: 519, ve: 40700, le: 79.9, aw: 220, mlt: 148,
+      bw: 10.2, hw: 21.6, centerDim: 10.2, centerDepth: 50.8, isRoundCenter: false,
+      outerL: 64.0, outerW: 50.8, outerH: 20.4, surfaceCm2: 148.0, massG: 210,
+      unitCostCny: 28.0, maxPowerHint: '3.0–6.0 kW'
+    },
+
+    // --- Toroid Series (Distributed intrinsic air gap for powder cores / zero-gap nanocrystalline) ---
+    {
+      id: 'toroid_130', name: 'Toroid T130 (OD33×20×11)', shape: 'TOROID', shapeLabel: '环形磁芯 Toroid',
+      ae: 72, ve: 5900, le: 82.0, aw: 260, mlt: 44,
+      bw: 20.0, hw: 13.0, centerDim: 6.5, centerDepth: 11.1, isRoundCenter: false,
+      outerL: 33.0, outerW: 33.0, outerH: 11.1, surfaceCm2: 34.0, massG: 42,
+      unitCostCny: 7.5, maxPowerHint: '0.5–1.2 kW'
+    },
+    {
+      id: 'toroid_184', name: 'Toroid T184 (OD47×24×18)', shape: 'TOROID', shapeLabel: '环形磁芯 Toroid',
+      ae: 199, ve: 21300, le: 107.4, aw: 452, mlt: 68,
+      bw: 24.0, hw: 18.8, centerDim: 11.4, centerDepth: 18.0, isRoundCenter: false,
+      outerL: 46.7, outerW: 46.7, outerH: 18.0, surfaceCm2: 68.0, massG: 142,
+      unitCostCny: 16.0, maxPowerHint: '1.2–3.0 kW'
+    },
+    {
+      id: 'toroid_225', name: 'Toroid T225 (OD57×35×15)', shape: 'TOROID', shapeLabel: '环形磁芯 Toroid',
+      ae: 165, ve: 23900, le: 145.0, aw: 960, mlt: 64,
+      bw: 35.0, hw: 27.0, centerDim: 11.0, centerDepth: 15.2, isRoundCenter: false,
+      outerL: 57.2, outerW: 57.2, outerH: 15.2, surfaceCm2: 88.0, massG: 165,
+      unitCostCny: 21.5, maxPowerHint: '1.8–4.0 kW'
+    }
+  ];
+
+  // Material auxiliary properties (permeability, thermal conductivity W/(m·K), cost multiplier)
+  var MATERIAL_META = {
+    ferrite: { muR: 2600, kTherm: 4.5, costMult: 1.0, tOptC: 95, distributedGap: false },
+    powder: { muR: 60, kTherm: 6.5, costMult: 2.3, tOptC: 80, distributedGap: true },
+    nanocrystalline: { muR: 18000, kTherm: 9.0, costMult: 3.6, tOptC: 85, distributedGap: false }
+  };
+
+  function getCoreById(id) {
+    for (var i = 0; i < CORE_CATALOG.length; i++) {
+      if (CORE_CATALOG[i].id === id) return JSON.parse(JSON.stringify(CORE_CATALOG[i]));
+    }
+    return JSON.parse(JSON.stringify(CORE_CATALOG[1]));
+  }
+
+  function getMaterialMeta(cat, grade) {
+    var base = MATERIAL_META[cat] || MATERIAL_META.ferrite;
+    var out = {
+      muR: base.muR,
+      kTherm: base.kTherm,
+      costMult: base.costMult,
+      tOptC: base.tOptC,
+      distributedGap: base.distributedGap
+    };
+    var g = String(grade || '').toUpperCase();
+    if (cat === 'ferrite') {
+      if (g.indexOf('96') >= 0 || g.indexOf('51') >= 0 || g.indexOf('200') >= 0 || g.indexOf('97') >= 0) {
+        out.costMult = 1.28;
+      } else if (g.indexOf('40') >= 0 || g.indexOf('44') >= 0) {
+        out.costMult = 0.88;
+      }
+    } else if (cat === 'powder') {
+      if (g.indexOf('26') >= 0) out.muR = 26;
+      else if (g.indexOf('40') >= 0) out.muR = 40;
+      else if (g.indexOf('60') >= 0) out.muR = 60;
+      else if (g.indexOf('90') >= 0) out.muR = 90;
+      else if (g.indexOf('125') >= 0) out.muR = 125;
+      else out.muR = 60;
+      if (g.indexOf('MPP') >= 0) out.costMult = 4.2;
+      else if (g.indexOf('HF') >= 0 || g.indexOf('HIGH') >= 0) out.costMult = 3.1;
+    }
+    return out;
+  }
+
+  var DEFAULT_MAG_PARAMS = {
+    compType: 'inductor',    // 'inductor' | 'transformer'
+    waveSource: 'custom_tri', // 'bb_ind' | 'dab_tr' | 'dab_lr' | 'custom_tri' | 'custom_sin'
+    waveSourceLabel: '内置三角波 (Buck/Boost CCM 典型)',
+    // Excitation parameters (overridden when importing from topology)
+    fs: 100e3,               // Hz
+    duty: 0.384,             // D (for triangular/square excitation)
+    iDc: 52.1,               // A DC bias current (inductor)
+    deltaI: 25.2,            // A pk-pk ripple current (inductor)
+    iRmsPri: 52.6,           // A RMS primary/inductor current
+    iRmsSec: 16.0,           // A RMS secondary current (transformer)
+    vPriExcit: 50.0,         // V excitation voltage (transformer vab amplitude or inductor VH)
+    targetL: 4.7e-6,         // H target inductance (inductor) or Lm (transformer)
+    importedWave: null,      // { tau:[], iPri:[], iSec:[], vPri:[], fs, label }
+
+    // Core & Material
+    coreId: 'pq3535',
+    coreCat: 'ferrite',
+    coreVendor: '东磁',
+    coreGrade: 'DMR95',
+    coreMuR: 2600,
+    bsat: 0.41,
+    steinK: 24.5,
+    steinA: 1.42,
+    steinB: 2.68,
+
+    // Air Gap Configuration
+    autoGap: true,           // auto-solve gap for targetL
+    gapTotalMm: 1.85,        // mm total center-leg gap
+    nGaps: 3,                // 1 (single) | 2 | 3 | 4 | 6 | 8 (distributed multi-segment gap)
+    gapLocation: 'center',   // 'center' (center leg only) | 'all' (center + outer legs)
+    gapStandoffMm: 1.6,      // mm clearance from gap edge to inner copper layer
+
+    // Primary / Inductor Winding
+    turnsPri: 6,
+    wireTypePri: 'flat',     // 'round' | 'litz' | 'flat' | 'foil' | 'pcb'
+    wireDimPri: 1.0,         // mm (round diam / flat thickness / foil thickness / litz strand diam)
+    wireWidthPri: 8.5,       // mm (flat width / foil width / pcb trace width)
+    litzStrandsPri: 400,     // strands if litz
+    nParPri: 1,              // parallel windings / layers
+    insulMm: 0.25,           // mm interlayer insulation thickness
+
+    // Secondary Winding (transformer mode)
+    turnsSec: 24,
+    wireTypeSec: 'litz',
+    wireDimSec: 0.10,        // mm strand diam
+    wireWidthSec: 4.0,
+    litzStrandsSec: 200,
+    nParSec: 1,
+    interleave: 'PSP',       // 'PS' | 'PSP' | 'PSPSP'
+
+    // Thermal & Cooling
+    coolingMode: 'forced',   // 'natural' | 'forced' | 'coldplate'
+    airVelocity: 2.0,        // m/s (forced air)
+    tAmb: 45,                // °C ambient / coldplate base temp
+    rthContact: 0.45,        // °C/W thermal pad contact (coldplate mode)
+    maxHotspotC: 115,        // °C optimization upper limit
+    maxFillFactor: 0.48      // optimization Ku limit
+  };
+
+  var MAG_PRESETS = [
+    {
+      id: 'mag_bb_ccm',
+      label: 'Buck/Boost 4kW CCM电感 (PQ35)',
+      desc: '单相 4.7µH · 52A DC · ΔI=25A · 100kHz · PQ35/35 DMR95 · 3段分布气隙 + 扁铜线',
+      overrides: {
+        compType: 'inductor', waveSource: 'custom_tri', waveSourceLabel: 'Buck/Boost 4kW 4相 CCM 典型电流',
+        fs: 100e3, duty: 0.384, iDc: 52.1, deltaI: 25.2, targetL: 4.7e-6,
+        coreId: 'pq3535', coreCat: 'ferrite', coreVendor: '东磁', coreGrade: 'DMR95',
+        autoGap: true, nGaps: 3, gapLocation: 'center', gapStandoffMm: 1.6,
+        turnsPri: 6, wireTypePri: 'flat', wireDimPri: 1.0, wireWidthPri: 9.5, nParPri: 1,
+        coolingMode: 'forced', airVelocity: 2.0, tAmb: 45
+      }
+    },
+    {
+      id: 'mag_bb_tcm',
+      label: 'Buck/Boost TCM软开关电感 (PQ40)',
+      desc: '单相 2.2µH · 52A DC · ΔI=115A 大纹波 · 85kHz · PQ40/40 DMR96A · 4段气隙 + 利兹线',
+      overrides: {
+        compType: 'inductor', waveSource: 'custom_tri', waveSourceLabel: 'Buck/Boost 4kW 4相 TCM 大纹波电流',
+        fs: 85e3, duty: 0.384, iDc: 52.1, deltaI: 114.0, targetL: 2.2e-6,
+        coreId: 'pq4040', coreCat: 'ferrite', coreVendor: '东磁', coreGrade: 'DMR96A',
+        autoGap: true, nGaps: 4, gapLocation: 'center', gapStandoffMm: 2.2,
+        turnsPri: 5, wireTypePri: 'litz', wireDimPri: 0.10, litzStrandsPri: 900, nParPri: 1,
+        coolingMode: 'forced', airVelocity: 2.5, tAmb: 45
+      }
+    },
+    {
+      id: 'mag_dab_tr',
+      label: 'DAB 3.68kW 主变压器 (PQ50 4:16)',
+      desc: '双向隔离高频主变 · 4:16 匝比 · 70kHz · PQ50/50 DMR95 · P-S-P 三明治交错绕法',
+      overrides: {
+        compType: 'transformer', waveSource: 'custom_sin', waveSourceLabel: 'DAB 3.68kW 85° 峰值交流励磁',
+        fs: 70e3, duty: 0.5, iDc: 0, deltaI: 0, iRmsPri: 72.0, iRmsSec: 18.0, vPriExcit: 70.0, targetL: 120e-6,
+        coreId: 'pq5050', coreCat: 'ferrite', coreVendor: '东磁', coreGrade: 'DMR95',
+        autoGap: false, gapTotalMm: 0.08, nGaps: 1, gapLocation: 'center', gapStandoffMm: 1.5,
+        turnsPri: 4, wireTypePri: 'foil', wireDimPri: 0.45, wireWidthPri: 28.0, nParPri: 1,
+        turnsSec: 16, wireTypeSec: 'litz', wireDimSec: 0.10, litzStrandsSec: 360, nParSec: 1,
+        interleave: 'PSP', coolingMode: 'forced', airVelocity: 2.0, tAmb: 45
+      }
+    },
+    {
+      id: 'mag_dab_lr',
+      label: 'DAB 副边谐振电感 Lr (ETD59)',
+      desc: '35µH 纯交流高频谐振电感 · 22A RMS · 100kHz · ETD59 DMR96A · 4段分布气隙 (Bac≈185mT)',
+      overrides: {
+        compType: 'inductor', waveSource: 'custom_sin', waveSourceLabel: 'DAB 副边高频谐振电流 ir(t)',
+        fs: 100e3, duty: 0.5, iDc: 0, deltaI: 62.2, iRmsPri: 22.0, targetL: 35e-6,
+        coreId: 'etd59', coreCat: 'ferrite', coreVendor: '东磁', coreGrade: 'DMR96A',
+        autoGap: true, nGaps: 4, gapLocation: 'center', gapStandoffMm: 2.0,
+        turnsPri: 16, wireTypePri: 'litz', wireDimPri: 0.10, litzStrandsPri: 480, nParPri: 1,
+        coolingMode: 'forced', airVelocity: 2.5, tAmb: 45
+      }
+    },
+    {
+      id: 'mag_planar',
+      label: '扁平 Planar E43 铜箔电感',
+      desc: '低矮封装扁平磁芯 E43/10/28 · 铜箔绕组 + 底部冷板散热 · 4.7µH 50A',
+      overrides: {
+        compType: 'inductor', waveSource: 'custom_tri', waveSourceLabel: 'Buck/Boost 扁平化低矮电感工况',
+        fs: 120e3, duty: 0.384, iDc: 52.1, deltaI: 21.0, targetL: 4.7e-6,
+        coreId: 'planar_e43', coreCat: 'ferrite', coreVendor: '东磁', coreGrade: 'DMR96A',
+        autoGap: true, nGaps: 2, gapLocation: 'center', gapStandoffMm: 1.4,
+        turnsPri: 5, wireTypePri: 'foil', wireDimPri: 0.50, wireWidthPri: 9.0, nParPri: 2,
+        coolingMode: 'coldplate', airVelocity: 0.5, tAmb: 50, rthContact: 0.35
+      }
+    },
+    {
+      id: 'mag_toroid',
+      label: '磁粉芯环形电感 (T184 NPV-60)',
+      desc: '铂科 NPV-60 分布式微气隙磁粉芯 · 无集中气隙边缘涡流 · 抗直流偏置饱和',
+      overrides: {
+        compType: 'inductor', waveSource: 'custom_tri', waveSourceLabel: 'Buck/Boost 直流偏置磁粉芯工况',
+        fs: 80e3, duty: 0.384, iDc: 52.1, deltaI: 31.0, targetL: 4.7e-6,
+        coreId: 'toroid_184', coreCat: 'powder', coreVendor: '铂科', coreGrade: 'NPV-60',
+        autoGap: false, gapTotalMm: 0.0, nGaps: 1, gapLocation: 'center', gapStandoffMm: 0.5,
+        turnsPri: 6, wireTypePri: 'flat', wireDimPri: 1.2, wireWidthPri: 8.0, nParPri: 1,
+        coolingMode: 'forced', airVelocity: 2.0, tAmb: 45
+      }
+    }
+  ];
+
+  function createParams(presetId) {
+    var preset = MAG_PRESETS[0];
+    if (presetId) {
+      for (var i = 0; i < MAG_PRESETS.length; i++) {
+        if (MAG_PRESETS[i].id === presetId) {
+          preset = MAG_PRESETS[i];
+          break;
+        }
+      }
+    }
+    var p = JSON.parse(JSON.stringify(DEFAULT_MAG_PARAMS));
+    var ov = preset.overrides || {};
+    for (var k in ov) {
+      if (Object.prototype.hasOwnProperty.call(ov, k)) p[k] = ov[k];
+    }
+    // Sync Steinmetz parameters from main Presets core material library if available
+    if (DABCyclo.Presets && DABCyclo.Presets.findCoreMaterial) {
+      var mat = DABCyclo.Presets.findCoreMaterial(p.coreCat, p.coreVendor, p.coreGrade);
+      if (mat) {
+        p.steinK = mat.k;
+        p.steinA = mat.alpha;
+        p.steinB = mat.beta;
+        p.bsat = mat.bsat;
+      }
+    }
+    var meta = getMaterialMeta(p.coreCat, p.coreGrade);
+    p.coreMuR = meta.muR;
+    return p;
+  }
+
+  DABCyclo.MagCatalog = {
+    CORE_CATALOG: CORE_CATALOG,
+    MAG_PRESETS: MAG_PRESETS,
+    DEFAULT_MAG_PARAMS: DEFAULT_MAG_PARAMS,
+    getCoreById: getCoreById,
+    getMaterialMeta: getMaterialMeta,
+    createParams: createParams
+  };
+})(window);
