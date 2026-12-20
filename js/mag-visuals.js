@@ -456,11 +456,11 @@
     var th = sol.thermal;
 
     var nodes = [
-      { label: '内层绕组 (气隙邻近)', temp: th.tWindInner, color: '#ef4444' },
+      { label: '内层绕组 (2D FDM 热点)', temp: th.tWindInner, color: '#ef4444' },
       { label: '中心柱铁芯内部', temp: th.tCoreCenter, color: '#f97316' },
       { label: '外层绕组表面', temp: th.tWindOuter, color: '#f59e0b' },
-      { label: '外柱 / 磁轭表面', temp: th.tCoreOuter, color: '#eab308' },
-      { label: '磁件等效外表面', temp: th.tSurf, color: '#10b981' },
+      { label: '顶磁轭 / 上表面', temp: typeof th.tTopYoke === 'number' ? th.tTopYoke : th.tCoreOuter, color: '#eab308' },
+      { label: '底磁轭 / 下表面', temp: typeof th.tBotYoke === 'number' ? th.tBotYoke : th.tCoreOuter, color: '#10b981' },
       { label: '环境 / 冷板基准 Tamb', temp: th.tAmb, color: '#38bdf8' }
     ];
     if (sol.cuSec) {
@@ -623,14 +623,390 @@
     ctx.fillText('横轴: BOM 成本 (¥) · 纵轴: 磁件总损耗 (W) · 气泡大小: 外形体积 (cm³) · 绿线: 帕累托最优前沿', pad.left + 4, 15);
   }
 
-  // 7. Render 3 Gold-Standard Reference Cards (Efficiency-Opt, Cost-Opt, Balanced) + Top-8 Table
+  // 6B. Turns Sensitivity Sweep Chart (Iron vs Copper vs Total Loss & Amin Bpk)
+  function renderTurnsSweepChart(canvas, sweeps) {
+    var setup = setupCanvas(canvas, 235);
+    if (!setup || !sweeps || !sweeps.turnsSweep) return;
+    var ctx = setup.ctx, W = setup.w, H = setup.h;
+    var T = getTheme();
+    var ts = sweeps.turnsSweep;
+    var pts = ts.points || [];
+    if (!pts.length) return;
+
+    var pad = { left: 48, right: 52, top: 34, bottom: 28 };
+    var pw = W - pad.left - pad.right;
+    var ph = H - pad.top - pad.bottom;
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = T.bg;
+    ctx.fillRect(pad.left, pad.top, pw, ph);
+
+    var maxP = 1, maxB = 200;
+    for (var i = 0; i < pts.length; i++) {
+      if (pts[i].pTot > maxP) maxP = pts[i].pTot;
+      if (pts[i].bPkMinMt > maxB) maxB = pts[i].bPkMinMt;
+      if (pts[i].bsatMt > maxB) maxB = pts[i].bsatMt;
+    }
+    maxP *= 1.18;
+    maxB *= 1.12;
+
+    ctx.strokeStyle = T.grid;
+    ctx.lineWidth = 1;
+    for (var g = 0; g <= 4; g++) {
+      var gy = pad.top + (ph * g) / 4;
+      ctx.beginPath(); ctx.moveTo(pad.left, gy); ctx.lineTo(pad.left + pw, gy); ctx.stroke();
+      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.fillStyle = '#10b981';
+      ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      ctx.fillText((maxP * (1 - g / 4)).toFixed(1) + 'W', pad.left - 5, gy);
+      ctx.fillStyle = '#f59e0b';
+      ctx.textAlign = 'left';
+      ctx.fillText((maxB * (1 - g / 4)).toFixed(0) + 'mT', pad.left + pw + 5, gy);
+    }
+
+    function pxOf(idx) { return pad.left + (pts.length > 1 ? (pw * idx) / (pts.length - 1) : pw * 0.5); }
+    function pyP(val) { return pad.top + ph * (1 - Math.min(val / maxP, 1)); }
+    function pyB(val) { return pad.top + ph * (1 - Math.min(val / maxB, 1)); }
+
+    for (i = 0; i < pts.length; i++) {
+      var x = pxOf(i);
+      ctx.strokeStyle = T.grid;
+      ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, pad.top + ph); ctx.stroke();
+      ctx.fillStyle = pts[i].isCurrent ? '#38bdf8' : (pts[i].n === ts.optN ? '#10b981' : T.text);
+      ctx.font = (pts[i].isCurrent || pts[i].n === ts.optN ? '700 ' : '') + '10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillText(pts[i].n + 'T' + (pts[i].n === ts.optN ? '★' : ''), x, pad.top + ph + 6);
+      if (pts[i].isCurrent) {
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, pad.top + ph); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+
+    function drawSeries(getter, color, lw, dashed) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = lw;
+      if (dashed) ctx.setLineDash([5, 3]);
+      ctx.beginPath();
+      for (var k = 0; k < pts.length; k++) {
+        var xx = pxOf(k), yy = getter(pts[k]);
+        if (k === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    drawSeries(function (p) { return pyP(p.pCore); }, '#a855f7', 1.8, false);
+    drawSeries(function (p) { return pyP(p.pCu); }, '#38bdf8', 1.8, false);
+    drawSeries(function (p) { return pyP(p.pTot); }, '#10b981', 2.5, false);
+    drawSeries(function (p) { return pyB(p.bPkMinMt); }, '#f59e0b', 1.7, true);
+
+    for (i = 0; i < pts.length; i++) {
+      ctx.fillStyle = pts[i].n === ts.optN ? '#10b981' : (pts[i].feasible ? '#34d399' : '#f43f5e');
+      ctx.beginPath(); ctx.arc(pxOf(i), pyP(pts[i].pTot), pts[i].n === ts.optN ? 4.5 : 3.0, 0, Math.PI * 2); ctx.fill();
+    }
+
+    ctx.strokeStyle = T.axis;
+    ctx.strokeRect(pad.left, pad.top, pw, ph);
+
+    var leg = [
+      { label: '总损 Ptot (★最优=' + ts.optN + 'T)', color: '#10b981' },
+      { label: '铁损', color: '#a855f7' },
+      { label: '铜损', color: '#38bdf8' },
+      { label: 'Amin Bpk [右轴]', color: '#f59e0b' }
+    ];
+    var lx = pad.left + 4;
+    ctx.font = '10px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    for (var l = 0; l < leg.length; l++) {
+      ctx.fillStyle = leg[l].color;
+      ctx.fillRect(lx, 14, 9, 4);
+      ctx.fillStyle = T.textStrong;
+      ctx.fillText(leg[l].label, lx + 12, 16);
+      lx += ctx.measureText(leg[l].label).width + 16;
+    }
+  }
+
+  // 6C. Secondary Sensitivity Chart: Gap Standoff (1-seg vs Multi-seg) OR Transformer Interleaving×Shield OR Powder muR
+  function renderSecondSweepChart(canvas, sweeps) {
+    var setup = setupCanvas(canvas, 235);
+    if (!setup || !sweeps || !sweeps.secondSweep) return;
+    var ctx = setup.ctx, W = setup.w, H = setup.h;
+    var T = getTheme();
+    var sw = sweeps.secondSweep;
+    var pts = sw.points || [];
+    if (!pts.length) return;
+
+    var pad = { left: 48, right: 54, top: 34, bottom: 28 };
+    var pw = W - pad.left - pad.right;
+    var ph = H - pad.top - pad.bottom;
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = T.bg;
+    ctx.fillRect(pad.left, pad.top, pw, ph);
+
+    if (sw.kind === 'gap_standoff') {
+      var maxP = 1;
+      for (var i = 0; i < pts.length; i++) {
+        if (pts[i].pTot1 > maxP) maxP = pts[i].pTot1;
+        if (pts[i].pTotM > maxP) maxP = pts[i].pTotM;
+      }
+      maxP *= 1.15;
+      var minMlt = pts[0].mltMm * 0.96, maxMlt = pts[pts.length - 1].mltMm * 1.04;
+
+      ctx.strokeStyle = T.grid;
+      for (var g = 0; g <= 4; g++) {
+        var gy = pad.top + (ph * g) / 4;
+        ctx.beginPath(); ctx.moveTo(pad.left, gy); ctx.lineTo(pad.left + pw, gy); ctx.stroke();
+        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.fillStyle = '#10b981';
+        ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+        ctx.fillText((maxP * (1 - g / 4)).toFixed(1) + 'W', pad.left - 5, gy);
+        ctx.fillStyle = '#94a3b8';
+        ctx.textAlign = 'left';
+        ctx.fillText((maxMlt - ((maxMlt - minMlt) * g) / 4).toFixed(0) + 'mm', pad.left + pw + 5, gy);
+      }
+
+      function pxG(idx) { return pad.left + (pw * idx) / Math.max(pts.length - 1, 1); }
+      function pyG(val) { return pad.top + ph * (1 - Math.min(val / maxP, 1)); }
+
+      for (i = 0; i < pts.length; i++) {
+        var gx = pxG(i);
+        ctx.fillStyle = Math.abs(pts[i].standoffMm - sw.optStandoff) < 0.05 ? '#10b981' : T.text;
+        ctx.font = '9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+        ctx.fillText(pts[i].standoffMm.toFixed(1) + (Math.abs(pts[i].standoffMm - sw.optStandoff) < 0.05 ? '★' : ''), gx, pad.top + ph + 6);
+      }
+
+      var xCur = pad.left + clamp01((sw.curStandoff - pts[0].standoffMm) / Math.max(pts[pts.length - 1].standoffMm - pts[0].standoffMm, 0.1)) * pw;
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(xCur, pad.top); ctx.lineTo(xCur, pad.top + ph); ctx.stroke();
+      ctx.setLineDash([]);
+
+      function drawG(fn, col, lw, dash) {
+        ctx.strokeStyle = col; ctx.lineWidth = lw;
+        if (dash) ctx.setLineDash([5, 3]);
+        ctx.beginPath();
+        for (var k = 0; k < pts.length; k++) {
+          var xx = pxG(k), yy = fn(pts[k]);
+          if (k === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      drawG(function (p) { return pyG(p.pTot1); }, '#f43f5e', 2.0, true);
+      drawG(function (p) { return pyG(p.pTotM); }, '#10b981', 2.5, false);
+      drawG(function (p) { return pyG(p.pDcM); }, '#38bdf8', 1.6, false);
+      drawG(function (p) { return pyG(p.pFringe1); }, '#f59e0b', 1.5, true);
+
+      ctx.strokeStyle = T.axis;
+      ctx.strokeRect(pad.left, pad.top, pw, ph);
+
+      var legG = [
+        { label: sw.kMulti + '段总损 (★最优' + sw.optStandoff.toFixed(1) + 'mm)', color: '#10b981' },
+        { label: '1段总损', color: '#f43f5e' },
+        { label: 'DC铜损(随MLT增)', color: '#38bdf8' },
+        { label: '1段边缘涡流', color: '#f59e0b' }
+      ];
+      var lx = pad.left + 4;
+      ctx.font = '10px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      for (var l = 0; l < legG.length; l++) {
+        ctx.fillStyle = legG[l].color; ctx.fillRect(lx, 14, 9, 4);
+        ctx.fillStyle = T.textStrong; ctx.fillText(legG[l].label, lx + 12, 16);
+        lx += ctx.measureText(legG[l].label).width + 14;
+      }
+    } else if (sw.kind === 'transformer_interleave') {
+      var maxP2 = 1, maxC = 50;
+      for (i = 0; i < pts.length; i++) {
+        if (pts[i].pTot > maxP2) maxP2 = pts[i].pTot;
+        if (pts[i].cPsPf > maxC) maxC = pts[i].cPsPf;
+      }
+      maxP2 *= 1.18; maxC *= 1.18;
+      ctx.strokeStyle = T.grid;
+      for (g = 0; g <= 4; g++) {
+        gy = pad.top + (ph * g) / 4;
+        ctx.beginPath(); ctx.moveTo(pad.left, gy); ctx.lineTo(pad.left + pw, gy); ctx.stroke();
+        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.fillStyle = '#10b981'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+        ctx.fillText((maxP2 * (1 - g / 4)).toFixed(1) + 'W', pad.left - 5, gy);
+        ctx.fillStyle = '#f43f5e'; ctx.textAlign = 'left';
+        ctx.fillText((maxC * (1 - g / 4)).toFixed(0) + 'pF', pad.left + pw + 5, gy);
+      }
+      var slot = pw / pts.length;
+      var bw2 = Math.min(slot * 0.34, 22);
+      for (i = 0; i < pts.length; i++) {
+        var cx = pad.left + (i + 0.5) * slot;
+        var hP = (pts[i].pTot / maxP2) * ph;
+        var hC = (pts[i].cPsPf / maxC) * ph;
+        ctx.fillStyle = pts[i].isCurrent ? '#10b981' : 'rgba(16, 185, 129, 0.65)';
+        ctx.fillRect(cx - bw2 - 1, pad.top + ph - hP, bw2, hP);
+        ctx.fillStyle = pts[i].isCurrent ? '#f43f5e' : 'rgba(244, 63, 94, 0.72)';
+        ctx.fillRect(cx + 1, pad.top + ph - hC, bw2, hC);
+        ctx.fillStyle = pts[i].isCurrent ? '#38bdf8' : T.text;
+        ctx.font = (pts[i].isCurrent ? '700 ' : '') + '9px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+        ctx.fillText(pts[i].label, cx, pad.top + ph + 6);
+      }
+      ctx.strokeStyle = T.axis;
+      ctx.strokeRect(pad.left, pad.top, pw, ph);
+      var legT = [
+        { label: '总损耗 Ptot [左轴 W]', color: '#10b981' },
+        { label: '共模电容 Cps [右轴 pF] (交错 vs 法拉第屏蔽权衡)', color: '#f43f5e' }
+      ];
+      lx = pad.left + 4;
+      ctx.font = '10px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      for (l = 0; l < legT.length; l++) {
+        ctx.fillStyle = legT[l].color; ctx.fillRect(lx, 14, 9, 4);
+        ctx.fillStyle = T.textStrong; ctx.fillText(legT[l].label, lx + 12, 16);
+        lx += ctx.measureText(legT[l].label).width + 16;
+      }
+    } else {
+      var maxPP = 1;
+      for (i = 0; i < pts.length; i++) if (pts[i].pTot > maxPP) maxPP = pts[i].pTot;
+      maxPP *= 1.18;
+      ctx.strokeStyle = T.grid;
+      for (g = 0; g <= 4; g++) {
+        gy = pad.top + (ph * g) / 4;
+        ctx.beginPath(); ctx.moveTo(pad.left, gy); ctx.lineTo(pad.left + pw, gy); ctx.stroke();
+        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.fillStyle = '#10b981'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+        ctx.fillText((maxPP * (1 - g / 4)).toFixed(1) + 'W', pad.left - 5, gy);
+        ctx.fillStyle = '#38bdf8'; ctx.textAlign = 'left';
+        ctx.fillText((100 * (1 - g / 4)).toFixed(0) + '%', pad.left + pw + 5, gy);
+      }
+      var slP = pw / pts.length;
+      var bwP = Math.min(slP * 0.36, 24);
+      for (i = 0; i < pts.length; i++) {
+        cx = pad.left + (i + 0.5) * slP;
+        var h1 = (pts[i].pTot / maxPP) * ph;
+        var h2 = (pts[i].lRetPct / 100) * ph;
+        ctx.fillStyle = '#10b981'; ctx.fillRect(cx - bwP - 1, pad.top + ph - h1, bwP, h1);
+        ctx.fillStyle = '#38bdf8'; ctx.fillRect(cx + 1, pad.top + ph - h2, bwP, h2);
+        ctx.fillStyle = pts[i].isCurrent ? '#f59e0b' : T.text;
+        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+        ctx.fillText('μ' + pts[i].muR, cx, pad.top + ph + 6);
+      }
+      ctx.strokeStyle = T.axis;
+      ctx.strokeRect(pad.left, pad.top, pw, ph);
+      ctx.fillStyle = T.textStrong; ctx.font = '10px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText('磁粉芯磁导率 μr 扫参：总损耗 Ptot [绿左] vs 额定感量保留率 [蓝右]', pad.left + 4, 15);
+    }
+    function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+  }
+
+  // 8. Generate Factory-Ready Prototype Winding Spec Sheet (Markdown + Printable HTML)
+  function generateWindingSpecSheet(sol, params) {
+    if (!sol || !params) return { md: '', html: '' };
+    var c = sol.core, m = sol.magCkt, wp = sol.windPri, ws = sol.windSec;
+    var th = sol.thermal, pr = sol.parasitics, ins = sol.insulProf;
+    var isTr = params.compType === 'transformer';
+    var rdc25PriMo = (sol.cuPri.rdc / (1 + 0.00393 * Math.max(th.tCuAvg - 25, 0))) * 1e3;
+    var rdc25SecMo = sol.cuSec ? ((sol.cuSec.rdc / (1 + 0.00393 * Math.max(th.tCuAvg - 25, 0))) * 1e3) : 0;
+    var dateStr = new Date().toISOString().slice(0, 10);
+
+    var buildRows = [];
+    buildRows.push(['0 (骨架/垫层)', '骨架筒壁 + 气隙避让垫层', 'Nomex / 麦拉胶带垫厚 ' + (params.gapStandoffMm || 1.5).toFixed(1) + ' mm', '隔离中柱气隙边缘漏磁']);
+    if (!isTr) {
+      buildRows.push(['1 (主绕组)', wp.wireLabel, wp.turns + ' 匝 · ' + wp.layers + ' 层 (实际 MLT ' + wp.actualMltMm.toFixed(1) + 'mm)', '层间绝缘 ' + (params.insulMm || 0.22) + 'mm' + (wp.nPar > 1 ? (params.transposedPar ? ' · 要求层间换位' : ' · 并绕') : '')]);
+    } else if (params.interleave === 'PSP' && ws) {
+      var nP1 = Math.ceil(wp.turns * 0.5), nP2 = wp.turns - nP1;
+      buildRows.push(['1 (原边 P1)', wp.wireLabel, nP1 + ' 匝 (内半原边)', '两侧挡墙 ' + ins.marginMm.toFixed(1) + 'mm']);
+      buildRows.push(['2 (原副边绝缘)', ins.label, '麦拉胶带 ≥ ' + ins.psTapeMm.toFixed(2) + ' mm (≥3层)', pr.faradayShield ? '★ 含 0.05mm 铜箔法拉第屏蔽层 (接原边静点)' : '无屏蔽箔']);
+      buildRows.push(['3 (副边 S)', ws.wireLabel, ws.turns + ' 匝 · ' + ws.layers + ' 层 (实际 MLT ' + ws.actualMltMm.toFixed(1) + 'mm)', '出线引至副边引脚']);
+      buildRows.push(['4 (原副边绝缘)', ins.label, '麦拉胶带 ≥ ' + ins.psTapeMm.toFixed(2) + ' mm (≥3层)', pr.faradayShield ? '★ 含 0.05mm 铜箔法拉第屏蔽层 (接原边静点)' : '无屏蔽箔']);
+      buildRows.push(['5 (原边 P2)', wp.wireLabel, nP2 + ' 匝 (外半原边, 与 P1 串联)', '外包 2 层黄色麦拉胶带固定']);
+    } else {
+      buildRows.push(['1 (原边 P)', wp.wireLabel, wp.turns + ' 匝 · ' + wp.layers + ' 层 (MLT ' + wp.actualMltMm.toFixed(1) + 'mm)', '两侧挡墙 ' + ins.marginMm.toFixed(1) + 'mm']);
+      if (ws) {
+        buildRows.push(['2 (原副边绝缘)', ins.label, '麦拉胶带 ≥ ' + ins.psTapeMm.toFixed(2) + ' mm', pr.faradayShield ? '★ 含 0.05mm 法拉第铜箔屏蔽层' : '无屏蔽箔']);
+        buildRows.push(['3 (副边 S)', ws.wireLabel, ws.turns + ' 匝 · ' + ws.layers + ' 层 (MLT ' + ws.actualMltMm.toFixed(1) + 'mm)', '外包 2 层麦拉胶带']);
+      }
+    }
+    buildRows.push(['末道工艺', th.potting.label, '绝缘耐温等级: ' + th.insulClass.label, '磁芯外包耐高温胶带 + 浸漆/灌封']);
+
+    var md = [
+      '# 高频磁件打样绕制工艺规格书 (Winding Spec Sheet)',
+      '',
+      '- **生成日期**: ' + dateStr,
+      '- **器件类型**: ' + (isTr ? '高频隔离变压器 (Transformer)' : '高频储能 / 谐振电感 (Inductor)'),
+      '- **激励工况来源**: ' + (params.waveSourceLabel || '参数化波形'),
+      '',
+      '## 1. 电气性能与验收指标',
+      '| 参数项 | 目标规格 | 验收 / 测试条件 |',
+      '| :--- | :--- | :--- |',
+      '| 工作频率 fs | ' + (sol.wave.fs / 1e3).toFixed(1) + ' kHz | 额定工况 |',
+      '| 有效电感 L' + (isTr ? 'm (原边)' : '') + ' | **' + (m.L * 1e6).toFixed(2) + ' µH ± 5%** | LCR 表 @ ' + Math.min(Math.round(sol.wave.fs / 1e3), 100) + ' kHz / 1.0 Vrms |',
+      isTr ? ('| 匝比 Np : Ns & 原边漏感 Llk | **' + wp.turns + ' : ' + ws.turns + '** · Llk ≈ ' + pr.lLeakUh.toFixed(2) + ' µH (副边 ' + pr.lLeakSecUh.toFixed(2) + ' µH) | 短路副边测原边 @ 100 kHz |') : ('| 直流偏置 & 过流抗饱和 | 额定 Ipk=' + sol.wave.iPkPri.toFixed(1) + 'A (L保留 ' + (m.biasCurve ? m.biasCurve.lRetRatedPct.toFixed(0) : '--') + '%) · ' + m.overloadFactor.toFixed(1) + '×过流 Iovl=' + (sol.wave.iPkPri * m.overloadFactor).toFixed(1) + 'A | Isat(80%) ≈ ' + (m.biasCurve ? m.biasCurve.iSat80.toFixed(0) : '--') + ' A |'),
+      '| 额定电流 | Idc=' + sol.wave.iDc.toFixed(1) + 'A · Irms=' + sol.wave.iRmsPri.toFixed(1) + 'A · ΔI=' + sol.wave.deltaIPri.toFixed(1) + 'A | ' + (sol.lineCycleSummary && sol.lineCycleSummary.active ? ('50Hz 等效 Irms=' + sol.lineCycleSummary.ipRmsLine.toFixed(1) + 'A') : '连续稳态') + ' |',
+      '| 原边最大直流内阻 DCR | **≤ ' + (rdc25PriMo * 1.10).toFixed(2) + ' mΩ** (@25°C, 理论 ' + rdc25PriMo.toFixed(2) + ' mΩ) | 热态 (' + th.tCuAvg.toFixed(0) + '°C) ' + (sol.cuPri.rdc * 1e3).toFixed(2) + ' mΩ |',
+      isTr ? ('| 副边最大直流内阻 DCR | **≤ ' + (rdc25SecMo * 1.10).toFixed(2) + ' mΩ** (@25°C) | 热态 ' + (sol.cuSec.rdc * 1e3).toFixed(2) + ' mΩ |') : ('| 气隙边缘涡流 / 端面铁损 | Pfringe=' + sol.pFringeTotEff.toFixed(2) + 'W · Pgap,core=' + (sol.buckets.gapCore || 0).toFixed(2) + 'W | 避让 ' + (params.gapStandoffMm || 1.5).toFixed(1) + 'mm |'),
+      '| 分布电容 & 自谐振 SRF | Cw ≈ ' + pr.cSelfEqPf.toFixed(1) + ' pF · **SRF ≈ ' + pr.srfMhz.toFixed(2) + ' MHz** (' + pr.srfRatio.toFixed(1) + '× fs)' + (isTr ? (' · Cps ≈ ' + pr.cPsEffPf.toFixed(0) + ' pF') : '') + ' | 阻抗分析仪扫频校验 |',
+      '| 安规耐压 (Hi-Pot) | **' + ins.hipotKv.toFixed(1) + ' kVrms / 60 s** (漏电流 ≤ 1 mA) | ' + ins.label + ' |',
+      '',
+      '## 2. 磁芯选型与气隙研磨要求',
+      '- **磁芯型号**: `' + c.name + '` (' + c.shapeLabel + (c.nStack > 1 ? (' · **' + c.nStack + ' 副并芯**') : '') + ')',
+      '- **磁芯材质**: `' + params.coreVendor + ' ' + params.coreGrade + '` (μr=' + params.coreMuR + ', Bsat@100°C=' + (m.bsatInfo.bsat100 * 1e3).toFixed(0) + ' mT, Tc=' + m.bsatInfo.tCurie + '°C)',
+      '- **关键尺寸**: Ae=' + c.ae + ' mm² · Amin=' + c.amin + ' mm² · Ve=' + c.ve + ' mm³ · Aw=' + c.aw + ' mm² · 窗高 bw=' + c.bw + ' mm · 窗宽 hw=' + c.hw + ' mm',
+      '- **气隙加工**: ' + (m.isDistPowder ? '磁粉芯分布式微气隙（无需磨气隙）' : ('总气隙 **lg = ' + m.gapTotalMm.toFixed(2) + ' mm**，采用 **' + m.nGaps + ' 段分布气隙**（每段垫片/研磨 **' + m.gapSubMm.toFixed(2) + ' mm**），位置：**' + (params.gapLocation === 'all' ? '中柱 + 外柱齐磨' : '仅磨中心柱') + '**，边缘扩散系数 Ff=' + m.Ff.toFixed(3))),
+      '- **最窄截面磁密**: Bpk(Amin) = **' + (m.bPkMin * 1e3).toFixed(0) + ' mT** / 热态 Bsat(' + th.tCoreCenter.toFixed(0) + '°C) ' + (m.bsat * 1e3).toFixed(0) + ' mT (' + (m.satRatio * 100).toFixed(0) + '%)',
+      '',
+      '## 3. 从内到外逐层绕制工艺顺序 (Layer Build-Up)',
+      '| 序号 | 绕组 / 绝缘材料 | 规格与匝数 | 工艺与安规说明 |',
+      '| :--- | :--- | :--- | :--- |'
+    ].concat(buildRows.map(function (r) {
+      return '| ' + r[0] + ' | ' + r[1] + ' | ' + r[2] + ' | ' + r[3] + ' |';
+    })).concat([
+      '',
+      '## 4. 热仿真评估 (2D FDM) 与预估 BOM',
+      '- **总损耗**: **' + sol.pTot.toFixed(2) + ' W** (铁损 ' + sol.pCoreEff.toFixed(2) + ' W + 铜损 ' + (sol.pCuPriTot + sol.pCuSecTot - sol.pFringeTotEff).toFixed(2) + ' W + 边缘涡流/屏蔽 ' + sol.pFringeTotEff.toFixed(2) + ' W)',
+      '- **最热点温度 (2D FDM)**: **' + th.tHotspot.toFixed(1) + ' °C** (ΔT=+' + (th.tHotspot - th.tAmb).toFixed(1) + ' K @ Tamb=' + th.tAmb + '°C · 热点位置: ' + th.hotspotName + ')',
+      '- **绝缘等级与热失控**: ' + th.insulClass.label + ' (裕量 ' + (th.insulClass.marginC >= 0 ? '+' : '') + th.insulClass.marginC.toFixed(0) + '°C) · ' + th.runaway.label,
+      '- **窗口利用率**: 纯铜 Ku = ' + (sol.ku * 100).toFixed(1) + '% · 径向占窗 = ' + (sol.envFillRatio * 100).toFixed(0) + '%',
+      '- **预估 BOM 与质量**: 单颗约 **¥' + sol.cost.totalCny.toFixed(2) + '** · 总重 **' + sol.cost.totalMassG.toFixed(0) + ' g** · 外形 ' + c.outerL + '×' + c.outerW + '×' + c.outerH + ' mm'
+    ]).join('\n');
+
+    var html = '<div class="spec-sheet-doc">' +
+      '<div style="display:flex; justify-content:space-between; align-items:baseline; border-bottom:2px solid var(--accent); padding-bottom:6px; margin-bottom:10px;">' +
+        '<strong style="font-size:15px;">高频磁件打样绕制工艺规格书 · ' + c.name + ' (' + params.coreGrade + ')</strong>' +
+        '<span style="font-size:11px; color:var(--text-muted); font-family:var(--font-mono);">' + dateStr + ' · ' + (isTr ? 'Transformer' : 'Inductor') + '</span>' +
+      '</div>' +
+      '<div class="sys-kv-list" style="display:grid; grid-template-columns:1fr 1fr; gap:6px 14px; margin-bottom:10px; font-size:12px;">' +
+        '<div class="sys-kv-row"><span>有效电感 / 测试条件</span><strong>' + (m.L * 1e6).toFixed(2) + ' µH ±5% @ ' + Math.min(Math.round(sol.wave.fs / 1e3), 100) + 'kHz/1V</strong></div>' +
+        '<div class="sys-kv-row"><span>磁芯与材质</span><strong>' + c.name + ' · ' + params.coreVendor + ' ' + params.coreGrade + '</strong></div>' +
+        '<div class="sys-kv-row"><span>气隙加工方案</span><strong>' + (m.isDistPowder ? '磁粉芯无集中气隙' : (m.gapTotalMm.toFixed(2) + 'mm (' + m.nGaps + '×' + m.gapSubMm.toFixed(2) + 'mm · ' + (params.gapLocation === 'all' ? '中+外柱' : '仅中柱') + ')')) + '</strong></div>' +
+        '<div class="sys-kv-row"><span>25°C 最大 DCR 上限</span><strong>原边 ≤ ' + (rdc25PriMo * 1.10).toFixed(2) + ' mΩ' + (isTr ? (' · 副边 ≤ ' + (rdc25SecMo * 1.10).toFixed(2) + ' mΩ') : '') + '</strong></div>' +
+        '<div class="sys-kv-row"><span>寄生参数 / 漏感</span><strong>Cw=' + pr.cSelfEqPf.toFixed(1) + 'pF · SRF=' + pr.srfMhz.toFixed(2) + 'MHz' + (isTr ? (' · Llk=' + pr.lLeakUh.toFixed(2) + 'µH') : '') + '</strong></div>' +
+        '<div class="sys-kv-row"><span>安规耐压 / 绝缘等级</span><strong>' + ins.hipotKv.toFixed(1) + ' kVrms · ' + th.insulClass.id + '级 (' + th.insulClass.limitC + '°C)</strong></div>' +
+        '<div class="sys-kv-row"><span>2D FDM 热点 / 灌封</span><strong>' + th.tHotspot.toFixed(1) + '°C · ' + th.potting.label.split(' ')[0] + '</strong></div>' +
+        '<div class="sys-kv-row"><span>预估 BOM / 重量</span><strong>¥' + sol.cost.totalCny.toFixed(2) + ' · ' + sol.cost.totalMassG.toFixed(0) + 'g · Ku=' + (sol.ku * 100).toFixed(1) + '%</strong></div>' +
+      '</div>' +
+      '<div style="font-size:12px; font-weight:700; margin:8px 0 4px;">从内到外逐层绕制顺序表 (Layer-by-Layer Build)</div>' +
+      '<table class="data-table" style="font-size:11.5px;"><thead><tr><th>工序层序</th><th>材料 / 线材规格</th><th>匝数与尺寸</th><th>工艺与安规要求</th></tr></thead><tbody>' +
+      buildRows.map(function (r) {
+        return '<tr><td><strong>' + r[0] + '</strong></td><td>' + r[1] + '</td><td>' + r[2] + '</td><td>' + r[3] + '</td></tr>';
+      }).join('') +
+      '</tbody></table></div>';
+
+    return { md: md, html: html };
+  }
+
+  // 7. Render 4 Gold-Standard Reference Cards (Efficiency, Cost, Balanced, Min-Volume) + Top-8 Table
   function renderOptRecommendations(cardsId, tbodyId, optRes) {
     var box = document.getElementById(cardsId);
     if (box && optRes) {
+      var isW = optRes.optGoal === 'weighted';
       var specs = [
-        { key: 'eff', title: '🏆 效率最优参考方案', color: '#10b981', item: optRes.effOpt, desc: '总损耗最低 · 多段气隙 + 低损磁材' },
+        { key: 'eff', title: isW ? '🏆 加权效率最优方案' : '🏆 效率最优参考方案', color: '#10b981', item: optRes.effOpt, desc: isW ? '25%/50%/100% 轻满载加权总损最低' : '满载总损耗最低 · 多段气隙 + 低损磁材' },
         { key: 'cost', title: '💰 成本最优参考方案', color: '#f59e0b', item: optRes.costOpt, desc: '满足饱和与温升约束下的最低 BOM 成本' },
-        { key: 'bal', title: '⚖️ 综合性价比最优方案', color: '#a855f7', item: optRes.balOpt, desc: '损耗、成本与体积帕累托拐点' }
+        { key: 'bal', title: '⚖️ 综合性价比最优方案', color: '#a855f7', item: optRes.balOpt, desc: '损耗、成本与体积帕累托拐点' },
+        { key: 'vol', title: '📦 最高功率密度方案', color: '#38bdf8', item: optRes.volOpt, desc: '满足所有热磁约束下的最小封装体积' }
       ];
       box.innerHTML = specs.map(function (sp) {
         var it = sp.item;
@@ -680,6 +1056,9 @@
     renderWaveFluxChart: renderWaveFluxChart,
     renderHarmonicChart: renderHarmonicChart,
     renderBiasCurveChart: renderBiasCurveChart,
+    renderTurnsSweepChart: renderTurnsSweepChart,
+    renderSecondSweepChart: renderSecondSweepChart,
+    generateWindingSpecSheet: generateWindingSpecSheet,
     renderLossDonut: renderLossDonut,
     renderThermalBars: renderThermalBars,
     renderCalcSteps: renderCalcSteps,

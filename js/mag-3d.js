@@ -1638,10 +1638,12 @@
     ctx.lineWidth = 1.2;
     ctx.strokeRect(winX, winY, winW, winH);
 
-    // Hotspot crosshair (in field/thermal/eddy modes)
+    // Hotspot crosshair (uses TRUE 2D FDM hotspot in T mode, eddy hotspot in H/P modes)
     if (mode !== 'CAD') {
-      var hx = winX + ((f2d.hotspotR + 0.5) / NR) * winW;
-      var hy = winY + winH - ((f2d.hotspotZ + 0.5) / NZ) * winH;
+      var hrIdx = (mode === 'T' && typeof th.hotspotR === 'number') ? th.hotspotR : f2d.hotspotR;
+      var hzIdx = (mode === 'T' && typeof th.hotspotZ === 'number') ? th.hotspotZ : f2d.hotspotZ;
+      var hx = winX + ((hrIdx + 0.5) / NR) * winW;
+      var hy = winY + winH - ((hzIdx + 0.5) / NZ) * winH;
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
@@ -1651,6 +1653,16 @@
       ctx.stroke();
     }
 
+    // Bottom coldplate indicator bar in T mode when coldplate cooling is active
+    if (mode === 'T' && params.coolingMode === 'coldplate') {
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.85)';
+      ctx.fillRect(pad.left, winY + winH + 14, legW * 2 + winW, 5);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = '700 9.5px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillText('❄ 底部冷板导热垫散热面 (' + th.tAmb + '°C) → 底冷顶热非对称梯度', pad.left + (legW * 2 + winW) * 0.5, winY + winH + 20);
+    }
+
     // 5. Title & Visual Window Utilization Bar
     ctx.fillStyle = T.textStrong;
     ctx.font = '700 12px system-ui, -apple-system, sans-serif';
@@ -1658,7 +1670,7 @@
     var titleTxt = mode === 'CAD'
       ? '2D 窗口绕组结构与窗口利用率剖面 (1:1 实际匝数)'
       : (mode === 'H' ? '2D 窗口磁场 |H(r,z)| 平滑云图与气隙边缘漏磁'
-        : (mode === 'T' ? '2D 窗口内部稳态温度场 T(r,z) 云图' : '2D 铜导体内部气隙涡流热源密度'));
+        : (mode === 'T' ? '2D 轴对称稳态热传导 FDM 温度云图 T(r,z)' : '2D 铜导体内部气隙涡流热源密度'));
     ctx.fillText(titleTxt, 12, 8);
 
     var barX = 12, barY = 26, barW = W - 24, barH = 16;

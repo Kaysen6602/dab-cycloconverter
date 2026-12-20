@@ -444,6 +444,49 @@
     return { dim: tFl, wid: wFl, strands: 200 };
   }
 
+  // Encapsulation / Potting Thermal Modes (for 2D Axisymmetric FDM Heat Conduction Solver)
+  var POTTING_MODES = {
+    air: {
+      id: 'air',
+      label: '开放空气 (无灌封 · k=0.035 W/mK)',
+      kFill: 0.035,
+      kWindRadMult: 1.0,
+      kWindAxMult: 1.0,
+      costAddCny: 0.0
+    },
+    varnish: {
+      id: 'varnish',
+      label: '真空浸渍绝缘漆 (Varnish · k=0.25 W/mK)',
+      kFill: 0.25,
+      kWindRadMult: 2.3,
+      kWindAxMult: 1.35,
+      costAddCny: 1.2
+    },
+    potting_15: {
+      id: 'potting_15',
+      label: '导热灌封胶 (有机硅/环氧 · k=1.5 W/mK)',
+      kFill: 1.50,
+      kWindRadMult: 5.5,
+      kWindAxMult: 1.85,
+      costAddCny: 3.8
+    },
+    potting_30: {
+      id: 'potting_30',
+      label: '高导热灌封胶 (氧化铝填料 · k=3.0 W/mK)',
+      kFill: 3.00,
+      kWindRadMult: 8.2,
+      kWindAxMult: 2.15,
+      costAddCny: 6.5
+    }
+  };
+
+  // Thermal Insulation Classes (IEC 60085)
+  var INSUL_CLASSES = {
+    B: { id: 'B', label: 'Class B (130°C 级 · 推荐上限 115°C)', limitC: 130, designMaxC: 115 },
+    F: { id: 'F', label: 'Class F (155°C 级 · 推荐上限 135°C)', limitC: 155, designMaxC: 135 },
+    H: { id: 'H', label: 'Class H (180°C 级 · 推荐上限 155°C)', limitC: 180, designMaxC: 155 }
+  };
+
   var DEFAULT_MAG_PARAMS = {
     compType: 'inductor',    // 'inductor' | 'transformer'
     waveSource: 'custom_tri', // 'bb_ind' | 'dab_tr' | 'dab_lr' | 'custom_tri' | 'custom_sin'
@@ -504,13 +547,16 @@
     insulStd: 'functional',  // 'functional' | 'basic' | 'reinforced_margin' | 'reinforced_tiw'
     faradayShield: false,    // copper foil EMI shield between primary & secondary
 
-    // Thermal & Cooling
+    // Thermal & Cooling (2D Axisymmetric FDM + Potting + Insulation Class)
     coolingMode: 'forced',   // 'natural' | 'forced' | 'coldplate'
+    pottingMode: 'air',      // 'air' | 'varnish' | 'potting_15' | 'potting_30'
+    insulClass: 'F',         // 'B' (130C) | 'F' (155C) | 'H' (180C)
     airVelocity: 2.0,        // m/s (forced air)
     tAmb: 45,                // °C ambient / coldplate base temp
     rthContact: 0.45,        // °C/W thermal pad contact (coldplate mode)
     maxHotspotC: 115,        // °C optimization upper limit
-    maxFillFactor: 0.48      // optimization Ku limit
+    maxFillFactor: 0.48,     // optimization Ku limit
+    optGoal: 'balanced'      // 'balanced' | 'weighted' (CEC/EU 25%/50%/100% load weighted)
   };
 
   var MAG_PRESETS = [
@@ -577,7 +623,7 @@
         coreId: 'planar_e43', coreCat: 'ferrite', coreVendor: '东磁', coreGrade: 'DMR96A',
         autoGap: true, nGaps: 2, gapLocation: 'center', gapStandoffMm: 1.4,
         turnsPri: 5, wireTypePri: 'foil', wireDimPri: 0.50, wireWidthPri: 9.0, nParPri: 2,
-        coolingMode: 'coldplate', airVelocity: 0.5, tAmb: 50, rthContact: 0.35
+        coolingMode: 'coldplate', pottingMode: 'potting_15', airVelocity: 0.5, tAmb: 50, rthContact: 0.35
       }
     },
     {
@@ -631,6 +677,8 @@
     MAG_PRESETS: MAG_PRESETS,
     DEFAULT_MAG_PARAMS: DEFAULT_MAG_PARAMS,
     INSUL_STANDARDS: INSUL_STANDARDS,
+    POTTING_MODES: POTTING_MODES,
+    INSUL_CLASSES: INSUL_CLASSES,
     STANDARD_WIRES: STANDARD_WIRES,
     snapToStandardWire: snapToStandardWire,
     getAllCores: getAllCores,

@@ -2619,29 +2619,52 @@
       <!-- Mag Tab 3: Cooling & Multi-Objective Optimizer -->
       <div class="sidebar-scroll hidden" id="mag-side-pane-therm">
         <div class="param-group">
-          <div class="param-group-title">热边界与散热条件</div>
+          <div class="param-group-title">2D FDM 热边界、灌封工艺与绝缘耐温</div>
           <div class="mag-grid-2">
             <label class="mag-cell" style="grid-column:span 2;"><span>散热方式</span>
               <select class="param-select" id="mag-sel-cooling">
                 <option value="forced" selected>强制风冷 (Forced Air)</option>
                 <option value="natural">自然对流 (Natural)</option>
-                <option value="coldplate">导热垫 + 底冷板 (Cold Plate)</option>
+                <option value="coldplate">导热垫 + 底冷板 (非对称底冷)</option>
+              </select>
+            </label>
+            <label class="mag-cell" style="grid-column:span 2;"><span>浸漆 / 导热灌封工艺 (影响 2D FDM 各向异性导热)</span>
+              <select class="param-select" id="mag-sel-potting">
+                <option value="air" selected>开放空气 (无灌封 · k=0.035 W/mK)</option>
+                <option value="varnish">真空浸渍绝缘漆 (k=0.25 W/mK)</option>
+                <option value="potting_15">导热灌封胶 (有机硅/环氧 · k=1.5 W/mK)</option>
+                <option value="potting_30">高导热灌封胶 (氧化铝 · k=3.0 W/mK)</option>
+              </select>
+            </label>
+            <label class="mag-cell" style="grid-column:span 2;"><span>绝缘耐温等级 (IEC 60085)</span>
+              <select class="param-select" id="mag-sel-insul-class">
+                <option value="B">Class B (130°C 级 · 推荐上限 115°C)</option>
+                <option value="F" selected>Class F (155°C 级 · 推荐上限 135°C)</option>
+                <option value="H">Class H (180°C 级 · 推荐上限 155°C)</option>
               </select>
             </label>
             <label class="mag-cell" id="mag-cell-airv"><span>风速 (m/s)</span><input class="param-num" id="mag-num-airv" type="number" min="0.2" max="10" step="0.2" value="2.0"></label>
             <label class="mag-cell hidden" id="mag-cell-rthc"><span>导热垫热阻 (°C/W)</span><input class="param-num" id="mag-num-rthc" type="number" min="0.1" max="3" step="0.05" value="0.45"></label>
             <label class="mag-cell"><span>环境/冷板 Tamb (°C)</span><input class="param-num" id="mag-num-tamb" type="number" min="15" max="85" step="5" value="45"></label>
           </div>
+          <div class="opt-banner" id="mag-thermal-safety-note" style="margin-top:6px;">热可靠性校验: --</div>
         </div>
 
         <div class="param-group">
-          <div class="param-group-title">寻优约束与全局寻优执行</div>
+          <div class="param-group-title">寻优目标、约束与打样工艺单导出</div>
           <div class="mag-grid-2" style="margin-bottom:8px;">
-            <label class="mag-cell"><span>热点上限 Thot (°C)</span><input class="param-num" id="mag-num-maxt" type="number" min="70" max="150" step="5" value="115"></label>
+            <label class="mag-cell" style="grid-column:span 2;"><span>寻优目标模式</span>
+              <select class="param-select" id="mag-sel-opt-goal">
+                <option value="balanced" selected>满载帕累托 (效率 + 成本 + 最小体积)</option>
+                <option value="weighted">CEC/欧盟轻满载加权效率 (25%/50%/100%)</option>
+              </select>
+            </label>
+            <label class="mag-cell"><span>热点上限 Thot (°C)</span><input class="param-num" id="mag-num-maxt" type="number" min="70" max="165" step="5" value="115"></label>
             <label class="mag-cell"><span>窗口填充上限 (%)</span><input class="param-num" id="mag-num-maxku" type="number" min="25" max="65" step="2" value="48"></label>
           </div>
-          <button class="sys-opt-btn" id="mag-btn-run-opt" type="button">★ 执行磁件全局寻优 (效率最优 + 成本最优)</button>
-          <button class="btn-outline" id="mag-btn-writeback" type="button" style="width:100%; margin-top:8px;">↗ 将当前磁件参数写回对应拓扑分页</button>
+          <button class="sys-opt-btn" id="mag-btn-run-opt" type="button">★ 执行磁件全局寻优 (含 PQ粉芯/纳米晶/双拼)</button>
+          <button class="btn-outline" id="mag-btn-spec-sheet" type="button" style="width:100%; margin-top:8px;">📄 生成打样绕制工艺规格书 (Spec Sheet)</button>
+          <button class="btn-outline" id="mag-btn-writeback" type="button" style="width:100%; margin-top:6px;">↗ 将当前磁件参数写回对应拓扑分页</button>
           <div class="sys-progress-text" id="mag-sync-status">可从 DAB / Buck/Boost 导入实测电流波形并写回优化结果</div>
         </div>
       </div>
@@ -2654,6 +2677,7 @@
           <strong style="font-size:13px;" id="mag-opt-summary">正在准备高频磁件 3D 场热仿真与帕累托寻优...</strong>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn-outline" id="mag-btn-spec-sheet-top" type="button">📄 绕制工艺规格书</button>
           <button class="btn-primary" id="mag-btn-run-opt-top" type="button">★ 刷新效率最优 &amp; 成本最优方案</button>
         </div>
       </section>
@@ -2757,8 +2781,22 @@
           </div>
         </div>
         <div class="loss-chart-box">
-          <div class="loss-chart-title">多节点内部温度分布与温升热图 (°C)</div>
+          <div class="loss-chart-title">2D FDM 多节点内部温度分布与温升热图 (°C · 含顶/底磁轭非对称温差)</div>
           <canvas id="mag-canvas-thermal" class="canvas-loss" style="height:200px;"></canvas>
+        </div>
+      </section>
+
+      <!-- Card 2B: Parameter Sensitivity Diagnostic Sweeps (Turns Balance & Gap Standoff / Interleaving Trade-Off) -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">参数灵敏度扫参诊断：匝数铁铜损平衡曲线 &amp; 气隙避让 / 交错屏蔽权衡</h2>
+          <div class="card-controls" style="gap:6px;">
+            <button type="button" class="btn-mini" id="mag-btn-apply-opt-n">一键应用最优匝数 N*</button>
+          </div>
+        </div>
+        <div class="sys-dual-grid">
+          <div class="canvas-box"><canvas id="mag-canvas-sweep-turns" class="sys-canvas-chart"></canvas></div>
+          <div class="canvas-box"><canvas id="mag-canvas-sweep-second" class="sys-canvas-chart"></canvas></div>
         </div>
       </section>
 
@@ -2770,12 +2808,12 @@
         <div class="mag-calc-steps" id="mag-calc-steps"></div>
       </section>
 
-      <!-- Card 4: Multi-Objective Optimal Design Reference (Efficiency-Optimal & Cost-Optimal) -->
+      <!-- Card 4: Multi-Objective Optimal Design Reference (Efficiency, Cost, Balanced & Min-Volume) -->
       <section class="card">
         <div class="card-header">
-          <h2 class="card-title">磁件多目标最优设计参考：效率最优 · 成本最优 · 综合帕累托前沿</h2>
+          <h2 class="card-title">磁件多目标最优设计参考：效率最优 · 成本最优 · 综合帕累托 · 最高功率密度</h2>
         </div>
-        <div class="sys-design-grid" id="mag-opt-cards" style="margin-bottom:12px;"></div>
+        <div class="sys-design-grid" id="mag-opt-cards" style="margin-bottom:12px; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr));"></div>
         <div class="canvas-box" style="margin-bottom:12px;">
           <canvas id="mag-canvas-pareto" class="mag-canvas-pareto"></canvas>
         </div>
@@ -2798,6 +2836,23 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- Prototype Winding Spec Sheet Export Modal -->
+  <div class="modal-backdrop hidden" id="mag-spec-modal">
+    <div class="modal-box" style="max-width:760px;">
+      <div class="modal-head">
+        <h3 style="margin:0; font-size:15px;">📄 磁件打样绕制工艺规格书 (Prototype Winding Spec Sheet)</h3>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button class="btn-mini" id="btn-mag-spec-copy" type="button">复制 Markdown</button>
+          <button class="btn-mini" id="btn-mag-spec-dl" type="button">下载 .md 工艺单</button>
+          <button class="btn-mini" id="btn-mag-spec-print" type="button">打印 / PDF</button>
+          <button class="btn-outline" id="btn-mag-spec-close" type="button">关闭</button>
+        </div>
+      </div>
+      <div id="mag-spec-status" style="font-size:11.5px; color:var(--accent); margin-bottom:6px;"></div>
+      <div id="mag-spec-preview" style="max-height:66vh; overflow-y:auto; padding-right:4px;"></div>
+    </div>
   </div>
 
   <!-- Engineering Formulas Modal -->

@@ -13,7 +13,9 @@
     activePresetId: 'mag_bb_ccm',
     params: null,
     sol: null,
+    sweeps: null,
     optRes: null,
+    lastSpecMd: '',
     view3D: {
       mode: 'thermal',    // 'thermal' | 'flux' | 'current' | 'cad'
       cutaway: 0.45,
@@ -211,6 +213,9 @@
     setVal('mag-sel-interleave', p.interleave || 'PSP');
 
     setVal('mag-sel-cooling', p.coolingMode);
+    setVal('mag-sel-potting', p.pottingMode || 'air');
+    setVal('mag-sel-insul-class', p.insulClass || 'F');
+    setVal('mag-sel-opt-goal', p.optGoal || 'balanced');
     setVal('mag-num-airv', p.airVelocity);
     setVal('mag-num-tamb', p.tAmb);
     setVal('mag-num-rthc', p.rthContact);
@@ -491,16 +496,24 @@
       $('mag-num-gap').value = p.gapTotalMm.toFixed(2);
     }
 
-    // Warnings bar (Amin + Overload + Window + Thermal + Gap Fringing)
+    // Warnings bar (Amin + Overload + Window + Thermal Class & Runaway)
     var warnEl = $('mag-diag-strip');
     if (warnEl) {
+      var ic = s.thermal.insulClass;
+      var rw = s.thermal.runaway;
       var chips = [
         '<span class="diag-chip ' + (s.magCkt.satWarn ? 'warn' : 'ok') + '">Amin 热态饱和: ' + (s.magCkt.bPkMin * 1e3).toFixed(0) + ' / ' + (s.magCkt.bsat * 1e3).toFixed(0) + 'mT (' + (s.magCkt.satRatio * 100).toFixed(0) + '%)</span>',
         '<span class="diag-chip ' + (s.magCkt.ovlSatWarn ? 'warn' : 'ok') + '">' + s.magCkt.overloadFactor.toFixed(1) + '×过流校验: ' + (s.magCkt.bPkOvl * 1e3).toFixed(0) + 'mT' + (s.magCkt.biasCurve ? (' · L留' + s.magCkt.biasCurve.lRetOvlPct.toFixed(0) + '%') : '') + '</span>',
         '<span class="diag-chip ' + (s.fillWarn ? 'warn' : 'ok') + '">窗口利用: 铜 Ku=' + (s.ku * 100).toFixed(1) + '% · 径向 ' + (s.envFillRatio * 100).toFixed(0) + '%</span>',
-        '<span class="diag-chip ' + (s.thermal.overTemp ? 'warn' : 'ok') + '">热点: ' + s.thermal.tHotspot.toFixed(1) + '°C (' + s.thermal.hotspotName.slice(0, 12) + ')</span>'
+        '<span class="diag-chip ' + ((ic && ic.warn) || (rw && rw.status === 'danger') ? 'warn' : 'ok') + '">' + (ic ? (ic.id + '级耐温裕量 ' + (ic.marginC >= 0 ? '+' : '') + ic.marginC.toFixed(0) + '°C') : ('热点 ' + s.thermal.tHotspot.toFixed(1) + '°C')) + (rw ? (' · 热失控 G=' + rw.gain.toFixed(2)) : '') + '</span>'
       ];
       warnEl.innerHTML = chips.join('');
+    }
+    if ($('mag-thermal-safety-note') && s.thermal.insulClass && s.thermal.runaway) {
+      var ic2 = s.thermal.insulClass, rw2 = s.thermal.runaway;
+      $('mag-thermal-safety-note').textContent =
+        '2D FDM 顶/底磁轭 ' + s.thermal.tTopYoke.toFixed(1) + '/' + s.thermal.tBotYoke.toFixed(1) + '°C · ' +
+        ic2.id + '级 (' + ic2.limitC + '°C) 裕量 ' + (ic2.marginC >= 0 ? '+' : '') + ic2.marginC.toFixed(0) + '°C · ' + rw2.label;
     }
 
     // High-Frequency Parasitics, Layer MLT & Safety Insulation Strip (Card 2)
@@ -554,6 +567,13 @@
     MagVis.renderHarmonicChart($('mag-canvas-harm'), state.sol);
     MagVis.renderLossDonut($('mag-canvas-donut'), state.sol);
     MagVis.renderThermalBars($('mag-canvas-thermal'), state.sol);
+    if (state.sweeps) {
+      if (MagVis.renderTurnsSweepChart) MagVis.renderTurnsSweepChart($('mag-canvas-sweep-turns'), state.sweeps);
+      if (MagVis.renderSecondSweepChart) MagVis.renderSecondSweepChart($('mag-canvas-sweep-second'), state.sweeps);
+      if ($('mag-btn-apply-opt-n') && state.sweeps.turnsSweep) {
+        $('mag-btn-apply-opt-n').textContent = '一键应用最优匝数 (' + state.sweeps.turnsSweep.optN + 'T)';
+      }
+    }
     MagVis.renderCalcSteps('mag-calc-steps', state.sol);
     if (state.optRes) {
       MagVis.renderParetoChart($('mag-canvas-pareto'), state.optRes, state.sol);
@@ -564,6 +584,9 @@
   function recomputeAll() {
     if (!state.params) return;
     state.sol = MagPhys.solveMagnetics(state.params, false);
+    if (MagPhys.runSensitivitySweeps) {
+      state.sweeps = MagPhys.runSensitivitySweeps(state.params);
+    }
     if (DABCyclo.activeBranch === 'magnetics') {
       renderAll();
     }
@@ -574,10 +597,12 @@
     state.optRes = MagPhys.runMagneticsOptimization(state.params);
     if ($('mag-opt-summary')) {
       var r = state.optRes;
+      var modeTag = r.optGoal === 'weighted' ? '加权效率最优 ' : '效率最优 ';
       $('mag-opt-summary').textContent =
-        '已遍历评估 ' + r.totalEvaluated + ' 组磁芯×材料×绕组×分段气隙方案（' + r.feasibleCount + ' 组满足约束）· ' +
-        '🏆 效率最优 ' + r.effOpt.pTot.toFixed(2) + 'W (' + r.effOpt.sol.core.name + ') · ' +
-        '💰 成本最优 ¥' + r.costOpt.costCny.toFixed(2) + ' (' + r.costOpt.sol.core.name + ')';
+        '已遍历评估 ' + r.totalEvaluated + ' 组标准规格方案（' + r.feasibleCount + ' 组满足约束）· ' +
+        '🏆 ' + modeTag + r.effOpt.pTot.toFixed(2) + 'W (' + r.effOpt.sol.core.name + ') · ' +
+        '💰 成本最优 ¥' + r.costOpt.costCny.toFixed(2) + ' (' + r.costOpt.sol.core.name + ')' +
+        (r.volOpt ? (' · 📦 最小体积 ' + r.volOpt.volCm3.toFixed(1) + 'cm³ (' + r.volOpt.sol.core.name + ')') : '');
     }
     if (DABCyclo.activeBranch === 'magnetics') {
       MagVis.renderParetoChart($('mag-canvas-pareto'), state.optRes, state.sol);
@@ -1027,6 +1052,96 @@
         recomputeAll();
       });
     }
+    if ($('mag-sel-potting')) {
+      $('mag-sel-potting').addEventListener('change', function () {
+        state.params.pottingMode = this.value;
+        recomputeAll();
+      });
+    }
+    if ($('mag-sel-insul-class')) {
+      $('mag-sel-insul-class').addEventListener('change', function () {
+        state.params.insulClass = this.value;
+        var cls = MagCat.INSUL_CLASSES && MagCat.INSUL_CLASSES[this.value];
+        if (cls) {
+          state.params.maxHotspotC = cls.designMaxC;
+          if ($('mag-num-maxt')) $('mag-num-maxt').value = cls.designMaxC;
+        }
+        recomputeAll();
+      });
+    }
+    if ($('mag-sel-opt-goal')) {
+      $('mag-sel-opt-goal').addEventListener('change', function () {
+        state.params.optGoal = this.value;
+        runOptimization();
+      });
+    }
+    if ($('mag-btn-apply-opt-n')) {
+      $('mag-btn-apply-opt-n').addEventListener('click', function () {
+        if (!state.sweeps || !state.sweeps.turnsSweep) return;
+        var nBest = state.sweeps.turnsSweep.optN;
+        if (state.params.compType === 'transformer') {
+          var ratio = state.params.turnsSec / Math.max(state.params.turnsPri, 1);
+          state.params.turnsSec = Math.max(2, Math.round(nBest * ratio));
+        }
+        state.params.turnsPri = nBest;
+        syncInputsFromParams();
+        recomputeAll();
+      });
+    }
+
+    // Prototype Winding Spec Sheet Modal (Preview, Copy Markdown, Download .md, Print/PDF)
+    function openSpecSheetModal() {
+      if (!state.sol || !MagVis.generateWindingSpecSheet) return;
+      var doc = MagVis.generateWindingSpecSheet(state.sol, state.params);
+      state.lastSpecMd = doc.md;
+      if ($('mag-spec-preview')) $('mag-spec-preview').innerHTML = doc.html;
+      if ($('mag-spec-status')) $('mag-spec-status').textContent = '已按当前 2D FDM 与电磁仿真结果生成可直接发往磁件厂打样的绕制工艺规格书。';
+      if ($('mag-spec-modal')) $('mag-spec-modal').classList.remove('hidden');
+    }
+    if ($('mag-btn-spec-sheet')) $('mag-btn-spec-sheet').addEventListener('click', openSpecSheetModal);
+    if ($('mag-btn-spec-sheet-top')) $('mag-btn-spec-sheet-top').addEventListener('click', openSpecSheetModal);
+    if ($('btn-mag-spec-close')) $('btn-mag-spec-close').addEventListener('click', function () { if ($('mag-spec-modal')) $('mag-spec-modal').classList.add('hidden'); });
+    if ($('mag-spec-modal')) {
+      $('mag-spec-modal').addEventListener('click', function (e) {
+        if (e.target === $('mag-spec-modal')) $('mag-spec-modal').classList.add('hidden');
+      });
+    }
+    if ($('btn-mag-spec-copy')) {
+      $('btn-mag-spec-copy').addEventListener('click', function () {
+        if (!state.lastSpecMd) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(state.lastSpecMd).then(function () {
+            if ($('mag-spec-status')) $('mag-spec-status').textContent = '✓ 已复制 Markdown 格式打样规格书到剪贴板！';
+          });
+        } else {
+          if ($('mag-spec-status')) $('mag-spec-status').textContent = '请点击「下载 .md 工艺单」保存完整规格书。';
+        }
+      });
+    }
+    if ($('btn-mag-spec-dl')) {
+      $('btn-mag-spec-dl').addEventListener('click', function () {
+        if (!state.lastSpecMd || !state.sol) return;
+        var blob = new Blob([state.lastSpecMd], { type: 'text/markdown;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'winding-spec-' + state.sol.core.id + '-' + state.params.compType + '.md';
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        if ($('mag-spec-status')) $('mag-spec-status').textContent = '✓ 已导出 ' + a.download + '！';
+      });
+    }
+    if ($('btn-mag-spec-print')) {
+      $('btn-mag-spec-print').addEventListener('click', function () {
+        if (!$('mag-spec-preview')) return;
+        var w = window.open('', '_blank', 'width=820,height=900');
+        if (!w) { window.print(); return; }
+        w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>磁件打样绕制工艺规格书</title><style>body{font-family:system-ui,-apple-system,sans-serif;padding:20px;color:#0f172a}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left;font-size:12px}th{background:#f1f5f9}.sys-kv-row{display:flex;justify-content:space-between;border-bottom:1px dashed #cbd5e1;padding:3px 0}</style></head><body>' + $('mag-spec-preview').innerHTML + '</body></html>');
+        w.document.close();
+        w.focus();
+        w.print();
+      });
+    }
 
     // 3D viewport mode pills, cutaway slider, camera presets & mouse drag/zoom
     var v3Btns = document.querySelectorAll('[data-mag-3d-mode]');
@@ -1112,7 +1227,7 @@
         var btn = e.target.closest('[data-mag-apply-opt]');
         if (!btn || !state.optRes) return;
         var k = btn.getAttribute('data-mag-apply-opt');
-        var pick = k === 'eff' ? state.optRes.effOpt : (k === 'cost' ? state.optRes.costOpt : state.optRes.balOpt);
+        var pick = k === 'eff' ? state.optRes.effOpt : (k === 'cost' ? state.optRes.costOpt : (k === 'vol' ? state.optRes.volOpt : state.optRes.balOpt));
         if (pick) applyCandidateParams(pick.params);
       });
     }
@@ -1158,6 +1273,7 @@
       syncInputsFromParams();
     }
     if (!state.sol) state.sol = MagPhys.solveMagnetics(state.params, false);
+    if (!state.sweeps && MagPhys.runSensitivitySweeps) state.sweeps = MagPhys.runSensitivitySweeps(state.params);
     if (!state.optRes) runOptimization();
     renderAll();
     ensureAnimRunning();
