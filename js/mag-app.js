@@ -113,6 +113,15 @@
     if (recompute) recomputeAll();
   }
 
+  function populateStandardWireSelect() {
+    var sel = $('mag-sel-stdwire-p');
+    if (!sel || !state.params || !MagCat.STANDARD_WIRES) return;
+    var list = MagCat.STANDARD_WIRES[state.params.wireTypePri] || [];
+    sel.innerHTML = '<option value="">— 点选标准可采购线规一键填入 —</option>' + list.map(function (it, idx) {
+      return '<option value="' + idx + '">' + it.label + '</option>';
+    }).join('');
+  }
+
   function syncInputsFromParams() {
     var p = state.params;
     var isTr = p.compType === 'transformer';
@@ -123,6 +132,11 @@
     if ($('mag-sec-winding-box')) $('mag-sec-winding-box').classList.toggle('hidden', !isTr);
     if ($('mag-tr-excit-row')) $('mag-tr-excit-row').classList.toggle('hidden', !isTr);
     if ($('mag-ind-excit-row')) $('mag-ind-excit-row').classList.toggle('hidden', isTr);
+    if ($('mag-row-faraday')) $('mag-row-faraday').classList.toggle('hidden', !isTr);
+
+    var hasLc = !!(p.importedWave && p.importedWave.lineCycleEnv);
+    if ($('mag-row-linecycle')) $('mag-row-linecycle').classList.toggle('hidden', !hasLc);
+    if ($('mag-chk-linecycle')) $('mag-chk-linecycle').checked = p.useLineCycleAvg !== false;
 
     if ($('mag-wave-source-badge')) $('mag-wave-source-badge').textContent = p.waveSourceLabel || '参数化激励';
     setVal('mag-num-fs', (p.fs / 1e3).toFixed(1));
@@ -130,14 +144,18 @@
     setVal('mag-num-idc', p.iDc.toFixed(1));
     setVal('mag-num-di', p.deltaI.toFixed(1));
     setVal('mag-num-duty', (p.duty * 100).toFixed(1));
+    setVal('mag-num-ovl', (p.overloadFactor || 1.3).toFixed(1));
+    setVal('mag-num-ovl-tr', (p.overloadFactor || 1.3).toFixed(1));
     setVal('mag-num-irms-p', p.iRmsPri.toFixed(1));
     setVal('mag-num-irms-s', p.iRmsSec.toFixed(1));
     setVal('mag-num-vpri', p.vPriExcit.toFixed(1));
 
     setVal('mag-sel-core', p.coreId);
+    setVal('mag-sel-nstack', String(p.nStack || 1));
     if ($('mag-btn-del-core')) $('mag-btn-del-core').classList.toggle('hidden', !MagCat.isCustomCore(p.coreId));
     var curCore = MagPhys.resolveCore(p);
     setVal('mag-cal-ae', curCore.ae);
+    setVal('mag-cal-amin', curCore.amin);
     setVal('mag-cal-ve', curCore.ve);
     setVal('mag-cal-le', curCore.le);
     setVal('mag-cal-aw', curCore.aw);
@@ -146,7 +164,7 @@
     setVal('mag-cal-mlt', curCore.mlt);
     setVal('mag-cal-cdim', curCore.centerDim);
     if ($('mag-core-meta-line')) {
-      $('mag-core-meta-line').textContent = '外形 ' + curCore.outerL + '×' + curCore.outerW + '×' + curCore.outerH + 'mm · 散热面积 ' + curCore.surfaceCm2 + 'cm² · 质量 ' + curCore.massG + 'g';
+      $('mag-core-meta-line').textContent = '外形 ' + curCore.outerL + '×' + curCore.outerW + '×' + curCore.outerH + 'mm · Amin/Ae=' + ((curCore.amin / Math.max(curCore.ae, 1)) * 100).toFixed(0) + '% · 质量 ' + curCore.massG + 'g';
     }
     if ($('mag-mesh-ctrl-box')) $('mag-mesh-ctrl-box').classList.toggle('hidden', !state.view3D.importedMesh);
     if ($('mag-chk-use-mesh')) $('mag-chk-use-mesh').checked = !!p.useImportedMesh;
@@ -165,12 +183,26 @@
 
     setVal('mag-num-np', p.turnsPri);
     setVal('mag-sel-wire-p', p.wireTypePri);
+    populateStandardWireSelect();
     setVal('mag-num-dim-p', p.wireDimPri);
     setVal('mag-num-wid-p', p.wireWidthPri);
     setVal('mag-num-litz-p', p.litzStrandsPri);
     setVal('mag-num-npar-p', p.nParPri);
     if ($('mag-cell-litz-p')) $('mag-cell-litz-p').classList.toggle('hidden', p.wireTypePri !== 'litz');
     if ($('mag-cell-wid-p')) $('mag-cell-wid-p').classList.toggle('hidden', p.wireTypePri === 'round' || p.wireTypePri === 'litz');
+    if ($('mag-lbl-dim-p')) {
+      $('mag-lbl-dim-p').textContent = p.wireTypePri === 'edgewise' ? '立绕轴向厚度 (mm)' : (p.wireTypePri === 'litz' ? '单股线径 (mm)' : '线径/铜厚 (mm)');
+    }
+    if ($('mag-lbl-wid-p')) {
+      $('mag-lbl-wid-p').textContent = p.wireTypePri === 'edgewise' ? '立绕径向宽边 (mm)' : '线宽/箔宽 (mm)';
+    }
+    if ($('mag-row-transposed')) {
+      $('mag-row-transposed').classList.toggle('hidden', p.wireTypePri === 'litz' || (p.nParPri || 1) <= 1);
+    }
+    if ($('mag-chk-transposed')) $('mag-chk-transposed').checked = !!p.transposedPar;
+
+    setVal('mag-sel-insul-std', p.insulStd || (isTr ? 'reinforced_margin' : 'functional'));
+    if ($('mag-chk-faraday')) $('mag-chk-faraday').checked = !!p.faradayShield;
 
     setVal('mag-num-ns', p.turnsSec);
     setVal('mag-sel-wire-s', p.wireTypeSec);
@@ -214,13 +246,57 @@
       }
       p.waveSourceLabel = '✓ 已导入 Buck/Boost (' + (cyc.isBoost ? 'Boost' : 'Buck') + ' ' + cyc.nActive + '相 ' + bbSnap.sol.subMode + ' @ ' + (cyc.fs / 1e3).toFixed(1) + 'kHz)';
       p.importedWave = { iPri: iArr, vPri: vArr, fs: cyc.fs, label: p.waveSourceLabel };
+      p.insulStd = 'functional';
+      p.faradayShield = false;
       p.autoGap = true;
     } else if (srcType === 'dab_tr' || srcType === 'dab_lr') {
       var dabSnap = (DABCyclo.DABApp && DABCyclo.DABApp.getLiveSnapshot) ? DABCyclo.DABApp.getLiveSnapshot() : null;
       if (!dabSnap || !dabSnap.cycle) return;
-      var dc = dabSnap.cycle;
       var dp = dabSnap.params;
+      var lrRes = dabSnap.lineResult;
+
+      // Always solve the TRUE 90° grid-peak switching cycle for worst-case peak saturation check,
+      // while integrating the 50Hz full line cycle for true average thermal loss!
+      var dc = dabSnap.cycle;
+      var peakDeg = dp.thetaDeg || 90;
+      if (DABCyclo.Physics && DABCyclo.Physics.solveSwitchingCycle) {
+        try {
+          var peakSol = DABCyclo.Physics.solveSwitchingCycle(dp, 90);
+          if (peakSol && peakSol.ip && peakSol.ir && peakSol.metrics) {
+            dc = peakSol;
+            peakDeg = 90;
+          }
+        } catch (e) { /* fallback to current dabSnap.cycle */ }
+      }
       var fsDab = dc.fsUsed || dp.fs;
+
+      // Build 50Hz full line-cycle average thermal envelope from DAB lineResult!
+      var lcEnv = null;
+      if (lrRes && lrRes.profile && lrRes.summary) {
+        var prof = lrRes.profile;
+        var sm = lrRes.summary;
+        var samples = [];
+        var nAng = (prof.angles && prof.angles.length) || 0;
+        for (var ai = 0; ai < nAng; ai++) {
+          samples.push({
+            deg: prof.angles[ai],
+            fs: (prof.fsArr && prof.fsArr[ai]) || fsDab,
+            d1: (prof.d1 && prof.d1[ai]) || 0,
+            irRms: (prof.irRms && prof.irRms[ai]) || 0,
+            burstDuty: (prof.burstDutyArr && prof.burstDutyArr[ai]) || 1.0
+          });
+        }
+        lcEnv = {
+          ipRmsLine: sm.ipRms || dc.metrics.ipRms * 0.72,
+          irRmsLine: sm.irRms || dc.metrics.irRms * 0.72,
+          fsPeak: fsDab,
+          d1Peak: (dc.mod && dc.mod.d1) || 0,
+          irRmsPeak: dc.metrics.irRms,
+          samples: samples,
+          summaryLabel: '50Hz 全工频周期 (' + nAng + '相位点积分均损)'
+        };
+      }
+
       if (srcType === 'dab_tr') {
         p.compType = 'transformer';
         p.waveSource = 'dab_tr';
@@ -235,13 +311,25 @@
         p.gapTotalMm = 0.08;
         p.nGaps = 1;
         p.coreId = 'pq5050';
-        p.waveSourceLabel = '✓ 已导入 DAB 主变 Tr (θg=' + dp.thetaDeg + '° · ' + dp.modMode + ' @ ' + (fsDab / 1e3).toFixed(1) + 'kHz)';
+        p.nStack = 1;
+        p.wireTypePri = 'foil';
+        p.wireDimPri = 0.50;
+        p.wireWidthPri = 24.0;
+        p.nParPri = 1;
+        p.wireTypeSec = 'litz';
+        p.wireDimSec = 0.10;
+        p.litzStrandsSec = 240;
+        p.interleave = 'PSP';
+        p.insulStd = 'reinforced_margin';
+        p.useLineCycleAvg = true;
+        p.waveSourceLabel = '✓ 已导入 DAB 主变 Tr (' + peakDeg + '°峰值饱和校核 + 50Hz全周期等效热损 · ' + dp.modMode + ')';
         p.importedWave = {
           iPri: Array.prototype.slice.call(dc.ip),
           iSec: Array.prototype.slice.call(dc.ir),
           vPri: Array.prototype.slice.call(dc.vab),
           fs: fsDab,
-          label: p.waveSourceLabel
+          label: p.waveSourceLabel,
+          lineCycleEnv: lcEnv
         };
       } else {
         p.compType = 'inductor';
@@ -256,11 +344,19 @@
         p.autoGap = true;
         p.nGaps = 4;
         p.coreId = 'etd59';
-        p.waveSourceLabel = '✓ 已导入 DAB 谐振电感 Lr (θg=' + dp.thetaDeg + '° · ir=' + dc.metrics.irRms.toFixed(1) + 'Arms @ ' + (fsDab / 1e3).toFixed(1) + 'kHz)';
+        p.nStack = 1;
+        p.wireTypePri = 'litz';
+        p.wireDimPri = 0.10;
+        p.litzStrandsPri = 500;
+        p.nParPri = 1;
+        p.insulStd = 'functional';
+        p.useLineCycleAvg = true;
+        p.waveSourceLabel = '✓ 已导入 DAB 谐振电感 Lr (' + peakDeg + '°峰值饱和校核 + 50Hz全周期等效热损)';
         p.importedWave = {
           iPri: Array.prototype.slice.call(dc.ir),
           fs: fsDab,
-          label: p.waveSourceLabel
+          label: p.waveSourceLabel,
+          lineCycleEnv: lcEnv
         };
       }
     }
@@ -353,15 +449,19 @@
     if (!s) return;
     var p = state.params;
 
+    var lcAct = s.lineCycleSummary && s.lineCycleSummary.active;
     if ($('mag-kpi-loss')) $('mag-kpi-loss').textContent = s.pTot.toFixed(2) + ' W';
-    if ($('mag-kpi-loss-sub')) $('mag-kpi-loss-sub').textContent = '铁损 ' + s.coreLoss.pTotal.toFixed(2) + 'W · 铜损 ' + (s.cuPri.pTotal + (s.cuSec ? s.cuSec.pTotal : 0)).toFixed(2) + 'W · 边缘 ' + s.field2D.pFringeTot.toFixed(2) + 'W';
+    if ($('mag-kpi-loss-sub')) {
+      $('mag-kpi-loss-sub').textContent = (lcAct ? '50Hz均损 (峰值' + s.pTotPeak.toFixed(1) + 'W) · ' : '') +
+        '铁 ' + s.pCoreEff.toFixed(2) + 'W · 铜 ' + (s.pCuPriTot + s.pCuSecTot - s.pFringeTotEff).toFixed(2) + 'W · 边缘 ' + s.pFringeTotEff.toFixed(2) + 'W';
+    }
 
     if ($('mag-kpi-temp')) $('mag-kpi-temp').textContent = s.thermal.tHotspot.toFixed(1) + ' °C';
     if ($('mag-kpi-temp-sub')) $('mag-kpi-temp-sub').textContent = '温升 +' + (s.thermal.tHotspot - s.thermal.tAmb).toFixed(1) + 'K · ' + s.thermal.hotspotName.slice(0, 14);
 
-    if ($('mag-kpi-bpk')) $('mag-kpi-bpk').textContent = (s.magCkt.bPk * 1e3).toFixed(0) + ' mT';
+    if ($('mag-kpi-bpk')) $('mag-kpi-bpk').textContent = (s.magCkt.bPkMin * 1e3).toFixed(0) + ' mT';
     if ($('mag-kpi-bpk-sub')) {
-      $('mag-kpi-bpk-sub').textContent = 'Bsat(' + s.thermal.tCoreCenter.toFixed(0) + '°C)=' + (s.magCkt.bsat * 1e3).toFixed(0) + 'mT (' + (s.magCkt.satRatio * 100).toFixed(0) + '%) · ΔB=' + (s.magCkt.deltaB * 1e3).toFixed(0) + 'mT';
+      $('mag-kpi-bpk-sub').textContent = 'Amin局部 (均值' + (s.magCkt.bPk * 1e3).toFixed(0) + ') / Bsat(' + s.thermal.tCoreCenter.toFixed(0) + '°C)=' + (s.magCkt.bsat * 1e3).toFixed(0) + 'mT (' + (s.magCkt.satRatio * 100).toFixed(0) + '%)';
     }
     if ($('mag-bsat-temp-note') && s.magCkt.bsatInfo) {
       var bi = s.magCkt.bsatInfo;
@@ -373,12 +473,14 @@
     if ($('mag-kpi-ind')) $('mag-kpi-ind').textContent = (s.magCkt.L * 1e6).toFixed(2) + ' µH';
     if ($('mag-kpi-ind-sub')) {
       $('mag-kpi-ind-sub').textContent = s.magCkt.isDistPowder
-        ? ('磁粉芯 μeff=' + s.magCkt.muEff.toFixed(0) + ' · 无集中气隙')
+        ? ('磁粉芯 μeff=' + s.magCkt.muEff.toFixed(0) + ' · 额定L保留 ' + (s.magCkt.biasCurve ? s.magCkt.biasCurve.lRetRatedPct.toFixed(0) : '--') + '%')
         : ('气隙 ' + s.magCkt.gapTotalMm.toFixed(2) + 'mm (' + s.magCkt.nGaps + '段) · Ff=' + s.magCkt.Ff.toFixed(2));
     }
 
     if ($('mag-kpi-ku')) $('mag-kpi-ku').textContent = (s.ku * 100).toFixed(1) + '%';
-    if ($('mag-kpi-ku-sub')) $('mag-kpi-ku-sub').textContent = 'J=' + s.cuPri.jRms.toFixed(2) + ' A/mm² · FR=' + s.cuPri.frEff.toFixed(2) + (p.compType === 'transformer' ? ' · Llk=' + (s.field2D.lLeakPriH * 1e6).toFixed(1) + 'µH' : '');
+    if ($('mag-kpi-ku-sub')) {
+      $('mag-kpi-ku-sub').textContent = 'J=' + s.cuPri.jRms.toFixed(2) + ' A/mm² · FR=' + s.cuPri.frEff.toFixed(2) + ' · MLT=' + s.windPri.actualMltMm.toFixed(0) + 'mm';
+    }
 
     if ($('mag-kpi-cost')) $('mag-kpi-cost').textContent = '¥' + s.cost.totalCny.toFixed(2);
     if ($('mag-kpi-cost-sub')) $('mag-kpi-cost-sub').textContent = s.cost.volCm3.toFixed(1) + ' cm³ · ' + s.cost.totalMassG.toFixed(0) + ' g · 磁芯 ¥' + s.cost.coreCost.toFixed(1);
@@ -389,16 +491,36 @@
       $('mag-num-gap').value = p.gapTotalMm.toFixed(2);
     }
 
-    // Warnings bar
+    // Warnings bar (Amin + Overload + Window + Thermal + Gap Fringing)
     var warnEl = $('mag-diag-strip');
     if (warnEl) {
       var chips = [
-        '<span class="diag-chip ' + (s.magCkt.satWarn ? 'warn' : 'ok') + '">热态磁密裕量: ' + (s.magCkt.bPk * 1e3).toFixed(0) + ' / Bsat(' + s.thermal.tCoreCenter.toFixed(0) + '°C) ' + (s.magCkt.bsat * 1e3).toFixed(0) + 'mT (' + (s.magCkt.satRatio * 100).toFixed(0) + '%)</span>',
-        '<span class="diag-chip ' + (s.fillWarn ? 'warn' : 'ok') + '">窗口利用: 铜 Ku=' + (s.ku * 100).toFixed(1) + '% · 径向占窗 ' + (s.envFillRatio * 100).toFixed(0) + '%</span>',
-        '<span class="diag-chip ' + (s.thermal.overTemp ? 'warn' : 'ok') + '">热点温度: ' + s.thermal.tHotspot.toFixed(1) + '°C (' + s.thermal.hotspotName + ')</span>',
-        '<span class="diag-chip ' + (s.field2D.pFringeTot > s.pTot * 0.22 ? 'warn' : 'ok') + '">气隙边缘涡流损: ' + s.field2D.pFringeTot.toFixed(2) + 'W (' + ((s.field2D.pFringeTot / Math.max(s.pTot, 1e-4)) * 100).toFixed(1) + '%)</span>'
+        '<span class="diag-chip ' + (s.magCkt.satWarn ? 'warn' : 'ok') + '">Amin 热态饱和: ' + (s.magCkt.bPkMin * 1e3).toFixed(0) + ' / ' + (s.magCkt.bsat * 1e3).toFixed(0) + 'mT (' + (s.magCkt.satRatio * 100).toFixed(0) + '%)</span>',
+        '<span class="diag-chip ' + (s.magCkt.ovlSatWarn ? 'warn' : 'ok') + '">' + s.magCkt.overloadFactor.toFixed(1) + '×过流校验: ' + (s.magCkt.bPkOvl * 1e3).toFixed(0) + 'mT' + (s.magCkt.biasCurve ? (' · L留' + s.magCkt.biasCurve.lRetOvlPct.toFixed(0) + '%') : '') + '</span>',
+        '<span class="diag-chip ' + (s.fillWarn ? 'warn' : 'ok') + '">窗口利用: 铜 Ku=' + (s.ku * 100).toFixed(1) + '% · 径向 ' + (s.envFillRatio * 100).toFixed(0) + '%</span>',
+        '<span class="diag-chip ' + (s.thermal.overTemp ? 'warn' : 'ok') + '">热点: ' + s.thermal.tHotspot.toFixed(1) + '°C (' + s.thermal.hotspotName.slice(0, 12) + ')</span>'
       ];
       warnEl.innerHTML = chips.join('');
+    }
+
+    // High-Frequency Parasitics, Layer MLT & Safety Insulation Strip (Card 2)
+    var paraEl = $('mag-parasitic-strip');
+    if (paraEl && s.parasitics) {
+      var pr = s.parasitics;
+      var pChips = [
+        '<span class="diag-chip ok">逐层实算 MLT: ' + s.windPri.actualMltMm.toFixed(1) + 'mm (线长 ' + s.windPri.lcuM.toFixed(2) + 'm · Rdc=' + (s.cuPri.rdc * 1e3).toFixed(2) + 'mΩ)</span>',
+        '<span class="diag-chip ' + (pr.srfWarn ? 'warn' : 'ok') + '">层间自电容 Cw=' + pr.cSelfEqPf.toFixed(1) + 'pF · 自谐振 SRF=' + pr.srfMhz.toFixed(2) + 'MHz (' + pr.srfRatio.toFixed(1) + '×fs)</span>'
+      ];
+      if (p.compType === 'transformer') {
+        pChips.push('<span class="diag-chip ' + (pr.cPsEffPf > 180 ? 'warn' : 'ok') + '">共模电容 Cps=' + pr.cPsEffPf.toFixed(0) + 'pF' + (pr.faradayShield ? ' [法拉第屏蔽✓]' : '') + ' · 20V/ns Icm≈' + pr.iCmPeakA.toFixed(1) + 'A</span>');
+        pChips.push('<span class="diag-chip ok">漏感 Llk=' + pr.lLeakUh.toFixed(2) + 'µH (副边' + pr.lLeakSecUh.toFixed(2) + 'µH) · 安规 ' + pr.insulStd.hipotKv.toFixed(1) + 'kV</span>');
+      } else {
+        pChips.push('<span class="diag-chip ' + (s.cuPri.circWarn ? 'warn' : 'ok') + '">气隙端面铁损 ' + (s.buckets.gapCore || 0).toFixed(2) + 'W · 边缘涡流 ' + s.pFringeTotEff.toFixed(2) + 'W' + (s.cuPri.circWarn ? ' · ⚠并绕未换位' : '') + '</span>');
+        if (s.magCkt.biasCurve) {
+          pChips.push('<span class="diag-chip ok">饱和拐点 Isat(80%)≈' + s.magCkt.biasCurve.iSat80.toFixed(0) + 'A · 额定 L保留 ' + s.magCkt.biasCurve.lRetRatedPct.toFixed(0) + '%</span>');
+        }
+      }
+      paraEl.innerHTML = pChips.join('');
     }
   }
 
@@ -428,6 +550,7 @@
     Mag3D.render3DView($('mag-canvas-3d'), state.sol, state.params, state.view3D);
     Mag3D.renderWindowCrossSection($('mag-canvas-2d'), state.sol, state.params, state.map2DMode);
     MagVis.renderWaveFluxChart($('mag-canvas-wave'), state.sol);
+    if (MagVis.renderBiasCurveChart) MagVis.renderBiasCurveChart($('mag-canvas-bias'), state.sol);
     MagVis.renderHarmonicChart($('mag-canvas-harm'), state.sol);
     MagVis.renderLossDonut($('mag-canvas-donut'), state.sol);
     MagVis.renderThermalBars($('mag-canvas-thermal'), state.sol);
@@ -500,7 +623,16 @@
         gapSegments: s.magCkt.nGaps,
         fringingFactor: s.magCkt.Ff,
         bPkMt: s.magCkt.bPk * 1e3,
+        bPkMinMt: s.magCkt.bPkMin * 1e3,
+        bPkOvlMt: s.magCkt.bPkOvl * 1e3,
         deltaBMt: s.magCkt.deltaB * 1e3,
+        actualMltMm: s.windPri.actualMltMm,
+        cSelfEqPf: s.parasitics.cSelfEqPf,
+        cPsEffPf: s.parasitics.cPsEffPf,
+        srfMhz: s.parasitics.srfMhz,
+        lLeakUh: s.parasitics.lLeakUh,
+        insulStd: s.insulProf.id,
+        nStack: s.core.nStack,
         totalLossW: s.pTot,
         coreLossW: s.coreLoss.pTotal,
         copperLossPriW: s.cuPri.pTotal,
@@ -557,8 +689,8 @@
     }
 
     // Component type toggle
-    if ($('mag-type-ind')) $('mag-type-ind').addEventListener('click', function () { state.params.compType = 'inductor'; state.params.importedWave = null; syncInputsFromParams(); recomputeAll(); });
-    if ($('mag-type-tr')) $('mag-type-tr').addEventListener('click', function () { state.params.compType = 'transformer'; state.params.importedWave = null; syncInputsFromParams(); recomputeAll(); });
+    if ($('mag-type-ind')) $('mag-type-ind').addEventListener('click', function () { state.params.compType = 'inductor'; state.params.insulStd = 'functional'; state.params.faradayShield = false; state.params.importedWave = null; syncInputsFromParams(); recomputeAll(); });
+    if ($('mag-type-tr')) $('mag-type-tr').addEventListener('click', function () { state.params.compType = 'transformer'; state.params.insulStd = 'reinforced_margin'; state.params.importedWave = null; syncInputsFromParams(); recomputeAll(); });
 
     // Topology waveform import buttons
     if ($('mag-btn-imp-bb')) $('mag-btn-imp-bb').addEventListener('click', function () { importFromTopology('bb_ind'); });
@@ -576,10 +708,18 @@
         recomputeAll();
       });
     }
+    if ($('mag-sel-nstack')) {
+      $('mag-sel-nstack').addEventListener('change', function () {
+        state.params.nStack = parseInt(this.value, 10) || 1;
+        state.params.coreOverride = null;
+        syncInputsFromParams();
+        recomputeAll();
+      });
+    }
 
     // Inline manual geometry calibration inputs
     var calMap = [
-      ['mag-cal-ae', 'ae'], ['mag-cal-ve', 've'], ['mag-cal-le', 'le'], ['mag-cal-aw', 'aw'],
+      ['mag-cal-ae', 'ae'], ['mag-cal-amin', 'amin'], ['mag-cal-ve', 've'], ['mag-cal-le', 'le'], ['mag-cal-aw', 'aw'],
       ['mag-cal-bw', 'bw'], ['mag-cal-hw', 'hw'], ['mag-cal-mlt', 'mlt'], ['mag-cal-cdim', 'centerDim']
     ];
     calMap.forEach(function (pair) {
@@ -788,6 +928,8 @@
     bindNum('mag-num-idc', 'iDc', 1, true);
     bindNum('mag-num-di', 'deltaI', 1, true);
     bindNum('mag-num-duty', 'duty', 0.01, true);
+    bindNum('mag-num-ovl', 'overloadFactor', 1, false);
+    bindNum('mag-num-ovl-tr', 'overloadFactor', 1, false);
     bindNum('mag-num-irms-p', 'iRmsPri', 1, true);
     bindNum('mag-num-irms-s', 'iRmsSec', 1, true);
     bindNum('mag-num-vpri', 'vPriExcit', 1, true);
@@ -819,15 +961,60 @@
     }
     if ($('mag-sel-ngaps')) $('mag-sel-ngaps').addEventListener('change', function () { state.params.nGaps = parseInt(this.value, 10) || 1; recomputeAll(); });
     if ($('mag-sel-gaploc')) $('mag-sel-gaploc').addEventListener('change', function () { state.params.gapLocation = this.value; recomputeAll(); });
+    if ($('mag-chk-linecycle')) {
+      $('mag-chk-linecycle').addEventListener('change', function () {
+        state.params.useLineCycleAvg = this.checked;
+        recomputeAll();
+      });
+    }
     if ($('mag-sel-wire-p')) {
       $('mag-sel-wire-p').addEventListener('change', function () {
         state.params.wireTypePri = this.value;
         if (this.value === 'litz') { state.params.wireDimPri = 0.10; state.params.litzStrandsPri = 400; }
+        else if (this.value === 'edgewise') { state.params.wireDimPri = 1.50; state.params.wireWidthPri = 5.0; }
         else if (this.value === 'foil') { state.params.wireDimPri = 0.45; }
         else if (this.value === 'pcb') { state.params.wireDimPri = 0.105; }
-        else if (this.value === 'round') { state.params.wireDimPri = 1.6; }
-        else { state.params.wireDimPri = 1.0; }
+        else if (this.value === 'round') { state.params.wireDimPri = 1.60; }
+        else { state.params.wireDimPri = 1.00; state.params.wireWidthPri = 9.5; }
         syncInputsFromParams();
+        recomputeAll();
+      });
+    }
+    if ($('mag-sel-stdwire-p')) {
+      $('mag-sel-stdwire-p').addEventListener('change', function () {
+        var idx = parseInt(this.value, 10);
+        var list = (MagCat.STANDARD_WIRES && MagCat.STANDARD_WIRES[state.params.wireTypePri]) || [];
+        var pick = list[idx];
+        if (!pick) return;
+        if (pick.dim) state.params.wireDimPri = pick.dim;
+        if (pick.wid) state.params.wireWidthPri = pick.wid;
+        if (pick.strands) state.params.litzStrandsPri = pick.strands;
+        syncInputsFromParams();
+        recomputeAll();
+      });
+    }
+    if ($('mag-num-npar-p')) {
+      $('mag-num-npar-p').addEventListener('input', function () {
+        if ($('mag-row-transposed')) {
+          $('mag-row-transposed').classList.toggle('hidden', state.params.wireTypePri === 'litz' || (parseInt(this.value, 10) || 1) <= 1);
+        }
+      });
+    }
+    if ($('mag-chk-transposed')) {
+      $('mag-chk-transposed').addEventListener('change', function () {
+        state.params.transposedPar = this.checked;
+        recomputeAll();
+      });
+    }
+    if ($('mag-sel-insul-std')) {
+      $('mag-sel-insul-std').addEventListener('change', function () {
+        state.params.insulStd = this.value;
+        recomputeAll();
+      });
+    }
+    if ($('mag-chk-faraday')) {
+      $('mag-chk-faraday').addEventListener('change', function () {
+        state.params.faradayShield = this.checked;
         recomputeAll();
       });
     }

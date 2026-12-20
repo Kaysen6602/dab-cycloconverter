@@ -2416,12 +2416,18 @@
             <label class="mag-cell"><span>直流偏置 Idc (A)</span><input class="param-num" id="mag-num-idc" type="number" min="0" max="300" step="1" value="52.1"></label>
             <label class="mag-cell"><span>峰峰纹波 ΔI (A)</span><input class="param-num" id="mag-num-di" type="number" min="0.5" max="300" step="1" value="25.2"></label>
             <label class="mag-cell"><span>占空比 D (%)</span><input class="param-num" id="mag-num-duty" type="number" min="5" max="95" step="1" value="38.4"></label>
+            <label class="mag-cell"><span>过流饱和校验倍率</span><input class="param-num" id="mag-num-ovl" type="number" min="1.0" max="2.5" step="0.1" value="1.3"></label>
           </div>
           <div class="mag-grid-2 hidden" id="mag-tr-excit-row" style="margin-top:6px;">
             <label class="mag-cell"><span>原边 RMS (A)</span><input class="param-num" id="mag-num-irms-p" type="number" min="0.5" max="300" step="1" value="72.0"></label>
             <label class="mag-cell"><span>副边 RMS (A)</span><input class="param-num" id="mag-num-irms-s" type="number" min="0.5" max="150" step="0.5" value="18.0"></label>
             <label class="mag-cell"><span>原边励磁电压 (V)</span><input class="param-num" id="mag-num-vpri" type="number" min="10" max="1000" step="1" value="70.0"></label>
+            <label class="mag-cell"><span>过流饱和校验倍率</span><input class="param-num" id="mag-num-ovl-tr" type="number" min="1.0" max="2.5" step="0.1" value="1.3"></label>
           </div>
+          <label class="checkbox-line hidden" id="mag-row-linecycle" style="margin-top:6px;">
+            <input type="checkbox" id="mag-chk-linecycle" checked>
+            <span>DAB 50Hz 全工频等效平均热损 (峰值相角校核饱和)</span>
+          </label>
         </div>
 
         <div class="param-group">
@@ -2432,6 +2438,15 @@
               <select class="param-select" id="mag-sel-core"></select>
               <button type="button" class="btn-mini" id="mag-btn-new-core">新建磁芯</button>
               <button type="button" class="btn-mini hidden" id="mag-btn-del-core">删除</button>
+            </div>
+            <div class="mag-grid-2" style="margin-top:6px;">
+              <label class="mag-cell" style="grid-column:span 2;"><span>磁芯并芯/叠片副数 (Stacked Cores)</span>
+                <select class="param-select" id="mag-sel-nstack">
+                  <option value="1" selected>1 副 (标准单芯)</option>
+                  <option value="2">2 副并芯 (2×Ae · 跑道周长)</option>
+                  <option value="3">3 副并芯 (3×Ae · 大功率叠加)</option>
+                </select>
+              </label>
             </div>
           </div>
 
@@ -2475,14 +2490,15 @@
               </div>
             </div>
             <div class="mag-grid-2">
-              <label class="mag-cell"><span>截面积 Ae (mm²)</span><input class="param-num" id="mag-cal-ae" type="number" min="5" max="5000" step="1"></label>
+              <label class="mag-cell"><span>有效截面 Ae (mm²)</span><input class="param-num" id="mag-cal-ae" type="number" min="5" max="5000" step="1"></label>
+              <label class="mag-cell"><span>最小截面 Amin (mm²)</span><input class="param-num" id="mag-cal-amin" type="number" min="4" max="5000" step="1"></label>
               <label class="mag-cell"><span>有效体积 Ve (mm³)</span><input class="param-num" id="mag-cal-ve" type="number" min="100" max="500000" step="100"></label>
               <label class="mag-cell"><span>磁路长 Le (mm)</span><input class="param-num" id="mag-cal-le" type="number" min="10" max="500" step="0.5"></label>
               <label class="mag-cell"><span>窗口面积 Aw (mm²)</span><input class="param-num" id="mag-cal-aw" type="number" min="10" max="5000" step="1"></label>
               <label class="mag-cell"><span>窗高 bw (mm)</span><input class="param-num" id="mag-cal-bw" type="number" min="3" max="150" step="0.5"></label>
               <label class="mag-cell"><span>窗宽 hw (mm)</span><input class="param-num" id="mag-cal-hw" type="number" min="2" max="100" step="0.5"></label>
-              <label class="mag-cell"><span>平均匝长 MLT (mm)</span><input class="param-num" id="mag-cal-mlt" type="number" min="15" max="400" step="1"></label>
-              <label class="mag-cell"><span>中柱宽/径 (mm)</span><input class="param-num" id="mag-cal-cdim" type="number" min="3" max="80" step="0.5"></label>
+              <label class="mag-cell"><span>标称 MLT (mm)</span><input class="param-num" id="mag-cal-mlt" type="number" min="15" max="400" step="1"></label>
+              <label class="mag-cell" style="grid-column:span 2;"><span>中柱宽/径 (mm · 用于逐层真实 MLT(r) 计算)</span><input class="param-num" id="mag-cal-cdim" type="number" min="3" max="80" step="0.5"></label>
             </div>
             <div style="font-size:10.5px; color:var(--text-muted); margin-top:5px; font-family:var(--font-mono);" id="mag-core-meta-line">外形 --×--×--mm · 散热面积 --cm² · 质量 --g</div>
           </div>
@@ -2535,17 +2551,43 @@
             <label class="mag-cell"><span>匝数 Np</span><input class="param-num" id="mag-num-np" type="number" min="1" max="120" step="1" value="6"></label>
             <label class="mag-cell"><span>线材类型</span>
               <select class="param-select" id="mag-sel-wire-p">
-                <option value="flat" selected>扁铜线 / 利立绕</option>
+                <option value="flat" selected>扁铜线平绕 (Flat)</option>
+                <option value="edgewise">扁铜线立绕 (Edgewise)</option>
                 <option value="litz">高频利兹线 Litz</option>
                 <option value="foil">宽铜箔 Foil</option>
-                <option value="round">圆漆包线</option>
+                <option value="round">圆漆包线 (AWG/GB)</option>
                 <option value="pcb">PCB 平面绕组</option>
               </select>
             </label>
-            <label class="mag-cell"><span>线径/铜厚 (mm)</span><input class="param-num" id="mag-num-dim-p" type="number" min="0.035" max="6" step="0.05" value="1.0"></label>
-            <label class="mag-cell" id="mag-cell-wid-p"><span>线宽/箔宽 (mm)</span><input class="param-num" id="mag-num-wid-p" type="number" min="1" max="50" step="0.5" value="9.5"></label>
+            <label class="mag-cell" style="grid-column:span 2;"><span>常用标准线规速选 (可采购规格一键填入)</span>
+              <select class="param-select" id="mag-sel-stdwire-p"></select>
+            </label>
+            <label class="mag-cell"><span id="mag-lbl-dim-p">线径/铜厚 (mm)</span><input class="param-num" id="mag-num-dim-p" type="number" min="0.035" max="6" step="0.05" value="1.0"></label>
+            <label class="mag-cell" id="mag-cell-wid-p"><span id="mag-lbl-wid-p">线宽/箔宽 (mm)</span><input class="param-num" id="mag-num-wid-p" type="number" min="1" max="50" step="0.5" value="9.5"></label>
             <label class="mag-cell hidden" id="mag-cell-litz-p"><span>利兹股数</span><input class="param-num" id="mag-num-litz-p" type="number" min="20" max="3000" step="20" value="400"></label>
             <label class="mag-cell"><span>并联股/层数</span><input class="param-num" id="mag-num-npar-p" type="number" min="1" max="8" step="1" value="1"></label>
+          </div>
+          <label class="checkbox-line hidden" id="mag-row-transposed" style="margin-top:6px;">
+            <input type="checkbox" id="mag-chk-transposed">
+            <span>多层并绕已做换位均流 (取消则计入层间环流附加损)</span>
+          </label>
+
+          <div style="margin-top:10px; padding-top:8px; border-top:1px solid var(--border);">
+            <div class="param-group-title">安规绝缘 (IEC 62368/62109) 与共模屏蔽</div>
+            <div class="mag-grid-2">
+              <label class="mag-cell" style="grid-column:span 2;"><span>绝缘等级 / 挡墙 / TIW 方案</span>
+                <select class="param-select" id="mag-sel-insul-std">
+                  <option value="functional" selected>功能绝缘 (常规电感 · 无挡墙)</option>
+                  <option value="basic">基本绝缘 (两侧 1.5mm 挡墙 · 1.5kVrms)</option>
+                  <option value="reinforced_margin">加强绝缘 + 挡墙 (两侧 3.2mm · 4kVrms)</option>
+                  <option value="reinforced_tiw">加强绝缘 + 三层绝缘线 TIW (免挡墙 · 4kVrms)</option>
+                </select>
+              </label>
+            </div>
+            <label class="checkbox-line hidden" id="mag-row-faraday" style="margin-top:6px;">
+              <input type="checkbox" id="mag-chk-faraday">
+              <span>原副边加铜箔法拉第屏蔽层 (大幅衰减共模电容 Cps)</span>
+            </label>
           </div>
 
           <div id="mag-sec-winding-box" class="hidden" style="margin-top:10px; padding-top:8px; border-top:1px solid var(--border);">
@@ -2697,24 +2739,26 @@
         </div>
       </section>
 
-      <!-- Card 2: Waveforms, Harmonics, Loss Breakdown & Thermal Nodes -->
+      <!-- Card 2: Waveforms, L(I) Bias/Saturation, Harmonics, Parasitics, Loss Breakdown & Thermal Nodes -->
       <section class="card">
         <div class="card-header">
-          <h2 class="card-title">导入电流与磁密波形、谐波频谱 (Dowell FR) 与损耗/温度节点全景分布</h2>
+          <h2 class="card-title">电磁波形、L(I) 偏置饱和曲线、谐波频谱 (Dowell/Sullivan)、高频寄生与温升全景</h2>
         </div>
+        <div class="diag-stress-strip" id="mag-parasitic-strip" style="margin-bottom:10px;"></div>
         <div class="sys-dual-grid" style="margin-bottom:10px;">
           <div class="canvas-box"><canvas id="mag-canvas-wave" class="sys-canvas-chart"></canvas></div>
-          <div class="canvas-box"><canvas id="mag-canvas-harm" class="sys-canvas-chart"></canvas></div>
+          <div class="canvas-box"><canvas id="mag-canvas-bias" class="sys-canvas-chart"></canvas></div>
         </div>
-        <div class="sys-dual-grid">
+        <div class="sys-dual-grid" style="margin-bottom:10px;">
+          <div class="canvas-box"><canvas id="mag-canvas-harm" class="sys-canvas-chart"></canvas></div>
           <div class="loss-chart-box">
-            <div class="loss-chart-title">磁件分项损耗构成占比 (iGSE 铁损 / DC 偏置 / 铜损 / 气隙边缘涡流)</div>
+            <div class="loss-chart-title">磁件分项损耗构成占比 (iGSE / 偏置+气隙端面铁损 / 铜损 / 边缘涡流)</div>
             <canvas id="mag-canvas-donut" class="canvas-loss"></canvas>
           </div>
-          <div class="loss-chart-box">
-            <div class="loss-chart-title">多节点内部温度分布与温升热图 (°C)</div>
-            <canvas id="mag-canvas-thermal" class="canvas-loss"></canvas>
-          </div>
+        </div>
+        <div class="loss-chart-box">
+          <div class="loss-chart-title">多节点内部温度分布与温升热图 (°C)</div>
+          <canvas id="mag-canvas-thermal" class="canvas-loss" style="height:200px;"></canvas>
         </div>
       </section>
 

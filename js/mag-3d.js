@@ -129,9 +129,10 @@
   }
 
   // ==================== Shared Exact Winding Turn Layout (1:1 for 3D & 2D) ====================
-  // Computes exact physical position (in mm) of EVERY individual turn in the core window
-  function computeTurnLayout(core, wind, rStartMm, isSec) {
-    var bwUsable = Math.max(core.bw - 1.6, 3.0);
+  // Computes exact physical position (in mm) of EVERY individual turn in the core window (respects safety marginMm!)
+  function computeTurnLayout(core, wind, rStartMm, isSec, marginMm) {
+    var mMm = Math.max(marginMm || 0, 0);
+    var bwUsable = Math.max(core.bw - 1.6 - 2 * mMm, 3.0);
     var z0Mm = (core.bw - bwUsable) * 0.5;
     var totalTurns = Math.max(Math.round(wind.turns * (wind.wireType === 'flat' || wind.wireType === 'foil' ? wind.nPar : 1)), 1);
     var nLayers = Math.max(Math.round(wind.layers || 1), 1);
@@ -728,25 +729,27 @@
 
     // Collect exact turns for primary + secondary (matching 2D window layout millimeter-for-millimeter!)
     var rStart = params.gapStandoffMm || 1.5;
+    var marginMm = (f2d && f2d.marginMm) ? f2d.marginMm : 0;
+    var dPsMm = (f2d && f2d.dPsMm) ? Math.max(f2d.dPsMm, 0.25) : 0.30;
     var allTurns = [];
     if (!isTr) {
-      allTurns = computeTurnLayout(core, wPri, rStart, false).turns;
+      allTurns = computeTurnLayout(core, wPri, rStart, false, marginMm).turns;
     } else if (params.interleave === 'PSP' && wSec) {
       var halfPri = JSON.parse(JSON.stringify(wPri));
       halfPri.turns = Math.max(1, Math.ceil(wPri.turns * 0.5));
       halfPri.fillHeightMm = wPri.fillHeightMm * 0.5;
       halfPri.layers = Math.max(1, Math.ceil(wPri.layers * 0.5));
-      var lP1 = computeTurnLayout(core, halfPri, rStart, false);
-      var lS = computeTurnLayout(core, wSec, lP1.rEndMm + 0.25, true);
+      var lP1 = computeTurnLayout(core, halfPri, rStart, false, marginMm);
+      var lS = computeTurnLayout(core, wSec, lP1.rEndMm + dPsMm, true, marginMm);
       var halfPri2 = JSON.parse(JSON.stringify(halfPri));
       halfPri2.turns = Math.max(1, wPri.turns - halfPri.turns);
-      var lP2 = computeTurnLayout(core, halfPri2, lS.rEndMm + 0.25, false);
+      var lP2 = computeTurnLayout(core, halfPri2, lS.rEndMm + dPsMm, false, marginMm);
       allTurns = lP1.turns.concat(lS.turns, lP2.turns);
     } else {
-      var layP = computeTurnLayout(core, wPri, rStart, false);
+      var layP = computeTurnLayout(core, wPri, rStart, false, marginMm);
       allTurns = layP.turns;
       if (wSec) {
-        allTurns = allTurns.concat(computeTurnLayout(core, wSec, layP.rEndMm + 0.3, true).turns);
+        allTurns = allTurns.concat(computeTurnLayout(core, wSec, layP.rEndMm + dPsMm, true, marginMm).turns);
       }
     }
 
@@ -1461,10 +1464,49 @@
       ctx.restore();
     }
 
-    // 4. Draw EVERY INDIVIDUAL TURN 1:1 Using Shared Exact Turn Layout!
-    var usableY = winY + bobThick + 1;
-    var usableH = Math.max(winH - 2 * bobThick - 2, 24);
+    // 4. Safety Margin Tape Blocks + EVERY INDIVIDUAL TURN 1:1 Using Shared Exact Turn Layout!
     var pxPerMmY = winH / Math.max(core.bw, 2);
+    var marginMm2 = (f2d && f2d.marginMm) ? f2d.marginMm : 0;
+    var marginPx = marginMm2 * pxPerMmY;
+    var dPsMm2 = (f2d && f2d.dPsMm) ? Math.max(f2d.dPsMm, 0.25) : 0.30;
+    var hasShield = !!(isTr && params.faradayShield);
+
+    if (marginPx > 2) {
+      var mZoneX = winX + standPx;
+      var mZoneW = Math.max(winW - standPx, 10);
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.24)';
+      ctx.fillRect(mZoneX, winY + bobThick, mZoneW, marginPx);
+      ctx.fillRect(mZoneX, winY + winH - bobThick - marginPx, mZoneW, marginPx);
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.72)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(mZoneX, winY + bobThick, mZoneW, marginPx);
+      ctx.strokeRect(mZoneX, winY + winH - bobThick - marginPx, mZoneW, marginPx);
+      if (marginPx >= 11) {
+        ctx.fillStyle = T.isLight ? '#b45309' : '#fcd34d';
+        ctx.font = '700 9px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('安规挡墙 ' + marginMm2.toFixed(1) + 'mm', mZoneX + mZoneW * 0.5, winY + bobThick + marginPx * 0.5);
+        ctx.fillText('安规挡墙 ' + marginMm2.toFixed(1) + 'mm', mZoneX + mZoneW * 0.5, winY + winH - bobThick - marginPx * 0.5);
+      }
+    }
+
+    var usableY = winY + bobThick + marginPx + 1;
+    var usableH = Math.max(winH - 2 * bobThick - 2 * marginPx - 2, 20);
+
+    function drawPsInsulBand(r0Mm, r1Mm) {
+      var bx0 = winX + r0Mm * pxPerMmX;
+      var bwBand = Math.max((r1Mm - r0Mm) * pxPerMmX, 2.5);
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
+      ctx.fillRect(bx0, usableY, bwBand, usableH);
+      if (hasShield) {
+        ctx.strokeStyle = '#22c55e';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(bx0 + bwBand * 0.5, usableY);
+        ctx.lineTo(bx0 + bwBand * 0.5, usableY + usableH);
+        ctx.stroke();
+      }
+    }
 
     function drawExactTurns2D(layout, strokeHex, fillHex, labelTxt) {
       var x0 = winX + layout.rStartMm * pxPerMmX;
@@ -1535,26 +1577,31 @@
 
     var rCursor = standMm;
     if (!isTr) {
-      var laySingle = computeTurnLayout(core, wPri, rCursor, false);
+      var laySingle = computeTurnLayout(core, wPri, rCursor, false, marginMm2);
       rCursor = drawExactTurns2D(laySingle, '#fb923c', 'rgba(251, 146, 60, 0.22)', wPri.turns + 'T (' + laySingle.nLayers + '层)');
     } else if (params.interleave === 'PSP' && wSec) {
       var halfPri = JSON.parse(JSON.stringify(wPri));
       halfPri.turns = Math.max(1, Math.ceil(wPri.turns * 0.5));
       halfPri.fillHeightMm = wPri.fillHeightMm * 0.5;
       halfPri.layers = Math.max(1, Math.ceil(wPri.layers * 0.5));
-      var lP1 = computeTurnLayout(core, halfPri, rCursor, false);
-      rCursor = drawExactTurns2D(lP1, '#fb923c', 'rgba(251, 146, 60, 0.22)', 'P1') + 0.25;
-      var lS = computeTurnLayout(core, wSec, rCursor, true);
-      rCursor = drawExactTurns2D(lS, '#2dd4bf', 'rgba(45, 212, 191, 0.22)', 'S ' + wSec.turns + 'T') + 0.25;
+      var lP1 = computeTurnLayout(core, halfPri, rCursor, false, marginMm2);
+      rCursor = drawExactTurns2D(lP1, '#fb923c', 'rgba(251, 146, 60, 0.22)', 'P1');
+      drawPsInsulBand(rCursor, rCursor + dPsMm2);
+      rCursor += dPsMm2;
+      var lS = computeTurnLayout(core, wSec, rCursor, true, marginMm2);
+      rCursor = drawExactTurns2D(lS, '#2dd4bf', 'rgba(45, 212, 191, 0.22)', 'S ' + wSec.turns + 'T');
+      drawPsInsulBand(rCursor, rCursor + dPsMm2);
+      rCursor += dPsMm2;
       var halfPri2 = JSON.parse(JSON.stringify(halfPri));
       halfPri2.turns = Math.max(1, wPri.turns - halfPri.turns);
-      var lP2 = computeTurnLayout(core, halfPri2, rCursor, false);
+      var lP2 = computeTurnLayout(core, halfPri2, rCursor, false, marginMm2);
       rCursor = drawExactTurns2D(lP2, '#fb923c', 'rgba(251, 146, 60, 0.22)', 'P2');
     } else {
-      var lP = computeTurnLayout(core, wPri, rCursor, false);
+      var lP = computeTurnLayout(core, wPri, rCursor, false, marginMm2);
       rCursor = drawExactTurns2D(lP, '#fb923c', 'rgba(251, 146, 60, 0.22)', '原边 ' + wPri.turns + 'T');
       if (wSec) {
-        var lS2 = computeTurnLayout(core, wSec, rCursor + 0.3, true);
+        drawPsInsulBand(rCursor, rCursor + dPsMm2);
+        var lS2 = computeTurnLayout(core, wSec, rCursor + dPsMm2, true, marginMm2);
         rCursor = drawExactTurns2D(lS2, '#2dd4bf', 'rgba(45, 212, 191, 0.22)', '副边 ' + wSec.turns + 'T');
       }
     }

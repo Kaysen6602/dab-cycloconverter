@@ -60,10 +60,11 @@
     }
 
     var bMinMt = mc.bMin * 1e3, bMaxMt = mc.bMax * 1e3, bSatMt = mc.bsat * 1e3;
+    var bPkMinMt = (mc.bPkMin || mc.bPk) * 1e3;
     var bLo = Math.min(bMinMt, 0) - Math.max((bMaxMt - bMinMt) * 0.16, 15);
-    var bHi = Math.max(bMaxMt * 1.12, bSatMt * 1.06);
+    var bHi = Math.max(bMaxMt * 1.12, bPkMinMt * 1.08, bSatMt * 1.06);
     if (bMinMt < -10) {
-      var bAbs = Math.max(Math.abs(bMinMt), Math.abs(bMaxMt), bSatMt * 1.04);
+      var bAbs = Math.max(Math.abs(bMinMt), Math.abs(bMaxMt), bPkMinMt * 1.06, bSatMt * 1.04);
       bLo = -bAbs; bHi = bAbs;
     }
 
@@ -91,7 +92,7 @@
       ctx.fillText((gxIdx * 0.5).toFixed(1) + ' Ts', gx, pad.top + ph + 6);
     }
 
-    // Bsat dashed red limit line
+    // Bsat dashed red limit line + Amin bottleneck peak marker
     var ySat = pad.top + ph * (1 - (bSatMt - bLo) / Math.max(bHi - bLo, 1));
     if (ySat >= pad.top && ySat <= pad.top + ph) {
       ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';
@@ -104,6 +105,20 @@
       ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
       var tCoreStr = sol.thermal ? sol.thermal.tCoreCenter.toFixed(0) : '100';
       ctx.fillText('Bsat(' + tCoreStr + '°C)=' + bSatMt.toFixed(0) + 'mT', pad.left + pw - 4, ySat - 2);
+    }
+    if (mc.aminFactor && mc.aminFactor > 1.03) {
+      var yAmin = pad.top + ph * (1 - (bPkMinMt - bLo) / Math.max(bHi - bLo, 1));
+      if (yAmin >= pad.top && yAmin <= pad.top + ph) {
+        ctx.strokeStyle = 'rgba(249, 115, 22, 0.72)';
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash([2, 3]);
+        ctx.beginPath(); ctx.moveTo(pad.left, yAmin); ctx.lineTo(pad.left + pw, yAmin); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#fb923c';
+        ctx.font = '9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+        ctx.fillText('Amin局部峰值 ' + bPkMinMt.toFixed(0) + 'mT', pad.left + 4, yAmin - 2);
+      }
     }
 
     // Plot iPri(t) over 2 cycles
@@ -242,6 +257,132 @@
     }
   }
 
+  // 2B. Nonlinear DC-Bias Inductance Roll-Off L(I) & Amin Saturation Knee Curve
+  function renderBiasCurveChart(canvas, sol) {
+    var setup = setupCanvas(canvas, 235);
+    if (!setup || !sol || !sol.magCkt || !sol.magCkt.biasCurve) return;
+    var ctx = setup.ctx, W = setup.w, H = setup.h;
+    var T = getTheme();
+    var bc = sol.magCkt.biasCurve;
+
+    var pad = { left: 54, right: 56, top: 34, bottom: 28 };
+    var pw = W - pad.left - pad.right;
+    var ph = H - pad.top - pad.bottom;
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = T.bg;
+    ctx.fillRect(pad.left, pad.top, pw, ph);
+
+    var iMax = Math.max(bc.iArr[bc.iArr.length - 1], 5);
+    var lHi = Math.max(bc.l0Uh * 1.12, 0.5);
+    var bHi = Math.max(bc.bsatHotMt * 1.22, bc.bMinOvlMt * 1.08, 200);
+
+    ctx.strokeStyle = T.grid;
+    ctx.lineWidth = 1;
+    for (var g = 0; g <= 4; g++) {
+      var gy = pad.top + (ph * g) / 4;
+      ctx.beginPath(); ctx.moveTo(pad.left, gy); ctx.lineTo(pad.left + pw, gy); ctx.stroke();
+
+      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.fillStyle = '#38bdf8';
+      ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      ctx.fillText((lHi * (1 - g / 4)).toFixed(lHi >= 20 ? 1 : 2) + 'µH', pad.left - 5, gy);
+
+      ctx.fillStyle = '#f59e0b';
+      ctx.textAlign = 'left';
+      ctx.fillText((bHi * (1 - g / 4)).toFixed(0) + 'mT', pad.left + pw + 5, gy);
+    }
+    for (var gxIdx = 0; gxIdx <= 4; gxIdx++) {
+      var gx = pad.left + (pw * gxIdx) / 4;
+      ctx.beginPath(); ctx.moveTo(gx, pad.top); ctx.lineTo(gx, pad.top + ph); ctx.stroke();
+      ctx.fillStyle = T.text;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillText(((iMax * gxIdx) / 4).toFixed(0) + 'A', gx, pad.top + ph + 6);
+    }
+
+    // 80% L0 retention reference line
+    var yL80 = pad.top + ph * (1 - (bc.l0Uh * 0.80) / lHi);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+    ctx.lineWidth = 1.1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(pad.left, yL80); ctx.lineTo(pad.left + pw, yL80); ctx.stroke();
+
+    // Hot Bsat(Tcore) ceiling line
+    var ySat = pad.top + ph * (1 - bc.bsatHotMt / bHi);
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';
+    ctx.lineWidth = 1.3;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath(); ctx.moveTo(pad.left, ySat); ctx.lineTo(pad.left + pw, ySat); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#f87171';
+    ctx.font = '9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+    ctx.fillText('Bsat(T)=' + bc.bsatHotMt.toFixed(0) + 'mT', pad.left + pw - 4, ySat - 2);
+
+    // Plot L(I) curve (left axis)
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    for (var i = 0; i < bc.iArr.length; i++) {
+      var px = pad.left + (bc.iArr[i] / iMax) * pw;
+      var py = pad.top + ph * (1 - clamp01(bc.lArr[i] / lHi));
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+
+    // Plot Bmin(I) curve (right axis)
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 2.0;
+    ctx.setLineDash([5, 3]);
+    ctx.beginPath();
+    for (i = 0; i < bc.iArr.length; i++) {
+      px = pad.left + (bc.iArr[i] / iMax) * pw;
+      py = pad.top + ph * (1 - clamp01(bc.bMinArr[i] / bHi));
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Vertical markers for Rated Peak Current & Overload Protection Current (staggered vertically so labels never overlap!)
+    function drawMarker(iVal, col, tag, yOffset) {
+      var mx = pad.left + clamp01(iVal / iMax) * pw;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([3, 2]);
+      ctx.beginPath(); ctx.moveTo(mx, pad.top); ctx.lineTo(mx, pad.top + ph); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = col;
+      ctx.font = '700 9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      var alignRight = mx > pad.left + pw * 0.64;
+      ctx.textAlign = alignRight ? 'right' : 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(tag, alignRight ? (mx - 4) : (mx + 4), pad.top + (yOffset || 4));
+    }
+    var iTag = bc.isTransformer ? '励磁Im' : '额定Ipk';
+    drawMarker(bc.iRatedPk, '#10b981', iTag + '=' + bc.iRatedPk.toFixed(bc.iRatedPk < 15 ? 1 : 0) + 'A (L留' + bc.lRetRatedPct.toFixed(0) + '%)', 4);
+    drawMarker(bc.iOvlPk, '#f43f5e', sol.magCkt.overloadFactor.toFixed(1) + '×过流=' + bc.iOvlPk.toFixed(bc.iOvlPk < 15 ? 1 : 0) + 'A (L留' + bc.lRetOvlPct.toFixed(0) + '%)', 18);
+
+    ctx.strokeStyle = T.axis;
+    ctx.strokeRect(pad.left, pad.top, pw, ph);
+
+    var leg = [
+      { label: (bc.isTransformer ? '励磁感量 Lm(Im)' : '有效感量 L(I)') + ' [左轴 µH]', color: '#38bdf8' },
+      { label: '局部磁密 Bmin [右轴 mT]', color: '#f59e0b' },
+      { label: 'Isat(80%)≈' + bc.iSat80.toFixed(bc.iSat80 < 20 ? 1 : 0) + 'A', color: '#f43f5e' }
+    ];
+    var lx = pad.left + 4;
+    ctx.font = '10.5px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    for (var l = 0; l < leg.length; l++) {
+      ctx.fillStyle = leg[l].color;
+      ctx.fillRect(lx, 14, 10, 4);
+      ctx.fillStyle = T.textStrong;
+      ctx.fillText(leg[l].label, lx + 13, 16);
+      lx += ctx.measureText(leg[l].label).width + 18;
+    }
+    function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+  }
+
   // 3. Magnetic Loss Donut Chart
   function renderLossDonut(canvas, sol) {
     var setup = setupCanvas(canvas, 225);
@@ -252,11 +393,11 @@
 
     ctx.clearRect(0, 0, W, H);
     var segs = [
-      { label: '铁芯 iGSE 磁滞/涡流损', value: bk.coreBase, color: '#a855f7' },
-      { label: '直流偏置附加铁损', value: bk.coreDc, color: '#ec4899' },
+      { label: '铁芯 iGSE 基础铁损', value: bk.coreBase, color: '#a855f7' },
+      { label: 'DC 偏置 + 气隙端面铁损', value: (bk.coreDc || 0) + (bk.gapCore || 0), color: '#ec4899' },
       { label: '原边直流铜损 Pcu,DC', value: bk.priDc, color: '#10b981' },
       { label: '原边交流趋肤/邻近损', value: bk.priAc, color: '#38bdf8' },
-      { label: '气隙边缘横向涡流损', value: bk.fringe, color: '#f43f5e' },
+      { label: '气隙边缘涡流 / 屏蔽损', value: bk.fringe, color: '#f43f5e' },
       { label: '副边绕组总铜损', value: bk.secCu, color: '#f59e0b' }
     ];
 
@@ -504,7 +645,7 @@
             '<div class="sys-kv-row"><span>总损耗 / 效率</span><strong style="color:' + sp.color + ';">' + s.pTot.toFixed(2) + ' W (' + s.compEffPct.toFixed(2) + '%)</strong></div>' +
             '<div class="sys-kv-row"><span>预估 BOM 成本</span><strong>¥' + s.cost.totalCny.toFixed(2) + ' (' + s.cost.volCm3.toFixed(1) + ' cm³)</strong></div>' +
             '<div class="sys-kv-row"><span>匝数与绕组</span><strong>' + p.turnsPri + 'T' + (p.compType === 'transformer' ? ':' + p.turnsSec + 'T' : '') + ' · ' + s.windPri.wireLabel + '</strong></div>' +
-            '<div class="sys-kv-row"><span>气隙与磁密</span><strong>' + gapTxt + ' · Bpk=' + (s.magCkt.bPk * 1e3).toFixed(0) + 'mT</strong></div>' +
+            '<div class="sys-kv-row"><span>气隙与磁密</span><strong>' + gapTxt + ' · Amin=' + ((s.magCkt.bPkMin || s.magCkt.bPk) * 1e3).toFixed(0) + 'mT</strong></div>' +
             '<div class="sys-kv-row"><span>热点温升 / 填充</span><strong>Thot=' + s.thermal.tHotspot.toFixed(1) + '°C · Ku=' + (s.ku * 100).toFixed(1) + '%</strong></div>' +
           '</div>' +
           '<button type="button" class="btn-outline" style="width:100%; margin-top:10px;" data-mag-apply-opt="' + sp.key + '">一键应用到 3D 仿真模型</button>' +
@@ -527,8 +668,8 @@
           '<td><strong>' + s.core.name + '</strong> · ' + p.coreGrade + '</td>' +
           '<td>' + p.turnsPri + 'T' + (p.compType === 'transformer' ? ':' + p.turnsSec + 'T' : '') + ' · ' + s.windPri.wireLabel + '</td>' +
           '<td>' + gapTxt + '</td>' +
-          '<td class="num-bold">' + s.pTot.toFixed(2) + ' W <span style="color:var(--text-muted);font-weight:400;">(' + s.coreLoss.pTotal.toFixed(1) + '铁+' + (s.pCuPriTot + s.pCuSecTot).toFixed(1) + '铜)</span></td>' +
-          '<td>' + s.thermal.tHotspot.toFixed(1) + '°C · ' + (s.magCkt.bPk * 1e3).toFixed(0) + 'mT</td>' +
+          '<td class="num-bold">' + s.pTot.toFixed(2) + ' W <span style="color:var(--text-muted);font-weight:400;">(' + (s.pCoreEff || s.coreLoss.pTotal).toFixed(1) + '铁+' + (s.pCuPriTot + s.pCuSecTot).toFixed(1) + '铜)</span></td>' +
+          '<td>' + s.thermal.tHotspot.toFixed(1) + '°C · ' + ((s.magCkt.bPkMin || s.magCkt.bPk) * 1e3).toFixed(0) + 'mT</td>' +
           '<td class="num-bold">¥' + s.cost.totalCny.toFixed(2) + '</td>' +
           '<td><button type="button" class="btn-mini" data-mag-apply-row="' + idx + '">应用</button></td></tr>';
       }).join('');
@@ -538,6 +679,7 @@
   DABCyclo.MagVisuals = {
     renderWaveFluxChart: renderWaveFluxChart,
     renderHarmonicChart: renderHarmonicChart,
+    renderBiasCurveChart: renderBiasCurveChart,
     renderLossDonut: renderLossDonut,
     renderThermalBars: renderThermalBars,
     renderCalcSteps: renderCalcSteps,

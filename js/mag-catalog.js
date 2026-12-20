@@ -9,28 +9,28 @@
     // --- PQ Series (round center post, excellent EMI shielding & high Ae*Aw) ---
     {
       id: 'pq3230', name: 'PQ32/30', shape: 'PQ', shapeLabel: 'PQ 罐形圆芯',
-      ae: 161, ve: 11900, le: 74.6, aw: 122, mlt: 67,
+      ae: 161, amin: 142, ve: 11900, le: 74.6, aw: 122, mlt: 67,
       bw: 19.0, hw: 6.4, centerDim: 13.5, centerDepth: 13.5, isRoundCenter: true,
       outerL: 32.0, outerW: 22.0, outerH: 30.3, surfaceCm2: 46.5, massG: 55,
       unitCostCny: 6.8, maxPowerHint: '0.8–1.5 kW'
     },
     {
       id: 'pq3535', name: 'PQ35/35', shape: 'PQ', shapeLabel: 'PQ 罐形圆芯',
-      ae: 196, ve: 17300, le: 87.9, aw: 162, mlt: 75,
+      ae: 196, amin: 163, ve: 17300, le: 87.9, aw: 162, mlt: 75,
       bw: 23.0, hw: 7.0, centerDim: 14.4, centerDepth: 14.4, isRoundCenter: true,
       outerL: 35.1, outerW: 26.0, outerH: 34.8, surfaceCm2: 61.0, massG: 73,
       unitCostCny: 8.5, maxPowerHint: '1.2–2.2 kW'
     },
     {
       id: 'pq4040', name: 'PQ40/40', shape: 'PQ', shapeLabel: 'PQ 罐形圆芯',
-      ae: 201, ve: 20500, le: 102.0, aw: 245, mlt: 84,
+      ae: 201, amin: 160, ve: 20500, le: 102.0, aw: 245, mlt: 84,
       bw: 27.6, hw: 8.9, centerDim: 14.9, centerDepth: 14.9, isRoundCenter: true,
       outerL: 40.5, outerW: 28.0, outerH: 39.8, surfaceCm2: 78.0, massG: 95,
       unitCostCny: 11.2, maxPowerHint: '1.8–3.2 kW'
     },
     {
       id: 'pq5050', name: 'PQ50/50', shape: 'PQ', shapeLabel: 'PQ 罐形圆芯',
-      ae: 328, ve: 37200, le: 113.0, aw: 352, mlt: 103,
+      ae: 328, amin: 280, ve: 37200, le: 113.0, aw: 352, mlt: 103,
       bw: 34.0, hw: 10.4, centerDim: 20.0, centerDepth: 20.0, isRoundCenter: true,
       outerL: 50.0, outerW: 32.0, outerH: 50.0, surfaceCm2: 114.0, massG: 195,
       unitCostCny: 18.5, maxPowerHint: '3.0–5.5 kW'
@@ -39,35 +39,35 @@
     // --- EE & ETD Series ---
     {
       id: 'ee4215', name: 'EE42/21/15', shape: 'EE', shapeLabel: 'EE 矩形中柱',
-      ae: 178, ve: 17300, le: 97.0, aw: 256, mlt: 86,
+      ae: 178, amin: 175, ve: 17300, le: 97.0, aw: 256, mlt: 86,
       bw: 28.0, hw: 9.1, centerDim: 12.2, centerDepth: 15.2, isRoundCenter: false,
       outerL: 42.0, outerW: 15.2, outerH: 42.0, surfaceCm2: 68.0, massG: 88,
       unitCostCny: 6.2, maxPowerHint: '1.0–2.0 kW'
     },
     {
       id: 'ee5521', name: 'EE55/28/21', shape: 'EE', shapeLabel: 'EE 矩形中柱',
-      ae: 354, ve: 44000, le: 124.0, aw: 375, mlt: 116,
+      ae: 354, amin: 345, ve: 44000, le: 124.0, aw: 375, mlt: 116,
       bw: 35.5, hw: 10.6, centerDim: 17.2, centerDepth: 21.0, isRoundCenter: false,
       outerL: 55.0, outerW: 21.0, outerH: 55.0, surfaceCm2: 118.0, massG: 216,
       unitCostCny: 13.8, maxPowerHint: '2.5–5.0 kW'
     },
     {
       id: 'etd39', name: 'ETD39/20/13', shape: 'ETD', shapeLabel: 'ETD 圆形中柱',
-      ae: 125, ve: 11500, le: 92.2, aw: 234, mlt: 74,
+      ae: 125, amin: 123, ve: 11500, le: 92.2, aw: 234, mlt: 74,
       bw: 26.8, hw: 8.7, centerDim: 12.8, centerDepth: 12.8, isRoundCenter: true,
       outerL: 39.1, outerW: 12.8, outerH: 39.6, surfaceCm2: 56.0, massG: 60,
       unitCostCny: 5.8, maxPowerHint: '0.8–1.5 kW'
     },
     {
       id: 'etd49', name: 'ETD49/25/16', shape: 'ETD', shapeLabel: 'ETD 圆形中柱',
-      ae: 211, ve: 24000, le: 114.0, aw: 342, mlt: 94,
+      ae: 211, amin: 209, ve: 24000, le: 114.0, aw: 342, mlt: 94,
       bw: 33.4, hw: 10.2, centerDim: 16.7, centerDepth: 16.7, isRoundCenter: true,
       outerL: 48.7, outerW: 16.7, outerH: 49.4, surfaceCm2: 89.0, massG: 124,
       unitCostCny: 10.5, maxPowerHint: '1.8–3.5 kW'
     },
     {
       id: 'etd59', name: 'ETD59/31/22', shape: 'ETD', shapeLabel: 'ETD 圆形中柱',
-      ae: 368, ve: 51500, le: 139.0, aw: 496, mlt: 118,
+      ae: 368, amin: 360, ve: 51500, le: 139.0, aw: 496, mlt: 118,
       bw: 42.0, hw: 11.8, centerDim: 22.1, centerDepth: 22.1, isRoundCenter: true,
       outerL: 59.8, outerW: 22.1, outerH: 62.0, surfaceCm2: 142.0, massG: 260,
       unitCostCny: 19.0, maxPowerHint: '3.5–6.5 kW'
@@ -76,14 +76,14 @@
     // --- RM Compact Shielded Series ---
     {
       id: 'rm12', name: 'RM12/I', shape: 'RM', shapeLabel: 'RM 紧凑屏蔽芯',
-      ae: 146, ve: 8340, le: 56.9, aw: 96, mlt: 61,
+      ae: 146, amin: 125, ve: 8340, le: 56.9, aw: 96, mlt: 61,
       bw: 16.2, hw: 5.9, centerDim: 12.8, centerDepth: 12.8, isRoundCenter: true,
       outerL: 29.8, outerW: 29.8, outerH: 24.6, surfaceCm2: 43.0, massG: 45,
       unitCostCny: 7.4, maxPowerHint: '0.6–1.2 kW'
     },
     {
       id: 'rm14', name: 'RM14/I', shape: 'RM', shapeLabel: 'RM 紧凑屏蔽芯',
-      ae: 198, ve: 13900, le: 70.0, aw: 146, mlt: 71,
+      ae: 198, amin: 168, ve: 13900, le: 70.0, aw: 146, mlt: 71,
       bw: 20.2, hw: 7.2, centerDim: 15.0, centerDepth: 15.0, isRoundCenter: true,
       outerL: 34.8, outerW: 34.8, outerH: 30.2, surfaceCm2: 60.0, massG: 74,
       unitCostCny: 10.2, maxPowerHint: '1.2–2.2 kW'
@@ -92,21 +92,21 @@
     // --- Planar E Series (Low profile, high thermal contact area, Foil / PCB) ---
     {
       id: 'planar_e32', name: 'Planar E32/6/20', shape: 'PLANAR', shapeLabel: '扁平 Planar E',
-      ae: 130, ve: 5400, le: 41.7, aw: 68, mlt: 74,
+      ae: 130, amin: 125, ve: 5400, le: 41.7, aw: 68, mlt: 74,
       bw: 6.4, hw: 10.6, centerDim: 6.4, centerDepth: 20.3, isRoundCenter: false,
       outerL: 31.8, outerW: 20.3, outerH: 12.7, surfaceCm2: 42.0, massG: 30,
       unitCostCny: 8.8, maxPowerHint: '0.6–1.5 kW'
     },
     {
       id: 'planar_e43', name: 'Planar E43/10/28', shape: 'PLANAR', shapeLabel: '扁平 Planar E',
-      ae: 229, ve: 13900, le: 61.1, aw: 136, mlt: 96,
+      ae: 229, amin: 220, ve: 13900, le: 61.1, aw: 136, mlt: 96,
       bw: 10.8, hw: 12.6, centerDim: 8.1, centerDepth: 27.9, isRoundCenter: false,
       outerL: 43.2, outerW: 27.9, outerH: 19.0, surfaceCm2: 76.0, massG: 72,
       unitCostCny: 14.5, maxPowerHint: '1.5–3.2 kW'
     },
     {
       id: 'planar_e64', name: 'Planar E64/10/50', shape: 'PLANAR', shapeLabel: '扁平 Planar E',
-      ae: 519, ve: 40700, le: 79.9, aw: 220, mlt: 148,
+      ae: 519, amin: 500, ve: 40700, le: 79.9, aw: 220, mlt: 148,
       bw: 10.2, hw: 21.6, centerDim: 10.2, centerDepth: 50.8, isRoundCenter: false,
       outerL: 64.0, outerW: 50.8, outerH: 20.4, surfaceCm2: 148.0, massG: 210,
       unitCostCny: 28.0, maxPowerHint: '3.0–6.0 kW'
@@ -115,21 +115,21 @@
     // --- Toroid Series (Distributed intrinsic air gap for powder cores / zero-gap nanocrystalline) ---
     {
       id: 'toroid_130', name: 'Toroid T130 (OD33×20×11)', shape: 'TOROID', shapeLabel: '环形磁芯 Toroid',
-      ae: 72, ve: 5900, le: 82.0, aw: 260, mlt: 44,
+      ae: 72, amin: 72, ve: 5900, le: 82.0, aw: 260, mlt: 44,
       bw: 20.0, hw: 13.0, centerDim: 6.5, centerDepth: 11.1, isRoundCenter: false,
       outerL: 33.0, outerW: 33.0, outerH: 11.1, surfaceCm2: 34.0, massG: 42,
       unitCostCny: 7.5, maxPowerHint: '0.5–1.2 kW'
     },
     {
       id: 'toroid_184', name: 'Toroid T184 (OD47×24×18)', shape: 'TOROID', shapeLabel: '环形磁芯 Toroid',
-      ae: 199, ve: 21300, le: 107.4, aw: 452, mlt: 68,
+      ae: 199, amin: 199, ve: 21300, le: 107.4, aw: 452, mlt: 68,
       bw: 24.0, hw: 18.8, centerDim: 11.4, centerDepth: 18.0, isRoundCenter: false,
       outerL: 46.7, outerW: 46.7, outerH: 18.0, surfaceCm2: 68.0, massG: 142,
       unitCostCny: 16.0, maxPowerHint: '1.2–3.0 kW'
     },
     {
       id: 'toroid_225', name: 'Toroid T225 (OD57×35×15)', shape: 'TOROID', shapeLabel: '环形磁芯 Toroid',
-      ae: 165, ve: 23900, le: 145.0, aw: 960, mlt: 64,
+      ae: 165, amin: 165, ve: 23900, le: 145.0, aw: 960, mlt: 64,
       bw: 35.0, hw: 27.0, centerDim: 11.0, centerDepth: 15.2, isRoundCenter: false,
       outerL: 57.2, outerW: 57.2, outerH: 15.2, surfaceCm2: 88.0, massG: 165,
       unitCostCny: 21.5, maxPowerHint: '1.8–4.0 kW'
@@ -197,6 +197,9 @@
     if (!raw) return null;
     var shape = raw.shape || 'PQ';
     var ae = Math.max(parseFloat(raw.ae) || 180, 5);
+    var aminDef = (shape === 'PQ' || shape === 'RM') ? ae * 0.85 : ae * 0.96;
+    var amin = Math.max(parseFloat(raw.amin) || aminDef, 4);
+    if (amin > ae) amin = ae;
     var le = Math.max(parseFloat(raw.le) || 85, 10);
     var ve = Math.max(parseFloat(raw.ve) || (ae * le), 100);
     var bw = Math.max(parseFloat(raw.bw) || 20, 3);
@@ -220,6 +223,7 @@
       shape: shape,
       shapeLabel: SHAPE_LABELS[shape] || '自定义磁芯',
       ae: Number(ae.toFixed(1)),
+      amin: Number(amin.toFixed(1)),
       ve: Math.round(ve),
       le: Number(le.toFixed(1)),
       aw: Number(aw.toFixed(1)),
@@ -292,6 +296,154 @@
     return out;
   }
 
+  // Safety Insulation Standards (IEC 62368 / 62109) for Margin Tape & TIW
+  var INSUL_STANDARDS = {
+    functional: {
+      id: 'functional',
+      label: '功能绝缘 (普通电感 / 无挡墙)',
+      marginMm: 0.0,
+      psTapeMm: 0.18,
+      tiwExtraDiaMm: 0.0,
+      hipotKv: 0.5,
+      costAddCny: 0.0
+    },
+    basic: {
+      id: 'basic',
+      label: '基本绝缘 (1.5mm 挡墙 · 1.5kVrms)',
+      marginMm: 1.5,
+      psTapeMm: 0.35,
+      tiwExtraDiaMm: 0.0,
+      hipotKv: 1.5,
+      costAddCny: 1.2
+    },
+    reinforced_margin: {
+      id: 'reinforced_margin',
+      label: '加强绝缘 + 挡墙 (两侧各 3.2mm · 4kVrms)',
+      marginMm: 3.2,
+      psTapeMm: 0.55,
+      tiwExtraDiaMm: 0.0,
+      hipotKv: 4.0,
+      costAddCny: 2.6
+    },
+    reinforced_tiw: {
+      id: 'reinforced_tiw',
+      label: '加强绝缘 + 三层绝缘线 TIW (免挡墙 · 4kVrms)',
+      marginMm: 0.0,
+      psTapeMm: 0.30,
+      tiwExtraDiaMm: 0.24,
+      hipotKv: 4.0,
+      costAddCny: 4.5
+    }
+  };
+
+  // Standard Industrial Procurable Wire Gauges (GB / AWG / Litz / Flat / Edgewise / Foil / PCB)
+  var STANDARD_WIRES = {
+    round: [
+      { label: 'Ø0.50mm (AWG24 · 0.20mm²)', dim: 0.50 },
+      { label: 'Ø0.64mm (AWG22 · 0.32mm²)', dim: 0.64 },
+      { label: 'Ø0.80mm (AWG20 · 0.50mm²)', dim: 0.80 },
+      { label: 'Ø1.00mm (AWG18 · 0.79mm²)', dim: 1.00 },
+      { label: 'Ø1.25mm (AWG16 · 1.23mm²)', dim: 1.25 },
+      { label: 'Ø1.40mm (AWG15 · 1.54mm²)', dim: 1.40 },
+      { label: 'Ø1.60mm (AWG14 · 2.01mm²)', dim: 1.60 },
+      { label: 'Ø1.80mm (AWG13 · 2.54mm²)', dim: 1.80 },
+      { label: 'Ø2.00mm (AWG12 · 3.14mm²)', dim: 2.00 },
+      { label: 'Ø2.50mm (AWG10 · 4.91mm²)', dim: 2.50 }
+    ],
+    litz: [
+      { label: '100×Ø0.10mm (0.79mm²)', dim: 0.10, strands: 100 },
+      { label: '200×Ø0.10mm (1.57mm²)', dim: 0.10, strands: 200 },
+      { label: '300×Ø0.10mm (2.36mm²)', dim: 0.10, strands: 300 },
+      { label: '400×Ø0.10mm (3.14mm²)', dim: 0.10, strands: 400 },
+      { label: '600×Ø0.10mm (4.71mm²)', dim: 0.10, strands: 600 },
+      { label: '900×Ø0.10mm (7.07mm²)', dim: 0.10, strands: 900 },
+      { label: '1200×Ø0.10mm (9.42mm²)', dim: 0.10, strands: 1200 },
+      { label: '600×Ø0.071mm (2.38mm² · 超高频)', dim: 0.071, strands: 600 },
+      { label: '1000×Ø0.071mm (3.96mm² · 超高频)', dim: 0.071, strands: 1000 },
+      { label: '500×Ø0.08mm (2.51mm²)', dim: 0.08, strands: 500 },
+      { label: '800×Ø0.08mm (4.02mm²)', dim: 0.08, strands: 800 }
+    ],
+    flat: [
+      { label: '扁线平绕 4.0×0.60mm (2.40mm²)', wid: 4.0, dim: 0.60 },
+      { label: '扁线平绕 5.0×0.80mm (4.00mm²)', wid: 5.0, dim: 0.80 },
+      { label: '扁线平绕 6.0×1.00mm (6.00mm²)', wid: 6.0, dim: 1.00 },
+      { label: '扁线平绕 8.0×1.00mm (8.00mm²)', wid: 8.0, dim: 1.00 },
+      { label: '扁线平绕 9.5×1.00mm (9.50mm²)', wid: 9.5, dim: 1.00 },
+      { label: '扁线平绕 10.0×1.20mm (12.0mm²)', wid: 10.0, dim: 1.20 },
+      { label: '扁线平绕 12.0×1.00mm (12.0mm²)', wid: 12.0, dim: 1.00 },
+      { label: '扁线平绕 12.0×1.50mm (18.0mm²)', wid: 12.0, dim: 1.50 }
+    ],
+    edgewise: [
+      { label: '扁线立绕 4.5×1.20mm (5.40mm²)', wid: 4.5, dim: 1.20 },
+      { label: '扁线立绕 5.0×1.50mm (7.50mm²)', wid: 5.0, dim: 1.50 },
+      { label: '扁线立绕 5.0×2.00mm (10.0mm²)', wid: 5.0, dim: 2.00 },
+      { label: '扁线立绕 6.0×1.50mm (9.00mm²)', wid: 6.0, dim: 1.50 },
+      { label: '扁线立绕 6.5×2.00mm (13.0mm²)', wid: 6.5, dim: 2.00 },
+      { label: '扁线立绕 8.0×1.50mm (12.0mm²)', wid: 8.0, dim: 1.50 },
+      { label: '扁线立绕 8.0×2.00mm (16.0mm²)', wid: 8.0, dim: 2.00 }
+    ],
+    foil: [
+      { label: '铜箔 0.20mm 厚 (低邻近)', dim: 0.20 },
+      { label: '铜箔 0.30mm 厚', dim: 0.30 },
+      { label: '铜箔 0.40mm 厚', dim: 0.40 },
+      { label: '铜箔 0.50mm 厚', dim: 0.50 },
+      { label: '铜箔 0.60mm 厚', dim: 0.60 },
+      { label: '铜箔 0.80mm 厚', dim: 0.80 }
+    ],
+    pcb: [
+      { label: 'PCB 1oz (0.035mm)', dim: 0.035 },
+      { label: 'PCB 2oz (0.070mm)', dim: 0.070 },
+      { label: 'PCB 3oz (0.105mm)', dim: 0.105 },
+      { label: 'PCB 4oz (0.140mm)', dim: 0.140 },
+      { label: 'PCB 6oz (0.210mm)', dim: 0.210 }
+    ]
+  };
+
+  function snapToStandardWire(wireType, targetAcu, bwUsable, hwUsable, fsHz, turns) {
+    var stdRound = [0.50, 0.64, 0.80, 1.00, 1.12, 1.25, 1.40, 1.60, 1.80, 2.00, 2.24, 2.50];
+    var stdStrands = [60, 100, 150, 200, 300, 400, 500, 600, 800, 900, 1000, 1200, 1500];
+    var stdFlatTh = [0.40, 0.50, 0.60, 0.80, 1.00, 1.20, 1.50, 1.80, 2.00, 2.50];
+    var stdFlatW = [3.0, 4.0, 4.5, 5.0, 6.0, 6.5, 7.0, 8.0, 9.5, 10.0, 12.0, 15.0, 18.0];
+    var stdFoilTh = [0.15, 0.20, 0.25, 0.30, 0.40, 0.45, 0.50, 0.60, 0.80];
+
+    function nearest(arr, val) {
+      var best = arr[0], bd = Infinity;
+      for (var i = 0; i < arr.length; i++) {
+        var d = Math.abs(arr[i] - val);
+        if (d < bd) { bd = d; best = arr[i]; }
+      }
+      return best;
+    }
+
+    if (wireType === 'round') {
+      var dRaw = Math.sqrt((4 / Math.PI) * Math.max(targetAcu, 0.2));
+      return { dim: nearest(stdRound, dRaw), wid: 4.0, strands: 200 };
+    }
+    if (wireType === 'litz') {
+      var ds = fsHz >= 150e3 ? 0.071 : (fsHz >= 95e3 ? 0.08 : 0.10);
+      var nRaw = targetAcu / (Math.PI * ds * ds / 4);
+      return { dim: ds, wid: 4.0, strands: nearest(stdStrands, nRaw) };
+    }
+    if (wireType === 'edgewise') {
+      var maxRad = Math.max(hwUsable - 1.8, 3.0);
+      var wE = nearest(stdFlatW.filter(function (v) { return v <= maxRad; }).concat([Math.max(3.0, Number(maxRad.toFixed(1)))]), maxRad * 0.88);
+      var maxTh = Math.max((bwUsable / Math.max(turns, 1)) - 0.22, 0.40);
+      var thRaw = Math.min(targetAcu / Math.max(wE, 2.0), maxTh);
+      return { dim: nearest(stdFlatTh, thRaw), wid: wE, strands: 200 };
+    }
+    if (wireType === 'foil') {
+      var wF = Math.max(3.0, Number(Math.min(bwUsable * 0.90, bwUsable - 0.8).toFixed(1)));
+      var tF = nearest(stdFoilTh, targetAcu / Math.max(wF, 2.0));
+      return { dim: tF, wid: wF, strands: 200 };
+    }
+    // flat (flat-wise)
+    var wFlRaw = Math.min(bwUsable * 0.86 / Math.max(Math.ceil(turns / 2), 1), bwUsable * 0.88);
+    var wFl = nearest(stdFlatW, Math.max(3.0, wFlRaw));
+    if (wFl > bwUsable - 0.5) wFl = Math.max(3.0, Number((bwUsable - 0.6).toFixed(1)));
+    var tFl = nearest(stdFlatTh, targetAcu / Math.max(wFl, 2.0));
+    return { dim: tFl, wid: wFl, strands: 200 };
+  }
+
   var DEFAULT_MAG_PARAMS = {
     compType: 'inductor',    // 'inductor' | 'transformer'
     waveSource: 'custom_tri', // 'bb_ind' | 'dab_tr' | 'dab_lr' | 'custom_tri' | 'custom_sin'
@@ -305,11 +457,14 @@
     iRmsSec: 16.0,           // A RMS secondary current (transformer)
     vPriExcit: 50.0,         // V excitation voltage (transformer vab amplitude or inductor VH)
     targetL: 4.7e-6,         // H target inductance (inductor) or Lm (transformer)
-    importedWave: null,      // { tau:[], iPri:[], iSec:[], vPri:[], fs, label }
+    overloadFactor: 1.30,    // Overcurrent/OCP saturation check multiplier (e.g. 1.3x Ipk)
+    useLineCycleAvg: true,   // For DAB imports: average 50Hz line-cycle loss for thermal while checking 90° Bpk
+    importedWave: null,      // { tau:[], iPri:[], iSec:[], vPri:[], fs, label, lineCycleEnv }
 
     // Core & Material
     coreId: 'pq3535',
-    coreOverride: null,      // optional manual geometry calibration overrides { ae, ve, le, aw, mlt, bw, hw, centerDim, outerL, outerW, outerH, surfaceCm2, massG, unitCostCny }
+    nStack: 1,               // 1 | 2 | 3 stacked cores (并芯)
+    coreOverride: null,      // optional manual geometry calibration overrides { ae, amin, ve, le, aw, mlt, bw, hw, ... }
     useImportedMesh: false,  // render imported 3D STL/OBJ mesh in 3D viewport when present
     coreCat: 'ferrite',
     coreVendor: '东磁',
@@ -330,14 +485,15 @@
 
     // Primary / Inductor Winding
     turnsPri: 6,
-    wireTypePri: 'flat',     // 'round' | 'litz' | 'flat' | 'foil' | 'pcb'
-    wireDimPri: 1.0,         // mm (round diam / flat thickness / foil thickness / litz strand diam)
-    wireWidthPri: 8.5,       // mm (flat width / foil width / pcb trace width)
+    wireTypePri: 'flat',     // 'round' | 'litz' | 'flat' | 'edgewise' | 'foil' | 'pcb'
+    wireDimPri: 1.0,         // mm (round diam / flat thickness / edgewise thickness / foil thickness / litz strand diam)
+    wireWidthPri: 9.5,       // mm (flat width / edgewise radial width / foil width / pcb trace width)
     litzStrandsPri: 400,     // strands if litz
     nParPri: 1,              // parallel windings / layers
-    insulMm: 0.25,           // mm interlayer insulation thickness
+    transposedPar: false,    // multi-layer parallel strands transposed (suppresses circulating current)
+    insulMm: 0.22,           // mm interlayer insulation thickness
 
-    // Secondary Winding (transformer mode)
+    // Secondary Winding & Safety Insulation (transformer mode)
     turnsSec: 24,
     wireTypeSec: 'litz',
     wireDimSec: 0.10,        // mm strand diam
@@ -345,6 +501,8 @@
     litzStrandsSec: 200,
     nParSec: 1,
     interleave: 'PSP',       // 'PS' | 'PSP' | 'PSPSP'
+    insulStd: 'functional',  // 'functional' | 'basic' | 'reinforced_margin' | 'reinforced_tiw'
+    faradayShield: false,    // copper foil EMI shield between primary & secondary
 
     // Thermal & Cooling
     coolingMode: 'forced',   // 'natural' | 'forced' | 'coldplate'
@@ -391,9 +549,9 @@
         fs: 70e3, duty: 0.5, iDc: 0, deltaI: 0, iRmsPri: 72.0, iRmsSec: 18.0, vPriExcit: 70.0, targetL: 120e-6,
         coreId: 'pq5050', coreCat: 'ferrite', coreVendor: '东磁', coreGrade: 'DMR95',
         autoGap: false, gapTotalMm: 0.08, nGaps: 1, gapLocation: 'center', gapStandoffMm: 1.5,
-        turnsPri: 4, wireTypePri: 'foil', wireDimPri: 0.45, wireWidthPri: 28.0, nParPri: 1,
+        turnsPri: 4, wireTypePri: 'foil', wireDimPri: 0.45, wireWidthPri: 26.0, nParPri: 1,
         turnsSec: 16, wireTypeSec: 'litz', wireDimSec: 0.10, litzStrandsSec: 360, nParSec: 1,
-        interleave: 'PSP', coolingMode: 'forced', airVelocity: 2.0, tAmb: 45
+        interleave: 'PSP', insulStd: 'reinforced_margin', faradayShield: false, coolingMode: 'forced', airVelocity: 2.0, tAmb: 45
       }
     },
     {
@@ -472,6 +630,9 @@
     CORE_CATALOG: CORE_CATALOG,
     MAG_PRESETS: MAG_PRESETS,
     DEFAULT_MAG_PARAMS: DEFAULT_MAG_PARAMS,
+    INSUL_STANDARDS: INSUL_STANDARDS,
+    STANDARD_WIRES: STANDARD_WIRES,
+    snapToStandardWire: snapToStandardWire,
     getAllCores: getAllCores,
     getCoreById: getCoreById,
     isCustomCore: isCustomCore,
