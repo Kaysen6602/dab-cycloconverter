@@ -228,11 +228,21 @@
     }
     drawLegend(ctx, HF_PAD.left + 6, y1 - 12, leg1, C);
 
-    // Panel 2: vSW1 and optional vsense1 (mV)
-    var range2 = [-0.08 * cyc.vH, 1.15 * cyc.vH];
+    // Panel 2: Phase-1 Inductor Voltage vL1 (= VL - vSW1, V) and optional vsense1 (mV)
+    var vL1Arr = (cyc.vLPh && cyc.vLPh[0]) ? cyc.vLPh[0] : (function () {
+      var tmp = new Float64Array(cyc.vSwPh[0].length);
+      for (var ii = 0; ii < tmp.length; ii++) tmp[ii] = cyc.vL - cyc.vSwPh[0][ii];
+      return tmp;
+    })();
+    var minVl1 = Infinity, maxVl1 = -Infinity;
+    for (k = 0; k < vL1Arr.length; k++) {
+      if (vL1Arr[k] < minVl1) minVl1 = vL1Arr[k];
+      if (vL1Arr[k] > maxVl1) maxVl1 = vL1Arr[k];
+    }
+    var range2 = minMaxPadding(minVl1, maxVl1, 0.16, true, 2.0);
     drawGridBox(ctx, HF_PAD.left, y2, pw, h2, C, range2[0], range2[1], C.vsw);
-    drawLineSeries(ctx, HF_PAD.left, y2, pw, h2, range2[0], range2[1], tile2Ts(cyc.vSwPh[0]), C.vsw, 2.0, false);
-    var leg2 = [{ label: '桥臂电压 vSW1 (V)', color: C.vsw }];
+    drawLineSeries(ctx, HF_PAD.left, y2, pw, h2, range2[0], range2[1], tile2Ts(vL1Arr), C.vsw, 2.0, false);
+    var leg2 = [{ label: '第一路电感电压 vL1 (V)', color: C.vsw }];
 
     if (showVsense) {
       var vsMv = new Float64Array(cyc.vSensePh[0].length);

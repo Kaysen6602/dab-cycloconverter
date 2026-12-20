@@ -1139,12 +1139,13 @@
           var idx = Math.min(Math.floor(((tau2 % 1) + 1) % 1 * N), N - 1);
           var phList = [];
           for (var k = 0; k < cyc.nActive; k++) phList.push('iL' + (k + 1) + '=' + cyc.iPh[k][idx].toFixed(1) + 'A');
+          var vL1Now = (cyc.vLPh && cyc.vLPh[0]) ? cyc.vLPh[0][idx] : (cyc.vL - cyc.vSwPh[0][idx]);
           hfTip.innerHTML = '<strong>τ = ' + tau2.toFixed(3) + ' Ts</strong><br>' +
             phList.join(' · ') + '<br>' +
-            'iL_tot=' + cyc.iLTotArr[idx].toFixed(1) + 'A · vsense1=' + (cyc.vSensePh[0][idx] * 1e3).toFixed(1) + 'mV<br>' +
+            'iL_tot=' + cyc.iLTotArr[idx].toFixed(1) + 'A · vL1=' + (vL1Now >= 0 ? '+' : '') + vL1Now.toFixed(1) + 'V · vsense1=' + (cyc.vSensePh[0][idx] * 1e3).toFixed(1) + 'mV<br>' +
             'iCL=' + cyc.iClArr[idx].toFixed(1) + 'A · iCH=' + cyc.iChArr[idx].toFixed(1) + 'A';
           hfTip.classList.remove('hidden');
-          hfTip.style.left = Math.min(rect.width - 210, Math.max(8, e.clientX - rect.left + 12)) + 'px';
+          hfTip.style.left = Math.min(rect.width - 260, Math.max(8, e.clientX - rect.left + 12)) + 'px';
           hfTip.style.top = Math.max(8, e.clientY - rect.top - 52) + 'px';
         }
       };

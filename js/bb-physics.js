@@ -272,6 +272,7 @@
     var tauArr = new Array(N);
     var iPh = [];
     var vSwPh = [];
+    var vLPh = [];
     var vSensePh = [];
     var gsHPh = [];
     var gsLPh = [];
@@ -287,6 +288,7 @@
     for (var ph = 0; ph < nPhasesTotal; ph++) {
       iPh.push(new Float64Array(N));
       vSwPh.push(new Float64Array(N));
+      vLPh.push(new Float64Array(N));
       vSensePh.push(new Float64Array(N));
       gsHPh.push(new Uint8Array(N));
       gsLPh.push(new Uint8Array(N));
@@ -340,6 +342,7 @@
           // Shed phase: idle OFF
           iPh[ph][j] = 0;
           vSwPh[ph][j] = vL;
+          vLPh[ph][j] = 0;
           vSensePh[ph][j] = 0;
           gsHPh[ph][j] = 0;
           gsLPh[ph][j] = 0;
@@ -444,6 +447,7 @@
 
         iPh[ph][j] = iCur;
         vSwPh[ph][j] = vSw;
+        vLPh[ph][j] = vL - vSw;
         vSensePh[ph][j] = iCur * rShunt;
         gsHPh[ph][j] = onH ? 1 : 0;
         gsLPh[ph][j] = onL ? 1 : 0;
@@ -591,6 +595,7 @@
       tau: tauArr,
       iPh: iPh,
       vSwPh: vSwPh,
+      vLPh: vLPh,
       vSensePh: vSensePh,
       gsHPh: gsHPh,
       gsLPh: gsLPh,
