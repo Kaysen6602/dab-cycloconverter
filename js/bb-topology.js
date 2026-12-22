@@ -300,7 +300,7 @@
     txt('', { x: xCH, y: yVH - 10, 'text-anchor': 'middle', 'class': 'bb-z-val', 'id': 'bb-lbl-vch' }, svgEl);
 
     // Line resistances on HV side (between CH and VH port)
-    drawLineImpedance(svgEl, 'hv-pos', 1054, 1142, yVH, 'R_HV+', true);
+    drawLineImpedance(svgEl, 'hv-pos', 1054, 1142, yVH, 'R_HV+', false);
     drawLineImpedance(svgEl, 'hv-neg', 1054, 1142, yGND, 'R_HV−', true);
 
     // Top VH bus segments + right port legs
