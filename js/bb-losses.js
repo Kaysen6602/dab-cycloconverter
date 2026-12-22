@@ -426,8 +426,7 @@
         '等效 ' + (cyc.esrLTot * 1e3).toFixed(2) + ' mΩ',
         '总 Icl=' + cyc.iClRms.toFixed(2) + 'A (单颗 ' + l.iClPerCap.toFixed(2) + 'A)',
         l.pCapL,
-        'CL 纹波电流分流损耗与电压纹波',
-        'k_cap,L = |Zline,L| / |Zcap,L + Zline,L| = ' + ((cyc.kCapL !== undefined ? cyc.kCapL : 1) * 100).toFixed(1) + '% (f_rip=' + ((cyc.nActive * cyc.fs) / 1e3).toFixed(0) + 'kHz)\n' +
+        'CL 纹波电流损耗与电压纹波',
         'P_CL = I_CL,rms² × ESR_CL,eq = (' + cyc.iClRms.toFixed(2) + 'A)² × ' + (cyc.esrLTot * 1e3).toFixed(2) + 'mΩ',
         '<strong>' + l.pCapL.toFixed(2) + ' W</strong> · 峰峰值纹波 ΔVL = ' + (cyc.deltaVLpp * 1e3).toFixed(1) + ' mV'
       );
@@ -437,34 +436,33 @@
         '等效 ' + (cyc.esrHTot * 1e3).toFixed(2) + ' mΩ',
         '总 Ich=' + cyc.iChRms.toFixed(2) + 'A (单颗 ' + l.iChPerCap.toFixed(2) + 'A)',
         l.pCapH,
-        'CH 纹波电流分流损耗与电压纹波',
-        'k_cap,H = |Zline,H| / |Zcap,H + Zline,H| = ' + ((cyc.kCapH !== undefined ? cyc.kCapH : 1) * 100).toFixed(1) + '% (f_rip=' + ((cyc.nActive * cyc.fs) / 1e3).toFixed(0) + 'kHz)\n' +
+        'CH 纹波电流损耗与电压纹波',
         'P_CH = I_CH,rms² × ESR_CH,eq = (' + cyc.iChRms.toFixed(2) + 'A)² × ' + (cyc.esrHTot * 1e3).toFixed(2) + 'mΩ',
         '<strong>' + l.pCapH.toFixed(2) + ' W</strong> · 峰峰值纹波 ΔVH = ' + (cyc.deltaVHpp * 1e3).toFixed(1) + ' mV'
       );
       addPassRow(
-        'bb_line_l', '低压侧线路阻抗 Z_LV+ / Z_LV− (端口 ↔ CL)',
-        '正极 ' + ((cyc.rLvPos || 0) * 1e3).toFixed(2) + 'mΩ/' + ((cyc.lLvPos || 0) * 1e6).toFixed(2) + 'µH · 负极 ' + ((cyc.rLvNeg || 0) * 1e3).toFixed(2) + 'mΩ/' + ((cyc.lLvNeg || 0) * 1e6).toFixed(2) + 'µH',
-        '合计 ' + ((cyc.rLineL || 0) * 1e3).toFixed(2) + ' mΩ / ' + ((cyc.lLineL || 0) * 1e6).toFixed(2) + ' µH',
-        'Iport,L=' + (cyc.iPortLRms || 0).toFixed(1) + 'A rms · ΔV=' + Math.abs(cyc.vDropLineL || 0).toFixed(3) + 'V',
+        'bb_line_l', '低压侧线路电阻 R_LV+ / R_LV− (端口 ↔ CL)',
+        '正极 ' + ((cyc.rLvPos || 0) * 1e3).toFixed(2) + 'mΩ · 负极 ' + ((cyc.rLvNeg || 0) * 1e3).toFixed(2) + 'mΩ',
+        '合计 ' + ((cyc.rLineL || 0) * 1e3).toFixed(2) + ' mΩ',
+        'IL,dc=' + Math.abs(cyc.iLTotDc).toFixed(1) + 'A · ΔV=' + Math.abs(cyc.vDropLineL || 0).toFixed(3) + 'V',
         l.pLineL || 0,
-        '低压侧正/负极线路阻抗压降与损耗 (端口 ↔ CL)',
-        'ΔV_L = IL,dc·(R_LV+ + R_LV−) = ' + Math.abs(cyc.iLTotDc).toFixed(1) + 'A × ' + ((cyc.rLineL || 0) * 1e3).toFixed(2) + 'mΩ = ' + Math.abs(cyc.vDropLineL || 0).toFixed(3) + ' V (VCL=' + (cyc.vCapL || cyc.vL).toFixed(2) + 'V)\n' +
-        'P_LV+ = Iport,L,rms²·R_LV+ = (' + (cyc.iPortLRms || 0).toFixed(2) + ')² × ' + ((cyc.rLvPos || 0) * 1e3).toFixed(2) + 'mΩ = ' + (l.pLineLvPos || 0).toFixed(3) + ' W\n' +
-        'P_LV− = Iport,L,rms²·R_LV− = (' + (cyc.iPortLRms || 0).toFixed(2) + ')² × ' + ((cyc.rLvNeg || 0) * 1e3).toFixed(2) + 'mΩ = ' + (l.pLineLvNeg || 0).toFixed(3) + ' W',
-        'LV+ ' + (l.pLineLvPos || 0).toFixed(2) + ' W + LV− ' + (l.pLineLvNeg || 0).toFixed(2) + ' W = <strong>' + (l.pLineL || 0).toFixed(2) + ' W</strong> · 端口交流纹波=' + (cyc.iPortLAcRms || 0).toFixed(2) + 'A'
+        '低压侧正/负极线路电阻压降与损耗 (端口 ↔ CL)',
+        'ΔV_L = |IL,dc|·(R_LV+ + R_LV−) = ' + Math.abs(cyc.iLTotDc).toFixed(1) + 'A × ' + ((cyc.rLineL || 0) * 1e3).toFixed(2) + 'mΩ = ' + Math.abs(cyc.vDropLineL || 0).toFixed(3) + ' V (VCL=' + (cyc.vCapL || cyc.vL).toFixed(2) + 'V)\n' +
+        'P_LV+ = IL,dc²·R_LV+ = (' + Math.abs(cyc.iPortLRms || 0).toFixed(2) + ')² × ' + ((cyc.rLvPos || 0) * 1e3).toFixed(2) + 'mΩ = ' + (l.pLineLvPos || 0).toFixed(3) + ' W\n' +
+        'P_LV− = IL,dc²·R_LV− = (' + Math.abs(cyc.iPortLRms || 0).toFixed(2) + ')² × ' + ((cyc.rLvNeg || 0) * 1e3).toFixed(2) + 'mΩ = ' + (l.pLineLvNeg || 0).toFixed(3) + ' W',
+        'LV+ ' + (l.pLineLvPos || 0).toFixed(2) + ' W + LV− ' + (l.pLineLvNeg || 0).toFixed(2) + ' W = <strong>' + (l.pLineL || 0).toFixed(2) + ' W</strong>'
       );
       addPassRow(
-        'bb_line_h', '高压侧线路阻抗 Z_HV+ / Z_HV− (CH ↔ 端口)',
-        '正极 ' + ((cyc.rHvPos || 0) * 1e3).toFixed(2) + 'mΩ/' + ((cyc.lHvPos || 0) * 1e6).toFixed(2) + 'µH · 负极 ' + ((cyc.rHvNeg || 0) * 1e3).toFixed(2) + 'mΩ/' + ((cyc.lHvNeg || 0) * 1e6).toFixed(2) + 'µH',
-        '合计 ' + ((cyc.rLineH || 0) * 1e3).toFixed(2) + ' mΩ / ' + ((cyc.lLineH || 0) * 1e6).toFixed(2) + ' µH',
-        'Iport,H=' + (cyc.iPortHRms || 0).toFixed(1) + 'A rms · ΔV=' + Math.abs(cyc.vDropLineH || 0).toFixed(3) + 'V',
+        'bb_line_h', '高压侧线路电阻 R_HV+ / R_HV− (CH ↔ 端口)',
+        '正极 ' + ((cyc.rHvPos || 0) * 1e3).toFixed(2) + 'mΩ · 负极 ' + ((cyc.rHvNeg || 0) * 1e3).toFixed(2) + 'mΩ',
+        '合计 ' + ((cyc.rLineH || 0) * 1e3).toFixed(2) + ' mΩ',
+        'IH,dc=' + Math.abs(cyc.iHTotDc).toFixed(1) + 'A · ΔV=' + Math.abs(cyc.vDropLineH || 0).toFixed(3) + 'V',
         l.pLineH || 0,
-        '高压侧正/负极线路阻抗压降与损耗 (CH ↔ 端口)',
-        'ΔV_H = IH,dc·(R_HV+ + R_HV−) = ' + Math.abs(cyc.iHTotDc).toFixed(1) + 'A × ' + ((cyc.rLineH || 0) * 1e3).toFixed(2) + 'mΩ = ' + Math.abs(cyc.vDropLineH || 0).toFixed(3) + ' V (VCH=' + (cyc.vCapH || cyc.vH).toFixed(2) + 'V)\n' +
-        'P_HV+ = Iport,H,rms²·R_HV+ = (' + (cyc.iPortHRms || 0).toFixed(2) + ')² × ' + ((cyc.rHvPos || 0) * 1e3).toFixed(2) + 'mΩ = ' + (l.pLineHvPos || 0).toFixed(3) + ' W\n' +
-        'P_HV− = Iport,H,rms²·R_HV− = (' + (cyc.iPortHRms || 0).toFixed(2) + ')² × ' + ((cyc.rHvNeg || 0) * 1e3).toFixed(2) + 'mΩ = ' + (l.pLineHvNeg || 0).toFixed(3) + ' W',
-        'HV+ ' + (l.pLineHvPos || 0).toFixed(2) + ' W + HV− ' + (l.pLineHvNeg || 0).toFixed(2) + ' W = <strong>' + (l.pLineH || 0).toFixed(2) + ' W</strong> · 端口交流纹波=' + (cyc.iPortHAcRms || 0).toFixed(2) + 'A'
+        '高压侧正/负极线路电阻压降与损耗 (CH ↔ 端口)',
+        'ΔV_H = |IH,dc|·(R_HV+ + R_HV−) = ' + Math.abs(cyc.iHTotDc).toFixed(1) + 'A × ' + ((cyc.rLineH || 0) * 1e3).toFixed(2) + 'mΩ = ' + Math.abs(cyc.vDropLineH || 0).toFixed(3) + ' V (VCH=' + (cyc.vCapH || cyc.vH).toFixed(2) + 'V)\n' +
+        'P_HV+ = IH,dc²·R_HV+ = (' + Math.abs(cyc.iPortHRms || 0).toFixed(2) + ')² × ' + ((cyc.rHvPos || 0) * 1e3).toFixed(2) + 'mΩ = ' + (l.pLineHvPos || 0).toFixed(3) + ' W\n' +
+        'P_HV− = IH,dc²·R_HV− = (' + Math.abs(cyc.iPortHRms || 0).toFixed(2) + ')² × ' + ((cyc.rHvNeg || 0) * 1e3).toFixed(2) + 'mΩ = ' + (l.pLineHvNeg || 0).toFixed(3) + ' W',
+        'HV+ ' + (l.pLineHvPos || 0).toFixed(2) + ' W + HV− ' + (l.pLineHvNeg || 0).toFixed(2) + ' W = <strong>' + (l.pLineH || 0).toFixed(2) + ' W</strong>'
       );
       addPassRow(
         'bb_bus', '内部板级汇流母排与 PCB 寄生电阻',

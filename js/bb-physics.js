@@ -456,21 +456,15 @@
     var td = clamp(params.td, 5e-9, 0.08 * Ts);
     var deltaD = td * fs;
 
-    // Terminal-to-capacitor line impedances (both positive & negative rails)
+    // Terminal-to-capacitor line resistances (both positive & negative rails)
     var li = params.lineImp || {};
     var rLvPos = Math.max(li.rLvPos || 0, 0);
-    var lLvPos = Math.max(li.lLvPos || 0, 0);
     var rLvNeg = Math.max(li.rLvNeg || 0, 0);
-    var lLvNeg = Math.max(li.lLvNeg || 0, 0);
     var rHvPos = Math.max(li.rHvPos || 0, 0);
-    var lHvPos = Math.max(li.lHvPos || 0, 0);
     var rHvNeg = Math.max(li.rHvNeg || 0, 0);
-    var lHvNeg = Math.max(li.lHvNeg || 0, 0);
 
     var rLineL = rLvPos + rLvNeg;
-    var lLineL = lLvPos + lLvNeg;
     var rLineH = rHvPos + rHvNeg;
-    var lLineH = lHvPos + lHvNeg;
 
     var iLTotDc = dirSign * (pOut / vL);
     var iHTotDc = dirSign * (pOut / vH);
@@ -782,39 +776,17 @@
     var cHTot = Math.max((cap.cHUnit || 680e-6) * (cap.cHCount || 6), 10e-6);
     var esrHTot = Math.max((cap.esrHUnit || 0.028) / Math.max(cap.cHCount || 6, 1), 1e-5);
 
-    // AC ripple current divider between electrolytic cap & port line impedance (f_rip = Nact * fs)
-    var fRip = nActive * fs;
-    var wRip = 2 * Math.PI * fRip;
-    var kCapL = 1.0, kPortL = 0.0;
-    if (rLineL > 1e-12 || lLineL > 1e-15) {
-      var zCapLRe = esrLTot, zCapLIm = -1 / (wRip * cLTot);
-      var zLineLRe = rLineL, zLineLIm = wRip * lLineL;
-      var zSumLMag = Math.hypot(zCapLRe + zLineLRe, zCapLIm + zLineLIm);
-      kCapL = Math.hypot(zLineLRe, zLineLIm) / Math.max(zSumLMag, 1e-12);
-      kPortL = Math.hypot(zCapLRe, zCapLIm) / Math.max(zSumLMag, 1e-12);
-    }
-    var kCapH = 1.0, kPortH = 0.0;
-    if (rLineH > 1e-12 || lLineH > 1e-15) {
-      var zCapHRe = esrHTot, zCapHIm = -1 / (wRip * cHTot);
-      var zLineHRe = rLineH, zLineHIm = wRip * lLineH;
-      var zSumHMag = Math.hypot(zCapHRe + zLineHRe, zCapHIm + zLineHIm);
-      kCapH = Math.hypot(zLineHRe, zLineHIm) / Math.max(zSumHMag, 1e-12);
-      kPortH = Math.hypot(zCapHRe, zCapHIm) / Math.max(zSumHMag, 1e-12);
-    }
-
+    // Pure DC port boundary (electrolytic capacitors bypass switching ripple current)
     var iLTotMin = Infinity, iLTotMax = -Infinity;
     var sumSqCl = 0, sumSqCh = 0, sumSqLTot = 0, sumSqHTot = 0;
-    var sumSqPortL = 0, sumSqPortH = 0, sumSqPortLAc = 0, sumSqPortHAc = 0;
 
     for (j = 0; j < N; j++) {
       var iLAc = iLTotArr[j] - iLTotDc;
       var iHAc = iHTotArr[j] - (-iHTotDc);
-      iClArr[j] = iLAc * kCapL;
-      iChArr[j] = iHAc * kCapH;
-      var iPLAc = iLAc * kPortL;
-      var iPHAc = iHAc * kPortH;
-      iPortLArr[j] = iLTotDc + iPLAc;
-      iPortHArr[j] = iHTotDc - iPHAc;
+      iClArr[j] = iLAc;
+      iChArr[j] = iHAc;
+      iPortLArr[j] = iLTotDc;
+      iPortHArr[j] = iHTotDc;
 
       if (iLTotArr[j] < iLTotMin) iLTotMin = iLTotArr[j];
       if (iLTotArr[j] > iLTotMax) iLTotMax = iLTotArr[j];
@@ -822,10 +794,6 @@
       sumSqCh += iChArr[j] * iChArr[j];
       sumSqLTot += iLTotArr[j] * iLTotArr[j];
       sumSqHTot += iHTotArr[j] * iHTotArr[j];
-      sumSqPortL += iPortLArr[j] * iPortLArr[j];
-      sumSqPortH += iPortHArr[j] * iPortHArr[j];
-      sumSqPortLAc += iPLAc * iPLAc;
-      sumSqPortHAc += iPHAc * iPHAc;
     }
 
     var deltaILTot = iLTotMax - iLTotMin;
@@ -834,10 +802,8 @@
     var iChRms = Math.sqrt(sumSqCh / N);
     var iLTotRms = Math.sqrt(sumSqLTot / N);
     var iHTotRms = Math.sqrt(sumSqHTot / N);
-    var iPortLRms = Math.sqrt(sumSqPortL / N);
-    var iPortHRms = Math.sqrt(sumSqPortH / N);
-    var iPortLAcRms = Math.sqrt(sumSqPortLAc / N);
-    var iPortHAcRms = Math.sqrt(sumSqPortHAc / N);
+    var iPortLRms = Math.abs(iLTotDc);
+    var iPortHRms = Math.abs(iHTotDc);
 
     // Integrate capacitor charge + ESR voltage ripple (zero-mean)
     var qL = 0, qH = 0, meanQL = 0, meanQH = 0;
@@ -891,21 +857,11 @@
       vDropLineL: vDropLineL,
       vDropLineH: vDropLineH,
       rLvPos: rLvPos,
-      lLvPos: lLvPos,
       rLvNeg: rLvNeg,
-      lLvNeg: lLvNeg,
       rHvPos: rHvPos,
-      lHvPos: lHvPos,
       rHvNeg: rHvNeg,
-      lHvNeg: lHvNeg,
       rLineL: rLineL,
-      lLineL: lLineL,
       rLineH: rLineH,
-      lLineH: lLineH,
-      kCapL: kCapL,
-      kPortL: kPortL,
-      kCapH: kCapH,
-      kPortH: kPortH,
       voltageWarn: voltageWarn,
       pOut: pOut,
       fs: fs,
@@ -930,8 +886,6 @@
       iHTotRms: iHTotRms,
       iPortLRms: iPortLRms,
       iPortHRms: iPortHRms,
-      iPortLAcRms: iPortLAcRms,
-      iPortHAcRms: iPortHAcRms,
       iTurnOffL: iTurnOffL,
       iTurnOnH: iTurnOnH,
       iTurnOffH: iTurnOffH,
@@ -1099,7 +1053,8 @@
       scu: mag.scu || 12.0,
       lcu: mag.lcu || 0.42,
       dim: mag.dim || 0.50,
-      layers: mag.layers || 1.5
+      layers: mag.layers || 1.5,
+      useDimForRound: true
     }, fs, 12);
 
     var indLossPh = corePh.pCore + copperPh.pCu;

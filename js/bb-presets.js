@@ -381,18 +381,27 @@
     scu: 12.0,      // mm^2
     lcu: 0.42,      // m
     dim: 0.50,      // mm
-    layers: 1.5
+    layers: 1.5,
+    // Type-specific winding geometry fields (matching Scu=12.0 mm^2, dim=0.50 mm, layers=1.5)
+    flatThick: 0.50,
+    flatWidth: 12.0,
+    flatNpar: 2,
+    litzD: 0.10,
+    litzStrands: 1500,
+    litzLayers: 1.5,
+    roundD: 1.60,
+    roundNpar: 6,
+    roundLayers: 1.5,
+    pcbOz: 4,
+    pcbWidth: 14.0,
+    pcbLayers: 6
   };
 
   var DEFAULT_BB_LINE_IMP = {
     rLvPos: 0.00015, // 0.15 mOhm (LV+ port <-> CL+)
-    lLvPos: 0.20e-6, // 0.20 uH
     rLvNeg: 0.00015, // 0.15 mOhm (LV- port <-> CL-/GND)
-    lLvNeg: 0.20e-6, // 0.20 uH
     rHvPos: 0.00025, // 0.25 mOhm (CH+ <-> HV+ port)
-    lHvPos: 0.30e-6, // 0.30 uH
-    rHvNeg: 0.00025, // 0.25 mOhm (CH-/GND <-> HV- port)
-    lHvNeg: 0.30e-6  // 0.30 uH
+    rHvNeg: 0.00025  // 0.25 mOhm (CH-/GND <-> HV- port)
   };
 
   var DEFAULT_BB_CAPS = {

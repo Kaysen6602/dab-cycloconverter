@@ -1208,14 +1208,16 @@
   }
 
   // Dowell AC winding factor & harmonic DFT copper loss
-  function calcDowellFR(h, f1, wireType, dimMm, scuMm2, layers, rho) {
+  function calcDowellFR(h, f1, wireType, dimMm, scuMm2, layers, rho, useDimForRound) {
     var fh = Math.max(h * f1, 1);
     var mu0 = 4 * Math.PI * 1e-7;
     var delta = Math.sqrt(rho / (Math.PI * fh * mu0));
     var dEff;
     var m = Math.max(layers || 1, 0.5);
     if (wireType === 'round') {
-      var dRound = Math.sqrt(4 * Math.max(scuMm2, 0.05) / Math.PI) * 1e-3;
+      var dRound = (useDimForRound && dimMm > 0)
+        ? Math.max(dimMm, 0.05) * 1e-3
+        : Math.sqrt(4 * Math.max(scuMm2, 0.05) / Math.PI) * 1e-3;
       dEff = 0.8342 * dRound;
     } else if (wireType === 'litz') {
       var dStrandMm = clamp(dimMm || 0.10, 0.02, 0.8);
@@ -1264,7 +1266,8 @@
     var capturedSq = i0 * i0;
 
     var harmList = [];
-    var fr1Info = calcDowellFR(1, fs, cfg.wireType, cfg.dim, scu, cfg.layers, rho);
+    var useDimRound = !!cfg.useDimForRound;
+    var fr1Info = calcDowellFR(1, fs, cfg.wireType, cfg.dim, scu, cfg.layers, rho, useDimRound);
 
     for (var h = 1; h <= H; h++) {
       var re = 0, im = 0;
@@ -1278,7 +1281,7 @@
       im *= (2 / N);
       var ihRmsSq = 0.5 * (re * re + im * im);
       capturedSq += ihRmsSq;
-      var df = calcDowellFR(h, fs, cfg.wireType, cfg.dim, scu, cfg.layers, rho);
+      var df = calcDowellFR(h, fs, cfg.wireType, cfg.dim, scu, cfg.layers, rho, useDimRound);
       var pHarm = ihRmsSq * rdc * df.fr;
       pCu += pHarm;
       if (h === 1 || h === 3 || h === 5 || h === 7) {
@@ -1289,7 +1292,7 @@
     // Add residual high-frequency tail above H harmonics if any
     var remSq = Math.max(sumSq / N - capturedSq, 0);
     if (remSq > 1e-6) {
-      var tailDf = calcDowellFR(H + 1, fs, cfg.wireType, cfg.dim, scu, cfg.layers, rho);
+      var tailDf = calcDowellFR(H + 1, fs, cfg.wireType, cfg.dim, scu, cfg.layers, rho, useDimRound);
       pCu += remSq * rdc * tailDf.fr;
     }
 

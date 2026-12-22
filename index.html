@@ -1294,8 +1294,8 @@
         <div class="param-group">
           <div class="param-group-title">功率流向与端口参数</div>
           <div class="seg-control">
-            <button class="seg-btn active" id="bb-mode-boost" type="button">Boost (19.2V → 50V)</button>
-            <button class="seg-btn" id="bb-mode-buck" type="button">Buck (50V → 19.2V)</button>
+            <button class="seg-btn active" id="bb-mode-boost" type="button">Boost 升压</button>
+            <button class="seg-btn" id="bb-mode-buck" type="button">Buck 降压</button>
           </div>
 
           <div class="param-row">
@@ -1495,15 +1495,29 @@
             <div class="param-group-title">下管 QL 独立型号与参数</div>
             <div class="dev-select-row">
               <select class="param-select" id="bb-sel-ql"></select>
+              <button type="button" class="btn-mini" id="bb-btn-save-ql">存为备用</button>
+              <button type="button" class="btn-mini hidden" id="bb-btn-del-ql">删除</button>
             </div>
             <div class="mag-grid-2">
               <label class="mag-cell"><span>QL 耐压 Vds (V)</span><input class="param-num" id="bb-num-ql-vds" type="number" min="20" max="650" step="5" value="100"></label>
               <label class="mag-cell"><span>QL Rds25 (mΩ)</span><input class="param-num" id="bb-num-ql-rds" type="number" min="0.1" max="100" step="0.1" value="1.4"></label>
               <label class="mag-cell"><span>QL Coss (pF)</span><input class="param-num" id="bb-num-ql-coss" type="number" min="50" max="15000" step="20" value="1550"></label>
+              <label class="mag-cell"><span>QL tr / tf (ns)</span>
+                <div style="display:flex; gap:4px;">
+                  <input class="param-num" id="bb-num-ql-tr" type="number" min="2" max="150" step="1" value="16" style="width:50%">
+                  <input class="param-num" id="bb-num-ql-tf" type="number" min="2" max="150" step="1" value="13" style="width:50%">
+                </div>
+              </label>
               <label class="mag-cell"><span>QL Qrr / Qg (nC)</span>
                 <div style="display:flex; gap:4px;">
                   <input class="param-num" id="bb-num-ql-qrr" type="number" min="0" max="500" step="2" value="78" style="width:50%">
                   <input class="param-num" id="bb-num-ql-qg" type="number" min="2" max="500" step="2" value="118" style="width:50%">
+                </div>
+              </label>
+              <label class="mag-cell"><span>QL Vf / Vgs (V)</span>
+                <div style="display:flex; gap:4px;">
+                  <input class="param-num" id="bb-num-ql-vf" type="number" min="0.3" max="4" step="0.05" value="0.85" style="width:50%">
+                  <input class="param-num" id="bb-num-ql-vgs" type="number" min="4" max="20" step="0.5" value="10" style="width:50%">
                 </div>
               </label>
             </div>
@@ -1568,7 +1582,7 @@
         <div class="param-group">
           <div class="param-group-title">输入/输出电解电容与母排</div>
           <div class="mag-subbox">
-            <div class="mag-sub-title">低压侧电解电容组 CL (19.2V侧)</div>
+            <div class="mag-sub-title">低压侧电解电容组 CL (VL 侧)</div>
             <div class="mag-grid-2">
               <label class="mag-cell"><span>单颗容值 (µF)</span><input class="param-num" id="bb-num-cl-uf" type="number" min="100" max="10000" step="100" value="1000"></label>
               <label class="mag-cell"><span>并联颗数</span><input class="param-num" id="bb-num-cl-cnt" type="number" min="1" max="24" step="1" value="6"></label>
@@ -1577,7 +1591,7 @@
             </div>
           </div>
           <div class="mag-subbox">
-            <div class="mag-sub-title">高压侧电解电容组 CH (50V侧)</div>
+            <div class="mag-sub-title">高压侧电解电容组 CH (VH 侧)</div>
             <div class="mag-grid-2">
               <label class="mag-cell"><span>单颗容值 (µF)</span><input class="param-num" id="bb-num-ch-uf" type="number" min="100" max="10000" step="100" value="680"></label>
               <label class="mag-cell"><span>并联颗数</span><input class="param-num" id="bb-num-ch-cnt" type="number" min="1" max="24" step="1" value="6"></label>
@@ -1592,23 +1606,19 @@
         </div>
 
         <div class="param-group">
-          <div class="param-group-title">输入/输出线路阻抗 (端口 ↔ 电解电容，正/负极)</div>
+          <div class="param-group-title">输入/输出线路阻抗 (端口 ↔ 电解电容，正/负极电阻)</div>
           <div class="mag-subbox">
-            <div class="mag-sub-title">低压侧线路阻抗 (VL 端口 ↔ CL)</div>
+            <div class="mag-sub-title">低压侧线路电阻 (VL 端口 ↔ CL)</div>
             <div class="mag-grid-2">
               <label class="mag-cell"><span>LV+ 电阻 R+ (mΩ)</span><input class="param-num" id="bb-num-rlv-pos" type="number" min="0" max="50" step="0.05" value="0.15"></label>
-              <label class="mag-cell"><span>LV+ 电感 L+ (µH)</span><input class="param-num" id="bb-num-llv-pos" type="number" min="0" max="20" step="0.05" value="0.20"></label>
               <label class="mag-cell"><span>LV− 电阻 R− (mΩ)</span><input class="param-num" id="bb-num-rlv-neg" type="number" min="0" max="50" step="0.05" value="0.15"></label>
-              <label class="mag-cell"><span>LV− 电感 L− (µH)</span><input class="param-num" id="bb-num-llv-neg" type="number" min="0" max="20" step="0.05" value="0.20"></label>
             </div>
           </div>
           <div class="mag-subbox">
-            <div class="mag-sub-title">高压侧线路阻抗 (CH ↔ VH 端口)</div>
+            <div class="mag-sub-title">高压侧线路电阻 (CH ↔ VH 端口)</div>
             <div class="mag-grid-2">
               <label class="mag-cell"><span>HV+ 电阻 R+ (mΩ)</span><input class="param-num" id="bb-num-rhv-pos" type="number" min="0" max="50" step="0.05" value="0.25"></label>
-              <label class="mag-cell"><span>HV+ 电感 L+ (µH)</span><input class="param-num" id="bb-num-lhv-pos" type="number" min="0" max="20" step="0.05" value="0.30"></label>
               <label class="mag-cell"><span>HV− 电阻 R− (mΩ)</span><input class="param-num" id="bb-num-rhv-neg" type="number" min="0" max="50" step="0.05" value="0.25"></label>
-              <label class="mag-cell"><span>HV− 电感 L− (µH)</span><input class="param-num" id="bb-num-lhv-neg" type="number" min="0" max="20" step="0.05" value="0.30"></label>
             </div>
           </div>
           <div class="readout-grid" style="margin-top:6px;">
@@ -1668,10 +1678,29 @@
                 </select>
               </label>
               <label class="mag-cell"><span>温度 Tcu (°C)</span><input class="param-num" id="bb-num-tcu" type="number" min="20" max="180" step="5" value="90"></label>
-              <label class="mag-cell"><span>截面积 Scu (mm²)</span><input class="param-num" id="bb-num-scu" type="number" min="0.2" max="200" step="0.5" value="12.0"></label>
-              <label class="mag-cell"><span>长度 Lcu (m)</span><input class="param-num" id="bb-num-lcu" type="number" min="0.05" max="20" step="0.02" value="0.42"></label>
-              <label class="mag-cell"><span>厚/股径 (mm)</span><input class="param-num" id="bb-num-dim" type="number" min="0.02" max="5" step="0.02" value="0.50"></label>
-              <label class="mag-cell"><span>等效层数 m</span><input class="param-num" id="bb-num-layers" type="number" min="0.5" max="20" step="0.5" value="1.5"></label>
+              <label class="mag-cell"><span>总长度 Lcu (m)</span><input class="param-num" id="bb-num-lcu" type="number" min="0.05" max="20" step="0.02" value="0.42"></label>
+              <div class="mag-cell"><span>等效截面积 Scu</span><div class="param-num" id="bb-wire-scu-readout" style="display:flex;align-items:center;justify-content:flex-end;opacity:0.9;">12.00 mm²</div></div>
+            </div>
+            <div class="mag-grid-2" id="bb-wire-pane-flat" style="margin-top:6px;">
+              <label class="mag-cell"><span>扁线厚度 h (mm)</span><input class="param-num" id="bb-num-flat-h" type="number" min="0.05" max="5" step="0.05" value="0.50"></label>
+              <label class="mag-cell"><span>扁线宽度 w (mm)</span><input class="param-num" id="bb-num-flat-w" type="number" min="0.5" max="50" step="0.5" value="12.0"></label>
+              <label class="mag-cell"><span>并绕根数 Np</span><input class="param-num" id="bb-num-flat-np" type="number" min="1" max="12" step="1" value="2"></label>
+              <label class="mag-cell"><span>绕组层数 m</span><input class="param-num" id="bb-num-flat-layers" type="number" min="0.5" max="20" step="0.5" value="1.5"></label>
+            </div>
+            <div class="mag-grid-2 hidden" id="bb-wire-pane-litz" style="margin-top:6px;">
+              <label class="mag-cell"><span>单股线径 ds (mm)</span><input class="param-num" id="bb-num-litz-d" type="number" min="0.03" max="0.6" step="0.01" value="0.10"></label>
+              <label class="mag-cell"><span>总股数 Ns</span><input class="param-num" id="bb-num-litz-n" type="number" min="10" max="10000" step="10" value="1500"></label>
+              <label class="mag-cell" style="grid-column:span 2;"><span>绕组层数 m</span><input class="param-num" id="bb-num-litz-layers" type="number" min="0.5" max="20" step="0.5" value="1.5"></label>
+            </div>
+            <div class="mag-grid-2 hidden" id="bb-wire-pane-round" style="margin-top:6px;">
+              <label class="mag-cell"><span>单根线径 d (mm)</span><input class="param-num" id="bb-num-round-d" type="number" min="0.1" max="6" step="0.05" value="1.60"></label>
+              <label class="mag-cell"><span>并绕根数 Np</span><input class="param-num" id="bb-num-round-np" type="number" min="1" max="40" step="1" value="6"></label>
+              <label class="mag-cell" style="grid-column:span 2;"><span>绕组层数 m</span><input class="param-num" id="bb-num-round-layers" type="number" min="0.5" max="20" step="0.5" value="1.5"></label>
+            </div>
+            <div class="mag-grid-2 hidden" id="bb-wire-pane-pcb" style="margin-top:6px;">
+              <label class="mag-cell"><span>单层铜厚 (oz)</span><input class="param-num" id="bb-num-pcb-oz" type="number" min="0.5" max="12" step="0.5" value="4"></label>
+              <label class="mag-cell"><span>铜箔宽度 w (mm)</span><input class="param-num" id="bb-num-pcb-w" type="number" min="1" max="60" step="0.5" value="14.0"></label>
+              <label class="mag-cell" style="grid-column:span 2;"><span>并联层数 Np</span><input class="param-num" id="bb-num-pcb-layers" type="number" min="1" max="24" step="1" value="6"></label>
             </div>
           </div>
         </div>
@@ -3058,8 +3087,8 @@ min Ptot (效率最优)   vs   min BOM_Cost (成本最优)   vs   Pareto Knee (�
         <button class="btn-outline" id="btn-mc-close" type="button">关闭</button>
       </div>
       <div class="modal-form-grid">
-        <label class="mag-cell" style="grid-column:span 2;"><span>磁芯型号名称</span>
-          <input class="param-num" id="mc-name" type="text" style="text-align:left;" placeholder="如：PQ45/40 定制芯、EE65/32/27">
+        <label class="mag-cell" style="grid-column:span 2;"><span>磁芯型号名称 *</span>
+          <input class="param-num" id="mc-name" type="text" style="text-align:left;" placeholder="如：PQ45/40 定制芯、异形磁芯">
         </label>
         <label class="mag-cell"><span>磁芯几何外形</span>
           <select class="param-select" id="mc-shape">
@@ -3069,21 +3098,23 @@ min Ptot (效率最优)   vs   min BOM_Cost (成本最优)   vs   Pareto Knee (�
             <option value="RM">RM 紧凑屏蔽芯</option>
             <option value="PLANAR">扁平 Planar E</option>
             <option value="TOROID">环形磁芯 Toroid</option>
+            <option value="OTHER">其他 (通用/定制外形)</option>
           </select>
         </label>
-        <label class="mag-cell"><span>预估单价 (¥/套)</span><input class="param-num" id="mc-cost" type="number" min="1" max="500" step="0.5" value="12.0"></label>
-        <label class="mag-cell"><span>有效截面积 Ae (mm²)</span><input class="param-num" id="mc-ae" type="number" min="5" max="5000" step="1" value="220"></label>
-        <label class="mag-cell"><span>有效磁路长 Le (mm)</span><input class="param-num" id="mc-le" type="number" min="10" max="500" step="0.5" value="95"></label>
-        <label class="mag-cell"><span>有效体积 Ve (mm³)</span><input class="param-num" id="mc-ve" type="number" min="100" max="500000" step="100" value="20900"></label>
-        <label class="mag-cell"><span>窗口面积 Aw (mm²)</span><input class="param-num" id="mc-aw" type="number" min="10" max="5000" step="1" value="210"></label>
-        <label class="mag-cell"><span>窗高 bw (mm)</span><input class="param-num" id="mc-bw" type="number" min="3" max="150" step="0.5" value="25.0"></label>
-        <label class="mag-cell"><span>窗宽 hw (mm)</span><input class="param-num" id="mc-hw" type="number" min="2" max="100" step="0.5" value="8.4"></label>
-        <label class="mag-cell"><span>平均匝长 MLT (mm)</span><input class="param-num" id="mc-mlt" type="number" min="15" max="400" step="1" value="82"></label>
-        <label class="mag-cell"><span>中柱宽/直径 (mm)</span><input class="param-num" id="mc-cdim" type="number" min="3" max="80" step="0.5" value="16.5"></label>
-        <label class="mag-cell"><span>外形长 L (mm)</span><input class="param-num" id="mc-ol" type="number" min="10" max="200" step="0.5" value="40.0"></label>
-        <label class="mag-cell"><span>外形宽 W (mm)</span><input class="param-num" id="mc-ow" type="number" min="6" max="200" step="0.5" value="26.0"></label>
-        <label class="mag-cell"><span>外形高 H (mm)</span><input class="param-num" id="mc-oh" type="number" min="6" max="200" step="0.5" value="38.0"></label>
-        <label class="mag-cell"><span>质量 (g)</span><input class="param-num" id="mc-mass" type="number" min="5" max="3000" step="5" value="100"></label>
+        <label class="mag-cell"><span>有效截面积 Ae (mm²) *</span><input class="param-num" id="mc-ae" type="number" min="5" max="5000" step="1" value="220"></label>
+        <label class="mag-cell"><span>有效磁路长 Le (mm) *</span><input class="param-num" id="mc-le" type="number" min="10" max="500" step="0.5" value="95"></label>
+        <label class="mag-cell"><span>有效体积 Ve (mm³，可不填)</span><input class="param-num" id="mc-ve" type="number" min="100" max="500000" step="100" placeholder="可不填(Ae×Le)"></label>
+        <div style="grid-column:span 2; font-size:11px; color:var(--text-muted); border-top:1px dashed var(--border); padding-top:6px; margin-top:2px;">以下为可选机械 / 3D 参数（可全部留空，保存时自动推导）</div>
+        <label class="mag-cell"><span>平均匝长 MLT (mm)</span><input class="param-num" id="mc-mlt" type="number" min="15" max="400" step="1" placeholder="可不填"></label>
+        <label class="mag-cell"><span>窗口面积 Aw (mm²)</span><input class="param-num" id="mc-aw" type="number" min="10" max="5000" step="1" placeholder="可不填"></label>
+        <label class="mag-cell"><span>窗高 bw (mm)</span><input class="param-num" id="mc-bw" type="number" min="3" max="150" step="0.5" placeholder="可不填"></label>
+        <label class="mag-cell"><span>窗宽 hw (mm)</span><input class="param-num" id="mc-hw" type="number" min="2" max="100" step="0.5" placeholder="可不填"></label>
+        <label class="mag-cell"><span>中柱宽/直径 (mm)</span><input class="param-num" id="mc-cdim" type="number" min="3" max="80" step="0.5" placeholder="可不填"></label>
+        <label class="mag-cell"><span>预估单价 (¥/套)</span><input class="param-num" id="mc-cost" type="number" min="1" max="500" step="0.5" placeholder="可不填"></label>
+        <label class="mag-cell"><span>外形长 L (mm)</span><input class="param-num" id="mc-ol" type="number" min="10" max="200" step="0.5" placeholder="可不填"></label>
+        <label class="mag-cell"><span>外形宽 W (mm)</span><input class="param-num" id="mc-ow" type="number" min="6" max="200" step="0.5" placeholder="可不填"></label>
+        <label class="mag-cell"><span>外形高 H (mm)</span><input class="param-num" id="mc-oh" type="number" min="6" max="200" step="0.5" placeholder="可不填"></label>
+        <label class="mag-cell"><span>质量 (g)</span><input class="param-num" id="mc-mass" type="number" min="5" max="3000" step="5" placeholder="可不填"></label>
       </div>
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:14px;">
         <button class="btn-outline" id="btn-mc-auto" type="button">自动推导 Ve / Aw / MLT</button>

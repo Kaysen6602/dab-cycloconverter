@@ -49,21 +49,22 @@
   function openCustomCoreModal(prefill, onSaved) {
     customCoreOnSaved = (typeof onSaved === 'function') ? onSaved : null;
     var c = prefill || MagPhys.resolveCore(state.params);
+    var isMin = !!(prefill && prefill._minimal);
     if ($('mc-name')) $('mc-name').value = (c.name || '自定义磁芯').replace(/\s*\(自定义\)$/, '') + (prefill ? '' : ' (定制)');
-    if ($('mc-shape')) $('mc-shape').value = (c.shape && c.shape !== 'CUSTOM3D') ? c.shape : 'PQ';
-    if ($('mc-ae')) $('mc-ae').value = c.ae;
-    if ($('mc-le')) $('mc-le').value = c.le;
-    if ($('mc-ve')) $('mc-ve').value = c.ve;
-    if ($('mc-aw')) $('mc-aw').value = c.aw;
-    if ($('mc-bw')) $('mc-bw').value = c.bw;
-    if ($('mc-hw')) $('mc-hw').value = c.hw;
-    if ($('mc-mlt')) $('mc-mlt').value = c.mlt;
-    if ($('mc-cdim')) $('mc-cdim').value = c.centerDim;
-    if ($('mc-ol')) $('mc-ol').value = c.outerL;
-    if ($('mc-ow')) $('mc-ow').value = c.outerW;
-    if ($('mc-oh')) $('mc-oh').value = c.outerH;
-    if ($('mc-mass')) $('mc-mass').value = c.massG;
-    if ($('mc-cost')) $('mc-cost').value = c.unitCostCny;
+    if ($('mc-shape')) $('mc-shape').value = (c.shape && c.shape !== 'CUSTOM3D') ? c.shape : 'OTHER';
+    if ($('mc-ae')) $('mc-ae').value = (c.ae !== undefined && c.ae !== null) ? c.ae : '';
+    if ($('mc-le')) $('mc-le').value = (c.le !== undefined && c.le !== null) ? c.le : '';
+    if ($('mc-ve')) $('mc-ve').value = (c.ve !== undefined && c.ve !== null) ? c.ve : '';
+    if ($('mc-mlt')) $('mc-mlt').value = isMin ? (c.mlt || '') : (c.mlt !== undefined ? c.mlt : '');
+    if ($('mc-aw')) $('mc-aw').value = isMin ? '' : (c.aw !== undefined ? c.aw : '');
+    if ($('mc-bw')) $('mc-bw').value = isMin ? '' : (c.bw !== undefined ? c.bw : '');
+    if ($('mc-hw')) $('mc-hw').value = isMin ? '' : (c.hw !== undefined ? c.hw : '');
+    if ($('mc-cdim')) $('mc-cdim').value = isMin ? '' : (c.centerDim !== undefined ? c.centerDim : '');
+    if ($('mc-ol')) $('mc-ol').value = isMin ? '' : (c.outerL !== undefined ? c.outerL : '');
+    if ($('mc-ow')) $('mc-ow').value = isMin ? '' : (c.outerW !== undefined ? c.outerW : '');
+    if ($('mc-oh')) $('mc-oh').value = isMin ? '' : (c.outerH !== undefined ? c.outerH : '');
+    if ($('mc-mass')) $('mc-mass').value = isMin ? '' : (c.massG !== undefined ? c.massG : '');
+    if ($('mc-cost')) $('mc-cost').value = isMin ? '' : (c.unitCostCny !== undefined ? c.unitCostCny : '');
     if ($('mag-custom-core-modal')) $('mag-custom-core-modal').classList.remove('hidden');
   }
 
@@ -848,22 +849,28 @@
     }
     if ($('btn-mc-save')) {
       $('btn-mc-save').addEventListener('click', function () {
+        var valOrUndef = function (id) {
+          var el = $(id);
+          if (!el) return undefined;
+          var s = String(el.value || '').trim();
+          return s === '' ? undefined : s;
+        };
         var saved = MagCat.saveCustomCore({
-          name: $('mc-name') ? $('mc-name').value : '自定义磁芯',
-          shape: $('mc-shape') ? $('mc-shape').value : 'PQ',
-          ae: $('mc-ae') ? $('mc-ae').value : 200,
-          le: $('mc-le') ? $('mc-le').value : 90,
-          ve: $('mc-ve') ? $('mc-ve').value : 18000,
-          aw: $('mc-aw') ? $('mc-aw').value : 180,
-          bw: $('mc-bw') ? $('mc-bw').value : 22,
-          hw: $('mc-hw') ? $('mc-hw').value : 8.2,
-          mlt: $('mc-mlt') ? $('mc-mlt').value : 78,
-          centerDim: $('mc-cdim') ? $('mc-cdim').value : 15,
-          outerL: $('mc-ol') ? $('mc-ol').value : 38,
-          outerW: $('mc-ow') ? $('mc-ow').value : 24,
-          outerH: $('mc-oh') ? $('mc-oh').value : 36,
-          massG: $('mc-mass') ? $('mc-mass').value : 85,
-          unitCostCny: $('mc-cost') ? $('mc-cost').value : 11
+          name: valOrUndef('mc-name') || '自定义磁芯',
+          shape: valOrUndef('mc-shape') || 'OTHER',
+          ae: valOrUndef('mc-ae') || 200,
+          le: valOrUndef('mc-le') || 90,
+          ve: valOrUndef('mc-ve'),
+          aw: valOrUndef('mc-aw'),
+          bw: valOrUndef('mc-bw'),
+          hw: valOrUndef('mc-hw'),
+          mlt: valOrUndef('mc-mlt'),
+          centerDim: valOrUndef('mc-cdim'),
+          outerL: valOrUndef('mc-ol'),
+          outerW: valOrUndef('mc-ow'),
+          outerH: valOrUndef('mc-oh'),
+          massG: valOrUndef('mc-mass'),
+          unitCostCny: valOrUndef('mc-cost')
         });
         if (saved) {
           populateCoreSelect();

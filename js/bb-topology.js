@@ -179,30 +179,18 @@
   function drawLineImpedance(parent, id, x1, x2, y, label, labelAbove) {
     var mid = 0.5 * (x1 + x2);
     var g = el('g', { 'class': 'bb-z-group', 'id': 'bb-z-grp-' + id }, parent);
-    // Subtle backdrop pill so line impedance reads cleanly on both dark/light themes
     el('rect', {
-      x: x1 - 4, y: y - 13, width: (x2 - x1) + 8, height: 26, rx: 5,
+      x: x1 - 4, y: y - 12, width: (x2 - x1) + 8, height: 24, rx: 5,
       'class': 'bb-z-box'
     }, g);
-    // Series resistor (left half)
-    var rx1 = x1 + 4, rx2 = mid - 4;
+    // Pure series resistance symbol
+    var rx1 = x1 + 10, rx2 = x2 - 10;
     el('line', { x1: x1, y1: y, x2: rx1, y2: y, 'class': 'wire-base' }, g);
-    el('rect', { x: rx1, y: y - 5.5, width: rx2 - rx1, height: 11, rx: 2, fill: 'rgba(14,165,233,0.18)', stroke: '#38bdf8', 'stroke-width': 1.3 }, g);
-    // Bridge wire
-    var lx1 = mid + 3, lx2 = x2 - 4;
-    el('line', { x1: rx2, y1: y, x2: lx1, y2: y, 'class': 'wire-base' }, g);
-    // Series mini inductor (right half, 3 loops)
-    var lw = lx2 - lx1;
-    var lr = lw / 6;
-    var ld = 'M ' + lx1 + ' ' + y +
-      ' Q ' + (lx1 + lr) + ' ' + (y - 9) + ' ' + (lx1 + 2 * lr) + ' ' + y +
-      ' Q ' + (lx1 + 3 * lr) + ' ' + (y - 9) + ' ' + (lx1 + 4 * lr) + ' ' + y +
-      ' Q ' + (lx1 + 5 * lr) + ' ' + (y - 9) + ' ' + lx2 + ' ' + y;
-    el('path', { d: ld, 'class': 'bb-z-coil' }, g);
-    el('line', { x1: lx2, y1: y, x2: x2, y2: y, 'class': 'wire-base' }, g);
+    el('rect', { x: rx1, y: y - 6, width: rx2 - rx1, height: 12, rx: 2.5, fill: 'rgba(14,165,233,0.18)', stroke: '#38bdf8', 'stroke-width': 1.4 }, g);
+    el('line', { x1: rx2, y1: y, x2: x2, y2: y, 'class': 'wire-base' }, g);
 
-    var lblY = labelAbove ? (y - 24) : (y + 23);
-    var valY = labelAbove ? (y - 15) : (y + 32);
+    var lblY = labelAbove ? (y - 23) : (y + 22);
+    var valY = labelAbove ? (y - 14) : (y + 31);
     txt(label, { x: mid, y: lblY, 'text-anchor': 'middle', 'class': 'bb-z-title' }, g);
     txt('', { x: mid, y: valY, 'text-anchor': 'middle', 'class': 'bb-z-val', 'id': 'bb-z-lbl-' + id }, g);
   }
@@ -258,9 +246,9 @@
     el('line', { x1: 61, y1: yGND, x2: xVHPort, y2: yGND, 'class': 'wire-base' }, svgEl);
     el('line', { x1: xDist, y1: laneYs[0], x2: xDist, y2: laneYs[nPhases - 1], 'class': 'wire-base' }, svgEl);
 
-    // Line impedances on LV side (between VL port and CL)
-    drawLineImpedance(svgEl, 'lv-pos', 124, 212, yVLBus, 'Z_LV+', true);
-    drawLineImpedance(svgEl, 'lv-neg', 124, 212, yGND, 'Z_LV−', true);
+    // Line resistances on LV side (between VL port and CL)
+    drawLineImpedance(svgEl, 'lv-pos', 124, 212, yVLBus, 'R_LV+', true);
+    drawLineImpedance(svgEl, 'lv-neg', 124, 212, yGND, 'R_LV−', true);
 
     createFlowSeg(svgEl, 'vl-top', 102, yVLBus, xCL, yVLBus, 113, yVLBus);
     createFlowSeg(svgEl, 'vl-to-dist', xCL, yVLBus, xDist, yVLBus, 0.5 * (xCL + xDist), yVLBus);
@@ -311,9 +299,9 @@
     drawElectrolyticCap(svgEl, 'ch', xCH, yVH, yGND, 'CH');
     txt('', { x: xCH, y: yVH - 10, 'text-anchor': 'middle', 'class': 'bb-z-val', 'id': 'bb-lbl-vch' }, svgEl);
 
-    // Line impedances on HV side (between CH and VH port)
-    drawLineImpedance(svgEl, 'hv-pos', 1054, 1142, yVH, 'Z_HV+', true);
-    drawLineImpedance(svgEl, 'hv-neg', 1054, 1142, yGND, 'Z_HV−', true);
+    // Line resistances on HV side (between CH and VH port)
+    drawLineImpedance(svgEl, 'hv-pos', 1054, 1142, yVH, 'R_HV+', true);
+    drawLineImpedance(svgEl, 'hv-neg', 1054, 1142, yGND, 'R_HV−', true);
 
     // Top VH bus segments + right port legs
     for (ph = 0; ph < nPhases; ph++) {
@@ -341,29 +329,29 @@
       el('circle', { cx: xDist, cy: y, r: 2.8, 'class': 'bb-node-dot' }, laneG);
 
       // Phase badge
-      txt('Ph' + pNum, { x: xDist + 7, y: y - 13, 'text-anchor': 'start', 'class': 'bb-topo-sub', style: 'fill:' + PHASE_COLORS[ph] + ';font-weight:700;', 'id': 'bb-ph-badge-' + ph }, laneG);
+      txt('Ph' + pNum, { x: xDist + 5, y: y - 14, 'text-anchor': 'start', 'class': 'bb-topo-sub', style: 'fill:' + PHASE_COLORS[ph] + ';font-weight:700;', 'id': 'bb-ph-badge-' + ph }, laneG);
 
-      // Shunt Resistor on VL side of Lk (x=354..400, center=377) with dynamic resistance label ABOVE
-      el('line', { x1: xDist, y1: y, x2: 354, y2: y, 'class': 'wire-base' }, laneG);
-      el('rect', { x: 354, y: y - 7, width: 46, height: 14, rx: 3, fill: 'rgba(245,158,11,0.16)', stroke: '#f59e0b', 'stroke-width': 1.4 }, laneG);
-      txt('Rs' + pNum, { x: 377, y: y + 3.5, 'text-anchor': 'middle', style: 'font-size:9.5px;font-weight:700;fill:#f59e0b;' }, laneG);
-      txt('0.30mΩ', { x: 377, y: y - 11, 'text-anchor': 'middle', 'class': 'bb-topo-sub', style: 'font-size:9.5px;fill:#fbbf24;font-weight:700;', 'id': 'bb-shunt-val-' + ph }, laneG);
-      el('path', { d: 'M 358 ' + (y + 7) + ' L 358 ' + (y + 13) + ' L 396 ' + (y + 13) + ' L 396 ' + (y + 7), fill: 'none', stroke: '#f59e0b', 'stroke-width': 1, 'stroke-dasharray': '2,2' }, laneG);
-      txt('', { x: 377, y: y + 23, 'text-anchor': 'middle', 'class': 'bb-topo-sub', style: 'font-size:9.5px;fill:#fbbf24;', 'id': 'bb-shunt-lbl-' + ph }, laneG);
+      // Shunt Resistor on VL side of Lk (x=368..414, center=391) with dynamic resistance label ABOVE
+      el('line', { x1: xDist, y1: y, x2: 368, y2: y, 'class': 'wire-base' }, laneG);
+      el('rect', { x: 368, y: y - 7, width: 46, height: 14, rx: 3, fill: 'rgba(245,158,11,0.16)', stroke: '#f59e0b', 'stroke-width': 1.4 }, laneG);
+      txt('Rs' + pNum, { x: 391, y: y + 3.5, 'text-anchor': 'middle', style: 'font-size:9.5px;font-weight:700;fill:#f59e0b;' }, laneG);
+      txt('0.30mΩ', { x: 391, y: y - 11, 'text-anchor': 'middle', 'class': 'bb-topo-sub', style: 'font-size:9.5px;fill:#fbbf24;font-weight:700;', 'id': 'bb-shunt-val-' + ph }, laneG);
+      el('path', { d: 'M 372 ' + (y + 7) + ' L 372 ' + (y + 13) + ' L 410 ' + (y + 13) + ' L 410 ' + (y + 7), fill: 'none', stroke: '#f59e0b', 'stroke-width': 1, 'stroke-dasharray': '2,2' }, laneG);
+      txt('', { x: 391, y: y + 23, 'text-anchor': 'middle', 'class': 'bb-topo-sub', style: 'font-size:9.5px;fill:#fbbf24;', 'id': 'bb-shunt-lbl-' + ph }, laneG);
 
       // Wire from shunt to inductor
-      el('line', { x1: 400, y1: y, x2: 428, y2: y, 'class': 'wire-base' }, laneG);
+      el('line', { x1: 414, y1: y, x2: 438, y2: y, 'class': 'wire-base' }, laneG);
 
-      // Inductor Lk (x=428..516)
-      drawInductorCoil(laneG, 428, 516, y);
-      txt('L' + pNum, { x: 472, y: y - 18, 'text-anchor': 'middle', 'class': 'bb-topo-sub' }, laneG);
+      // Inductor Lk (x=438..524)
+      drawInductorCoil(laneG, 438, 524, y);
+      txt('L' + pNum, { x: 481, y: y - 18, 'text-anchor': 'middle', 'class': 'bb-topo-sub' }, laneG);
 
       // Wire from Lk to bridge SW_k
-      el('line', { x1: 516, y1: y, x2: xb, y2: y, 'class': 'wire-base' }, laneG);
+      el('line', { x1: 524, y1: y, x2: xb, y2: y, 'class': 'wire-base' }, laneG);
       el('circle', { cx: xb, cy: y, r: 3.2, 'class': 'bb-node-dot', style: 'fill:' + PHASE_COLORS[ph] }, laneG);
 
-      createFlowSeg(laneG, 'ph-' + ph, xDist + 2, y, xb - 2, y, 560, y);
-      txt('', { x: 560, y: y - 10, 'text-anchor': 'middle', 'class': 'flow-mag-lbl', style: 'fill:var(--text-main);', 'id': 'bb-lbl-iph-' + ph }, laneG);
+      createFlowSeg(laneG, 'ph-' + ph, xDist + 2, y, xb - 2, y, 566, y);
+      txt('', { x: 566, y: y - 10, 'text-anchor': 'middle', 'class': 'flow-mag-lbl', style: 'fill:var(--text-main);', 'id': 'bb-lbl-iph-' + ph }, laneG);
 
       // Half-bridge column at xb: QH above (cy=94), QL below (cy=384)
       var yQhCy = 94;
@@ -492,15 +480,15 @@
     if (clSub) { clSub.textContent = 'iCL=' + iCL.toFixed(1) + 'A'; clSub.style.fill = 'var(--emerald)'; }
     if (chSub) { chSub.textContent = 'iCH=' + iCHOut.toFixed(1) + 'A'; chSub.style.fill = 'var(--emerald)'; }
 
-    // Line impedance live labels & capacitor bus voltage labels
-    var setZTxt = function (id, rOhm, lH) {
+    // Line resistance live labels & capacitor bus voltage labels
+    var setZTxt = function (id, rOhm) {
       var node = svgEl.querySelector('#bb-z-lbl-' + id);
-      if (node) node.textContent = (rOhm * 1e3).toFixed(2) + 'mΩ / ' + (lH * 1e6).toFixed(2) + 'µH';
+      if (node) node.textContent = (rOhm * 1e3).toFixed(2) + ' mΩ';
     };
-    setZTxt('lv-pos', cyc.rLvPos || 0, cyc.lLvPos || 0);
-    setZTxt('lv-neg', cyc.rLvNeg || 0, cyc.lLvNeg || 0);
-    setZTxt('hv-pos', cyc.rHvPos || 0, cyc.lHvPos || 0);
-    setZTxt('hv-neg', cyc.rHvNeg || 0, cyc.lHvNeg || 0);
+    setZTxt('lv-pos', cyc.rLvPos || 0);
+    setZTxt('lv-neg', cyc.rLvNeg || 0);
+    setZTxt('hv-pos', cyc.rHvPos || 0);
+    setZTxt('hv-neg', cyc.rHvNeg || 0);
     var vclNode = svgEl.querySelector('#bb-lbl-vcl');
     var vchNode = svgEl.querySelector('#bb-lbl-vch');
     if (vclNode) vclNode.textContent = 'VCL=' + (cyc.vCapL || cyc.vL).toFixed(2) + 'V';

@@ -190,31 +190,52 @@
     RM: 'RM 紧凑屏蔽芯',
     PLANAR: '扁平 Planar E',
     TOROID: '环形磁芯 Toroid',
-    CUSTOM3D: '外部 3D 导入磁芯'
+    CUSTOM3D: '外部 3D 导入磁芯',
+    OTHER: '其他外形'
   };
+
+  function optNum(v) {
+    if (v === null || v === undefined || String(v).trim() === '') return NaN;
+    return parseFloat(v);
+  }
 
   function saveCustomCore(raw) {
     if (!raw) return null;
-    var shape = raw.shape || 'PQ';
-    var ae = Math.max(parseFloat(raw.ae) || 180, 5);
+    var shape = raw.shape || 'OTHER';
+    var ae = Math.max(optNum(raw.ae) || 180, 5);
     var aminDef = (shape === 'PQ' || shape === 'RM') ? ae * 0.85 : ae * 0.96;
-    var amin = Math.max(parseFloat(raw.amin) || aminDef, 4);
+    var aminVal = optNum(raw.amin);
+    var amin = Math.max(isFinite(aminVal) && aminVal > 0 ? aminVal : aminDef, 4);
     if (amin > ae) amin = ae;
-    var le = Math.max(parseFloat(raw.le) || 85, 10);
-    var ve = Math.max(parseFloat(raw.ve) || (ae * le), 100);
-    var bw = Math.max(parseFloat(raw.bw) || 20, 3);
-    var hw = Math.max(parseFloat(raw.hw) || 8, 2);
-    var aw = Math.max(parseFloat(raw.aw) || (bw * hw), 10);
+    var leVal = optNum(raw.le);
+    var le = Math.max(isFinite(leVal) && leVal > 0 ? leVal : 85, 10);
+    var veVal = optNum(raw.ve);
+    var ve = Math.max(isFinite(veVal) && veVal > 0 ? veVal : (ae * le), 100);
+    var bwVal = optNum(raw.bw);
+    var hwVal = optNum(raw.hw);
+    var bw = Math.max(isFinite(bwVal) && bwVal > 0 ? bwVal : (Math.sqrt(ae) * 1.4), 3);
+    var hw = Math.max(isFinite(hwVal) && hwVal > 0 ? hwVal : (Math.sqrt(ae) * 0.55), 2);
+    var awVal = optNum(raw.aw);
+    var aw = Math.max(isFinite(awVal) && awVal > 0 ? awVal : (bw * hw), 10);
     var isRound = (shape === 'PQ' || shape === 'ETD' || shape === 'RM');
-    var cDim = Math.max(parseFloat(raw.centerDim) || (isRound ? Math.sqrt((4 / Math.PI) * ae) : Math.sqrt(ae)), 3);
-    var cDepth = Math.max(parseFloat(raw.centerDepth) || (isRound ? cDim : (ae / cDim)), 3);
-    var outerL = Math.max(parseFloat(raw.outerL) || (cDim + 2 * hw + cDim), 10);
-    var outerW = Math.max(parseFloat(raw.outerW) || (cDepth + hw), 6);
-    var outerH = Math.max(parseFloat(raw.outerH) || (bw + cDim * 0.8), 6);
-    var mlt = Math.max(parseFloat(raw.mlt) || (isRound ? Math.PI * (cDim + hw) : (2 * (cDim + cDepth) + Math.PI * hw)), 15);
-    var surfCm2 = Math.max(parseFloat(raw.surfaceCm2) || (2 * (outerL * outerW + outerL * outerH + outerW * outerH) / 100), 8);
-    var massG = Math.max(parseFloat(raw.massG) || (ve * 4.8e-3), 5);
-    var cost = Math.max(parseFloat(raw.unitCostCny) || (3.5 + massG * 0.085), 2);
+    var cDimVal = optNum(raw.centerDim);
+    var cDepthVal = optNum(raw.centerDepth);
+    var cDim = Math.max(isFinite(cDimVal) && cDimVal > 0 ? cDimVal : (isRound ? Math.sqrt((4 / Math.PI) * ae) : Math.sqrt(ae)), 3);
+    var cDepth = Math.max(isFinite(cDepthVal) && cDepthVal > 0 ? cDepthVal : (isRound ? cDim : (ae / cDim)), 3);
+    var olVal = optNum(raw.outerL);
+    var owVal = optNum(raw.outerW);
+    var ohVal = optNum(raw.outerH);
+    var outerL = Math.max(isFinite(olVal) && olVal > 0 ? olVal : (cDim + 2 * hw + cDim), 10);
+    var outerW = Math.max(isFinite(owVal) && owVal > 0 ? owVal : (cDepth + hw), 6);
+    var outerH = Math.max(isFinite(ohVal) && ohVal > 0 ? ohVal : (bw + cDim * 0.8), 6);
+    var mltVal = optNum(raw.mlt);
+    var mlt = Math.max(isFinite(mltVal) && mltVal > 0 ? mltVal : (isRound ? Math.PI * (cDim + hw) : (2 * (cDim + cDepth) + Math.PI * hw)), 15);
+    var surfVal = optNum(raw.surfaceCm2);
+    var surfCm2 = Math.max(isFinite(surfVal) && surfVal > 0 ? surfVal : (2 * (outerL * outerW + outerL * outerH + outerW * outerH) / 100), 8);
+    var massVal = optNum(raw.massG);
+    var massG = Math.max(isFinite(massVal) && massVal > 0 ? massVal : (ve * 4.8e-3), 5);
+    var costVal = optNum(raw.unitCostCny);
+    var cost = Math.max(isFinite(costVal) && costVal > 0 ? costVal : (3.5 + massG * 0.085), 2);
 
     var id = raw.id && isCustomCore(raw.id) ? raw.id : ('cust_core_' + Date.now());
     var coreObj = {

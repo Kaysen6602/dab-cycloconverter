@@ -199,6 +199,9 @@
     if ($('bb-btn-del-qh')) {
       $('bb-btn-del-qh').classList.toggle('hidden', !BBPresets.isCustomDevice(state.params.qhDevId));
     }
+    if ($('bb-btn-del-ql')) {
+      $('bb-btn-del-ql').classList.toggle('hidden', !BBPresets.isCustomDevice(state.params.qlDevId));
+    }
   }
 
   function populateSwitchPills() {
@@ -372,6 +375,7 @@
     if ($('bb-sel-qh')) $('bb-sel-qh').value = p.qhDevId;
     if ($('bb-sel-ql')) $('bb-sel-ql').value = p.qlDevId;
     if ($('bb-btn-del-qh')) $('bb-btn-del-qh').classList.toggle('hidden', !BBPresets.isCustomDevice(p.qhDevId));
+    if ($('bb-btn-del-ql')) $('bb-btn-del-ql').classList.toggle('hidden', !BBPresets.isCustomDevice(p.qlDevId));
 
     setVal('bb-num-npar-h', p.nParH);
     setVal('bb-num-npar-l', p.nParL);
@@ -388,8 +392,12 @@
     setVal('bb-num-ql-vds', p.qlDev.vdsMax.toFixed(0));
     setVal('bb-num-ql-rds', (p.qlDev.rds25 * 1e3).toFixed(2));
     setVal('bb-num-ql-coss', (p.qlDev.coss * 1e12).toFixed(0));
+    setVal('bb-num-ql-tr', (p.qlDev.tr * 1e9).toFixed(1));
+    setVal('bb-num-ql-tf', (p.qlDev.tf * 1e9).toFixed(1));
     setVal('bb-num-ql-qrr', (p.qlDev.qrr * 1e9).toFixed(0));
     setVal('bb-num-ql-qg', (p.qlDev.qg * 1e9).toFixed(0));
+    setVal('bb-num-ql-vf', p.qlDev.vf.toFixed(2));
+    setVal('bb-num-ql-vgs', p.qlDev.vgs.toFixed(1));
 
     if ($('bb-chk-nlzvs')) $('bb-chk-nlzvs').checked = p.useNonlinearZvs !== false;
     if ($('bb-therm-manual')) $('bb-therm-manual').classList.toggle('active', p.thermalMode !== 'coupled');
@@ -425,13 +433,9 @@
     var li = p.lineImp || BBPresets.DEFAULT_BB_LINE_IMP;
     p.lineImp = li;
     setVal('bb-num-rlv-pos', ((li.rLvPos || 0) * 1e3).toFixed(2));
-    setVal('bb-num-llv-pos', ((li.lLvPos || 0) * 1e6).toFixed(2));
     setVal('bb-num-rlv-neg', ((li.rLvNeg || 0) * 1e3).toFixed(2));
-    setVal('bb-num-llv-neg', ((li.lLvNeg || 0) * 1e6).toFixed(2));
     setVal('bb-num-rhv-pos', ((li.rHvPos || 0) * 1e3).toFixed(2));
-    setVal('bb-num-lhv-pos', ((li.lHvPos || 0) * 1e6).toFixed(2));
     setVal('bb-num-rhv-neg', ((li.rHvNeg || 0) * 1e3).toFixed(2));
-    setVal('bb-num-lhv-neg', ((li.lHvNeg || 0) * 1e6).toFixed(2));
 
     populateCoreModelSelect();
     syncCoreDropdowns();
@@ -443,14 +447,91 @@
     setVal('bb-num-stein-a', p.mag.alpha);
     setVal('bb-num-stein-b', p.mag.beta);
     setVal('bb-num-bsat', p.mag.bsat);
-    setVal('bb-sel-wire', p.mag.wireType);
+    setVal('bb-sel-wire', p.mag.wireType || 'flat');
     setVal('bb-num-tcu', p.mag.tcu);
-    setVal('bb-num-scu', p.mag.scu);
     setVal('bb-num-lcu', p.mag.lcu);
-    setVal('bb-num-dim', p.mag.dim);
-    setVal('bb-num-layers', p.mag.layers);
+    ensureWireFields(p.mag);
+    syncWireTypeUI();
 
     populateSwitchPills();
+  }
+
+  function ensureWireFields(mag) {
+    if (!mag) return;
+    if (typeof mag.flatThick !== 'number') mag.flatThick = 0.50;
+    if (typeof mag.flatWidth !== 'number') mag.flatWidth = 12.0;
+    if (typeof mag.flatNpar !== 'number') mag.flatNpar = 2;
+    if (typeof mag.litzD !== 'number') mag.litzD = 0.10;
+    if (typeof mag.litzStrands !== 'number') mag.litzStrands = 1500;
+    if (typeof mag.litzLayers !== 'number') mag.litzLayers = mag.layers || 1.5;
+    if (typeof mag.roundD !== 'number') mag.roundD = 1.60;
+    if (typeof mag.roundNpar !== 'number') mag.roundNpar = 6;
+    if (typeof mag.roundLayers !== 'number') mag.roundLayers = mag.layers || 1.5;
+    if (typeof mag.pcbOz !== 'number') mag.pcbOz = 4;
+    if (typeof mag.pcbWidth !== 'number') mag.pcbWidth = 14.0;
+    if (typeof mag.pcbLayers !== 'number') mag.pcbLayers = 6;
+  }
+
+  function applyWireParamsFromType(mag, doRecompute) {
+    ensureWireFields(mag);
+    var wt = mag.wireType || 'flat';
+    if (wt === 'flat') {
+      var h = Math.max(mag.flatThick, 0.05);
+      var w = Math.max(mag.flatWidth, 0.5);
+      var np = Math.max(Math.round(mag.flatNpar), 1);
+      mag.scu = h * w * np;
+      mag.dim = h;
+      mag.layers = Math.max(mag.layers || 1.5, 0.5);
+    } else if (wt === 'litz') {
+      var ds = Math.max(mag.litzD, 0.03);
+      var ns = Math.max(Math.round(mag.litzStrands), 1);
+      mag.scu = ns * Math.PI * ds * ds * 0.25;
+      mag.dim = ds;
+      mag.layers = Math.max(mag.litzLayers || 1.5, 0.5);
+    } else if (wt === 'round') {
+      var dr = Math.max(mag.roundD, 0.1);
+      var nr = Math.max(Math.round(mag.roundNpar), 1);
+      mag.scu = nr * Math.PI * dr * dr * 0.25;
+      mag.dim = dr;
+      mag.layers = Math.max(mag.roundLayers || 1.5, 0.5);
+    } else if (wt === 'pcb') {
+      var oz = Math.max(mag.pcbOz, 0.5);
+      var wp = Math.max(mag.pcbWidth, 1.0);
+      var nlp = Math.max(Math.round(mag.pcbLayers), 1);
+      var tMm = oz * 0.035;
+      mag.scu = tMm * wp * nlp;
+      mag.dim = tMm;
+      mag.layers = nlp;
+    }
+    if ($('bb-wire-scu-readout')) $('bb-wire-scu-readout').textContent = (mag.scu || 0).toFixed(2) + ' mm²';
+    if (doRecompute) recomputeAll();
+  }
+
+  function syncWireTypeUI() {
+    var m = state.params && state.params.mag;
+    if (!m) return;
+    ensureWireFields(m);
+    var wt = m.wireType || 'flat';
+    var setV = function (id, val) { var el = $(id); if (el) el.value = val; };
+    setV('bb-num-flat-h', m.flatThick);
+    setV('bb-num-flat-w', m.flatWidth);
+    setV('bb-num-flat-np', m.flatNpar);
+    setV('bb-num-flat-layers', m.layers);
+    setV('bb-num-litz-d', m.litzD);
+    setV('bb-num-litz-n', m.litzStrands);
+    setV('bb-num-litz-layers', m.litzLayers);
+    setV('bb-num-round-d', m.roundD);
+    setV('bb-num-round-np', m.roundNpar);
+    setV('bb-num-round-layers', m.roundLayers);
+    setV('bb-num-pcb-oz', m.pcbOz);
+    setV('bb-num-pcb-w', m.pcbWidth);
+    setV('bb-num-pcb-layers', m.pcbLayers);
+
+    ['flat', 'litz', 'round', 'pcb'].forEach(function (k) {
+      var pane = $('bb-wire-pane-' + k);
+      if (pane) pane.classList.toggle('hidden', k !== wt);
+    });
+    applyWireParamsFromType(m, false);
   }
 
   function recomputeAll() {
@@ -1065,8 +1146,12 @@
     bindDevField('bb-num-ql-vds', 'ql', 'vdsMax', 1);
     bindDevField('bb-num-ql-rds', 'ql', 'rds25', 1e-3);
     bindDevField('bb-num-ql-coss', 'ql', 'coss', 1e-12);
+    bindDevField('bb-num-ql-tr', 'ql', 'tr', 1e-9);
+    bindDevField('bb-num-ql-tf', 'ql', 'tf', 1e-9);
     bindDevField('bb-num-ql-qrr', 'ql', 'qrr', 1e-9);
     bindDevField('bb-num-ql-qg', 'ql', 'qg', 1e-9);
+    bindDevField('bb-num-ql-vf', 'ql', 'vf', 1);
+    bindDevField('bb-num-ql-vgs', 'ql', 'vgs', 1);
 
     // Save / delete custom MOSFET & PDF dropzone
     if ($('bb-btn-save-qh')) {
@@ -1098,6 +1183,39 @@
         if (BBPresets.deleteCustomDevice(state.params.qhDevId)) {
           populateDeviceSelects();
           applyDeviceById('tolt_100_1m4');
+        }
+      });
+    }
+    if ($('bb-btn-save-ql')) {
+      $('bb-btn-save-ql').addEventListener('click', function () {
+        var res = {
+          device: BBPresets.cloneObj(state.params.qlDev),
+          fieldHits: { vdsMax: true, rds25: true, tr: true, tf: true, coss: true, qrr: true, qg: true, vf: true },
+          engineUsed: '手动参数核对 (QL)'
+        };
+        if (DABCyclo.DABApp && DABCyclo.DABApp.openMosImportModal) {
+          DABCyclo.DABApp.openMosImportModal('bb', '自定义下管 QL MOS', res, function (base) {
+            var saved = BBPresets.saveCustomDevice(base);
+            populateDeviceSelects();
+            state.params.qlDevId = saved.id;
+            state.params.qlDev = BBPresets.cloneObj(saved);
+            state.params.rthJhsL = saved.rthJhs || 0.60;
+            syncInputsFromParams();
+            recomputeAll();
+          });
+        }
+      });
+    }
+    if ($('bb-btn-del-ql')) {
+      $('bb-btn-del-ql').addEventListener('click', function () {
+        if (BBPresets.deleteCustomDevice(state.params.qlDevId)) {
+          populateDeviceSelects();
+          var fallback = BBPresets.getDevice('tolt_100_1m4');
+          state.params.qlDevId = fallback.id;
+          state.params.qlDev = BBPresets.cloneObj(fallback);
+          state.params.rthJhsL = fallback.rthJhs || 0.45;
+          syncInputsFromParams();
+          recomputeAll();
         }
       });
     }
@@ -1180,15 +1298,11 @@
     bindDevField('bb-num-rbus-l', 'cap', 'rBusL', 1e-3);
     bindDevField('bb-num-rbus-h', 'cap', 'rBusH', 1e-3);
 
-    // Line impedances (LV+/-, HV+/- between ports and electrolytic capacitors)
+    // Line resistances (LV+/-, HV+/- between ports and electrolytic capacitors)
     bindDevField('bb-num-rlv-pos', 'lineImp', 'rLvPos', 1e-3);
-    bindDevField('bb-num-llv-pos', 'lineImp', 'lLvPos', 1e-6);
     bindDevField('bb-num-rlv-neg', 'lineImp', 'rLvNeg', 1e-3);
-    bindDevField('bb-num-llv-neg', 'lineImp', 'lLvNeg', 1e-6);
     bindDevField('bb-num-rhv-pos', 'lineImp', 'rHvPos', 1e-3);
-    bindDevField('bb-num-lhv-pos', 'lineImp', 'lHvPos', 1e-6);
     bindDevField('bb-num-rhv-neg', 'lineImp', 'rHvNeg', 1e-3);
-    bindDevField('bb-num-lhv-neg', 'lineImp', 'lHvNeg', 1e-6);
 
     // Inductor core model selector & custom core save/delete
     if ($('bb-sel-core-model')) {
@@ -1200,13 +1314,15 @@
       $('bb-btn-save-core-model').addEventListener('click', function () {
         var m = state.params.mag;
         var baseCore = DABCyclo.MagCatalog ? DABCyclo.MagCatalog.getCoreById(m.coreId || 'pq4040') : {};
-        var prefill = Object.assign({}, baseCore, {
+        var prefill = {
+          _minimal: true,
           name: (m.coreModelName || baseCore.name || '电感磁芯') + ' 自建',
+          shape: (baseCore.shape && baseCore.shape !== 'CUSTOM3D') ? baseCore.shape : 'OTHER',
           ae: Math.round(m.ae * 1e6),
           le: Number((m.le * 1e3).toFixed(1)),
           ve: Math.round(m.ve * 1e9),
           mlt: Math.round((m.mltMm || (m.lcu / Math.max(m.turns || 5, 1) * 1000)) || 84)
-        });
+        };
         if (DABCyclo.MagApp && DABCyclo.MagApp.openCustomCoreModal) {
           DABCyclo.MagApp.openCustomCoreModal(prefill, function (saved) {
             populateCoreModelSelect();
@@ -1289,12 +1405,39 @@
     bindDevField('bb-num-stein-a', 'mag', 'alpha', 1);
     bindDevField('bb-num-stein-b', 'mag', 'beta', 1);
     bindDevField('bb-num-bsat', 'mag', 'bsat', 1);
-    if ($('bb-sel-wire')) $('bb-sel-wire').addEventListener('change', function () { state.params.mag.wireType = this.value; recomputeAll(); });
+    if ($('bb-sel-wire')) {
+      $('bb-sel-wire').addEventListener('change', function () {
+        state.params.mag.wireType = this.value;
+        syncWireTypeUI();
+        recomputeAll();
+      });
+    }
     bindDevField('bb-num-tcu', 'mag', 'tcu', 1);
-    bindDevField('bb-num-scu', 'mag', 'scu', 1);
     bindDevField('bb-num-lcu', 'mag', 'lcu', 1);
-    bindDevField('bb-num-dim', 'mag', 'dim', 1);
-    bindDevField('bb-num-layers', 'mag', 'layers', 1);
+
+    function bindWireField(id, key, isInt) {
+      var el = $(id);
+      if (!el) return;
+      el.addEventListener('input', function () {
+        var v = isInt ? parseInt(el.value, 10) : parseFloat(el.value);
+        if (!isFinite(v) || v <= 0) return;
+        state.params.mag[key] = v;
+        applyWireParamsFromType(state.params.mag, true);
+      });
+    }
+    bindWireField('bb-num-flat-h', 'flatThick', false);
+    bindWireField('bb-num-flat-w', 'flatWidth', false);
+    bindWireField('bb-num-flat-np', 'flatNpar', true);
+    bindWireField('bb-num-flat-layers', 'layers', false);
+    bindWireField('bb-num-litz-d', 'litzD', false);
+    bindWireField('bb-num-litz-n', 'litzStrands', true);
+    bindWireField('bb-num-litz-layers', 'litzLayers', false);
+    bindWireField('bb-num-round-d', 'roundD', false);
+    bindWireField('bb-num-round-np', 'roundNpar', true);
+    bindWireField('bb-num-round-layers', 'roundLayers', false);
+    bindWireField('bb-num-pcb-oz', 'pcbOz', false);
+    bindWireField('bb-num-pcb-w', 'pcbWidth', false);
+    bindWireField('bb-num-pcb-layers', 'pcbLayers', true);
 
     // Topo size, scrubber & play
     if ($('bb-rng-topo-height')) $('bb-rng-topo-height').addEventListener('input', function () { applyTopoHeight(parseFloat(this.value), true); });
