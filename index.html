@@ -32,7 +32,9 @@
     <div class="header-actions">
       <span class="status-pill" id="op-status-pill">正常运行 · ZVS</span>
       <button class="btn-outline" id="btn-formulas" type="button">公式与模型</button>
-      <button class="btn-outline" id="btn-export" type="button">导出 JSON</button>
+      <button class="btn-outline" id="btn-export" type="button" title="将当前页面全部参数（含自建器件/磁芯/线路阻抗）保存为 JSON 文件">保存参数</button>
+      <button class="btn-outline" id="btn-import" type="button" title="导入之前保存的 JSON 参数文件并恢复全部设置">导入参数</button>
+      <input type="file" id="file-import-params" accept=".json,application/json" hidden>
       <button class="btn-outline" id="btn-theme" type="button">亮色/暗色</button>
     </div>
   </header>
@@ -1590,8 +1592,49 @@
         </div>
 
         <div class="param-group">
+          <div class="param-group-title">输入/输出线路阻抗 (端口 ↔ 电解电容，正/负极)</div>
+          <div class="mag-subbox">
+            <div class="mag-sub-title">低压侧线路阻抗 (VL 端口 ↔ CL)</div>
+            <div class="mag-grid-2">
+              <label class="mag-cell"><span>LV+ 电阻 R+ (mΩ)</span><input class="param-num" id="bb-num-rlv-pos" type="number" min="0" max="50" step="0.05" value="0.15"></label>
+              <label class="mag-cell"><span>LV+ 电感 L+ (µH)</span><input class="param-num" id="bb-num-llv-pos" type="number" min="0" max="20" step="0.05" value="0.20"></label>
+              <label class="mag-cell"><span>LV− 电阻 R− (mΩ)</span><input class="param-num" id="bb-num-rlv-neg" type="number" min="0" max="50" step="0.05" value="0.15"></label>
+              <label class="mag-cell"><span>LV− 电感 L− (µH)</span><input class="param-num" id="bb-num-llv-neg" type="number" min="0" max="20" step="0.05" value="0.20"></label>
+            </div>
+          </div>
+          <div class="mag-subbox">
+            <div class="mag-sub-title">高压侧线路阻抗 (CH ↔ VH 端口)</div>
+            <div class="mag-grid-2">
+              <label class="mag-cell"><span>HV+ 电阻 R+ (mΩ)</span><input class="param-num" id="bb-num-rhv-pos" type="number" min="0" max="50" step="0.05" value="0.25"></label>
+              <label class="mag-cell"><span>HV+ 电感 L+ (µH)</span><input class="param-num" id="bb-num-lhv-pos" type="number" min="0" max="20" step="0.05" value="0.30"></label>
+              <label class="mag-cell"><span>HV− 电阻 R− (mΩ)</span><input class="param-num" id="bb-num-rhv-neg" type="number" min="0" max="50" step="0.05" value="0.25"></label>
+              <label class="mag-cell"><span>HV− 电感 L− (µH)</span><input class="param-num" id="bb-num-lhv-neg" type="number" min="0" max="20" step="0.05" value="0.30"></label>
+            </div>
+          </div>
+          <div class="readout-grid" style="margin-top:6px;">
+            <div class="mini-stat">
+              <span>LV 压降 / 损耗</span>
+              <strong id="bb-stat-line-l">0.06V · 13.0W</strong>
+            </div>
+            <div class="mini-stat">
+              <span>HV 压降 / 损耗</span>
+              <strong id="bb-stat-line-h">0.04V · 3.2W</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="param-group">
           <div class="param-group-title">储能电感 Lk 磁芯与绕组 (铁损 iGSE + 铜损 Dowell)</div>
           <div class="mag-subbox">
+            <div style="margin-bottom:6px;">
+              <label class="mag-cell"><span>磁芯型号 (内置标准库 / 自建保存型号)</span>
+                <select class="param-select" id="bb-sel-core-model"></select>
+              </label>
+              <div class="core-actions-row" style="margin-top:5px;">
+                <button type="button" class="btn-mini" id="bb-btn-save-core-model">+ 保存自建型号</button>
+                <button type="button" class="btn-mini hidden" id="bb-btn-del-core-model">删除自建型号</button>
+              </div>
+            </div>
             <div class="core-select-grid">
               <label class="mag-cell"><span>材料类型</span><select class="param-select" id="bb-sel-core-cat"></select></label>
               <label class="mag-cell"><span>生产厂家</span><select class="param-select" id="bb-sel-core-vendor"></select></label>
@@ -1673,7 +1716,7 @@
             <span>W</span>
           </div>
         </div>
-        <span class="bb-sense-pill" id="bb-shunt-pill">0.3mΩ 采样 · Vs=15.6mV</span>
+        <span class="bb-sense-pill" id="bb-shunt-pill">采样 · Vs=15.6mV</span>
       </section>
 
       <!-- 6 KPI Cards -->
@@ -1704,7 +1747,7 @@
           <div class="kpi-sub" id="bb-kpi-zvs-sub">死区 td=60ns · 占空比 D=38.4%</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">0.3mΩ 采样信号与最高结温</div>
+          <div class="kpi-label">采样电阻信号与最高结温</div>
           <div class="kpi-value" id="bb-kpi-sense">15.6 mV</div>
           <div class="kpi-sub" id="bb-kpi-sense-sub">Pshunt=3.3W · Tj,max=85°C</div>
         </div>
@@ -1713,7 +1756,7 @@
       <!-- Interactive Topology Card -->
       <section class="card">
         <div class="card-header">
-          <h2 class="card-title">多相交错双向 Buck / Boost 主拓扑、0.3mΩ采样与实时导通路径</h2>
+          <h2 class="card-title">多相交错双向 Buck / Boost 主拓扑、线路阻抗、电感电流采样与实时导通路径</h2>
           <div class="card-controls">
             <div class="topo-size-ctrl">
               <span>拓扑高度</span>
@@ -1755,7 +1798,7 @@
       <!-- Waveforms & PWM Timeline -->
       <section class="card">
         <div class="card-header">
-          <h2 class="card-title">多相电感电流、0.3mΩ采样、电解电容纹波与开关波形 (2Ts)</h2>
+          <h2 class="card-title">多相电感电流、电感电流采样、电解电容纹波与开关波形 (2Ts)</h2>
           <div class="card-controls">
             <div class="tab-bar">
               <button class="tab-btn active" data-bb-wave-tab="hf" type="button">多相波形与 PWM 时序</button>
@@ -1811,6 +1854,17 @@
         </div>
       </section>
 
+      <!-- Standalone Piecewise Inductor Current Expression Card -->
+      <section class="card" id="bb-il-expr-card">
+        <div class="card-header">
+          <h2 class="card-title">单相电感电流分段解析表达式 iL1(t)（单个开关周期，其余周期重复）</h2>
+          <div class="card-controls">
+            <button class="btn-outline" id="bb-btn-copy-il-expr" type="button">复制表达式</button>
+          </div>
+        </div>
+        <div id="bb-il-expr-box"></div>
+      </section>
+
       <!-- Losses Breakdown & Strategy Comparison -->
       <section class="card">
         <div class="card-header">
@@ -1853,10 +1907,11 @@
 
         <div class="loss-cat-strip" id="bb-loss-cat-strip"></div>
         <div class="diag-stress-strip" id="bb-diag-stress-strip"></div>
+        <div id="bb-loss-total-formula" class="bb-total-formula-box"></div>
 
         <div class="loss-section-head">
-          <h3 class="sub-section-title" style="margin:0;">① MOSFET 半桥损耗明细 (点击行展开计算公式)</h3>
-          <button class="btn-outline" id="bb-btn-toggle-exp" type="button">展开全部计算过程</button>
+          <h3 class="sub-section-title" style="margin:0;">① MOSFET 半桥损耗明细 (已默认展开全部公式，点击行可折叠/展开)</h3>
+          <button class="btn-outline" id="bb-btn-toggle-exp" type="button">收起全部计算过程</button>
         </div>
         <div class="table-scroll">
           <table class="data-table">
@@ -1895,7 +1950,7 @@
           </table>
         </div>
 
-        <h3 class="sub-section-title">③ 0.3mΩ 采样电阻、输入/输出电解电容与母排损耗</h3>
+        <h3 class="sub-section-title">③ 采样电阻、输入/输出电解电容、线路阻抗与母排损耗</h3>
         <div class="table-scroll">
           <table class="data-table">
             <thead>
@@ -2920,15 +2975,18 @@ K_cancel(D, N) = ΔIL,tot / ΔIL,ph = [(N·D − ⌊N·D⌋)·(1 − (N·D − �
         </p>
       </div>
       <div class="formula-block">
-        <h4>2. L–Coss(V) 非线性死区谐振与 TCM 软开关 (ZVS) 边界</h4>
-        <div class="formula-code">Transition A (QL关→QH开): 需 iL(toff,L) = Imax &gt; 0 ；Transition B (QH关→QL开): 需 −iL(toff,H) = −Imin &gt; 0
-TCM 变频律: fs,TCM = VL·(1 − DH) / [2·L·(|IL,ph| + Irev,min + Imargin)]</div>
+        <h4>2. L–Coss(V) 死区谐振与体二极管钳位 (严格满足 L·diL/dt = vL)</h4>
+        <div class="formula-code">QH 体二极管导通: vSW = VCH + Vf,H  ⇒  vL = VCL − VCH − Vf,H &lt; 0  ⇒  diL/dt &lt; 0 (iL 立即下降)
+QL 体二极管导通: vSW = −Vf,L       ⇒  vL = VCL + Vf,L &gt; 0         ⇒  diL/dt &gt; 0 (iL 升高 / Buck |iL| 立即下降)
+TCM 变频律: fs,TCM = VCL·(1 − D) / [2·L·(|IL,ph| + Irev,min + Imargin)]</div>
       </div>
       <div class="formula-block">
-        <h4>3. 0.3 mΩ 电感电流采样、电解电容与磁件损耗</h4>
-        <div class="formula-code">Pshunt = Nact · IL,ph,rms² · Rshunt (Rshunt = 0.3 mΩ, 位于电感后方 VL 侧低 dv/dt 节点)
-Pcap = ICL,rms² · (ESR_L / N_CL) + ICH,rms² · (ESR_H / N_CH)
-PL = Nact · [Pcore(iGSE, DC偏置+ΔB) + Pcu(DC + Dowell交流谐波)]</div>
+        <h4>3. MOSFET 全项损耗、电感电流采样、线路阻抗与磁件损耗</h4>
+        <div class="formula-code">Rds,eq(Tj) = Rds25·[1 + αT·(Tj − 25)] / Npar ,   Pcond,ph = Ich,rms² × Rds,eq(Tj)
+Pon,ph = 0.5·Vrem·Ion·tr·fs + Npar·Eoss(Vrem)·fs + (Npar·Qrr)·k·Vrem·fs
+Poff,ph = 0.5·Vbus·Ioff·tf·fs·0.28 ,   Pdiode,ph = (Vf·Id + Rd,eq·Id²)·(t_in + t_out)·fs ,   Pgate,ph = Npar·Qg·Vgs·fs
+Pshunt = Nact · IL,ph,rms² · (Runit / Npar) ,   Pline = Iport,L,rms²·(R_LV+ + R_LV−) + Iport,H,rms²·(R_HV+ + R_HV−)
+Pcap = ICL,rms² · (ESR_L / N_CL) + ICH,rms² · (ESR_H / N_CH) ,   PL = Nact · [Pcore(iGSE) + Pcu(DC + Dowell)]</div>
       </div>
       <div class="formula-block">
         <h4>4. 最优效率控制 (OPT_EFF)</h4>
@@ -3111,7 +3169,10 @@ min Ptot (效率最优)   vs   min BOM_Cost (成本最优)   vs   Pareto Knee (�
     </div>
   </div>
 
+  <div id="app-toast" class="app-toast hidden"></div>
+
   <script src="js/presets.js"></script>
+  <script src="js/mag-catalog.js"></script>
   <script src="js/vendor/pdf.min.js"></script>
   <script src="js/vendor/pdf.worker.min.js"></script>
   <script src="js/datasheet-parser.js"></script>
@@ -3131,7 +3192,6 @@ min Ptot (效率最优)   vs   min BOM_Cost (成本最优)   vs   Pareto Knee (�
   <script src="js/sys-optimizer.js"></script>
   <script src="js/sys-visuals.js"></script>
   <script src="js/sys-app.js"></script>
-  <script src="js/mag-catalog.js"></script>
   <script src="js/mag-mesh.js"></script>
   <script src="js/mag-physics.js"></script>
   <script src="js/mag-3d.js"></script>

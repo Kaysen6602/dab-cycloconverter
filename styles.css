@@ -2499,3 +2499,198 @@ tr.sweep-best-row {
   height: 260px;
   display: block;
 }
+
+/* Line Impedance SVG Symbols (Buck/Boost Topology) */
+.bb-z-box {
+  fill: rgba(15, 23, 42, 0.55);
+  stroke: rgba(56, 189, 248, 0.38);
+  stroke-width: 1;
+}
+
+[data-theme="light"] .bb-z-box {
+  fill: rgba(241, 245, 249, 0.9);
+  stroke: rgba(2, 132, 199, 0.35);
+}
+
+.bb-z-coil {
+  fill: none;
+  stroke: #38bdf8;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+
+.bb-z-title {
+  fill: #38bdf8;
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+[data-theme="light"] .bb-z-title {
+  fill: #0284c7;
+}
+
+.bb-z-val {
+  fill: var(--text-muted);
+  font-size: 9px;
+  font-family: var(--font-mono);
+}
+
+/* Preserve line breaks inside formula cards */
+.calc-formula {
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+
+/* Standalone Total Loss & Efficiency Formula Box */
+.bb-total-formula-box {
+  background: var(--bg-inset);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--accent);
+  border-radius: 7px;
+  padding: 9px 12px;
+  margin-bottom: 12px;
+}
+
+.bb-tf-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--accent);
+  margin-bottom: 5px;
+}
+
+/* Standalone Piecewise Inductor Current Expression Card */
+.bb-il-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 11.5px;
+  color: var(--text-main);
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 10px;
+  margin-bottom: 6px;
+  font-family: var(--font-mono);
+}
+
+.bb-il-dir-note {
+  font-size: 11.5px;
+  color: var(--amber);
+  margin-bottom: 9px;
+}
+
+.bb-il-expr-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  gap: 8px;
+}
+
+.bb-il-seg-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--emerald);
+  border-radius: 7px;
+  padding: 8px 10px;
+}
+
+.bb-il-seg-card.deadtime {
+  border-left-color: #f97316;
+  background: rgba(249, 115, 22, 0.06);
+}
+
+.bb-il-seg-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-strong);
+  margin-bottom: 4px;
+}
+
+.bb-seg-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.16);
+  color: var(--emerald);
+  white-space: nowrap;
+}
+
+.bb-seg-badge.dt {
+  background: rgba(249, 115, 22, 0.18);
+  color: #fb923c;
+}
+
+.bb-il-seg-range {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  margin-bottom: 5px;
+}
+
+.bb-il-seg-eq {
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 6px 8px;
+  font-family: var(--font-mono);
+  font-size: 11.2px;
+  line-height: 1.5;
+  margin-bottom: 4px;
+}
+
+.bb-il-seg-eq .sym {
+  color: var(--text-muted);
+}
+
+.bb-il-seg-eq .num {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.bb-il-seg-eq .mag {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.bb-il-seg-eq .mag em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+.bb-il-seg-foot {
+  font-size: 10.8px;
+  color: var(--text-muted);
+}
+
+/* Global Toast Notification */
+.app-toast {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 9999;
+  padding: 9px 14px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  border: 1px solid rgba(16, 185, 129, 0.55);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.app-toast.error {
+  border-color: rgba(239, 68, 68, 0.7);
+  color: #fecaca;
+}
+
+[data-theme="light"] .app-toast {
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+}

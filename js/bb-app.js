@@ -20,7 +20,7 @@
   var BB_BRAND = {
     badge: 'B/B',
     title: '双向多相交错并联 Buck / Boost 波形与损耗分析平台',
-    sub: '2~4路交错 · 19.2V↔50V 4kW · 多耐压/多封装 MOS 选型 · 0.3mΩ电感后采样 · CCM / TCM / 最优效率'
+    sub: '2~4路交错 · 19.2V↔50V 4kW · 多耐压/多封装 MOS 选型 · 线路阻抗 · 电感磁芯库 · CCM / TCM / 最优效率'
   };
 
   var SYS_BRAND = {
@@ -53,7 +53,7 @@
     devHoverTau: null,
     rippleHoverD: null,
     loadHoverIdx: null,
-    allExpOpen: false
+    allExpOpen: true
   };
 
   function $(id) {
@@ -217,6 +217,63 @@
     }).join('');
   }
 
+  function populateCoreModelSelect() {
+    var sel = $('bb-sel-core-model');
+    if (!sel || !DABCyclo.MagCatalog) return;
+    var groups = {
+      PQ: { label: 'PQ 罐形圆芯', items: [] },
+      EE: { label: 'EE 矩形中柱', items: [] },
+      ETD: { label: 'ETD 圆形中柱', items: [] },
+      RM: { label: 'RM 紧凑屏蔽芯', items: [] },
+      PLANAR: { label: '扁平 Planar E', items: [] },
+      TOROID: { label: '环形磁芯 Toroid', items: [] },
+      CUSTOM: { label: '★ 自建保存型号', items: [] }
+    };
+    var all = DABCyclo.MagCatalog.getAllCores();
+    for (var i = 0; i < all.length; i++) {
+      var c = all[i];
+      var key = c.isCustom ? 'CUSTOM' : (groups[c.shape] ? c.shape : 'CUSTOM');
+      groups[key].items.push(c);
+    }
+    var html = Object.keys(groups).filter(function (k) { return groups[k].items.length > 0; }).map(function (k) {
+      return '<optgroup label="' + groups[k].label + '">' + groups[k].items.map(function (c) {
+        return '<option value="' + c.id + '">' + c.name + ' (Ae=' + c.ae + 'mm² / Ve=' + (c.ve / 1000).toFixed(1) + 'cm³)</option>';
+      }).join('') + '</optgroup>';
+    }).join('');
+    sel.innerHTML = html;
+    if (state.params && state.params.mag) {
+      var cid = state.params.mag.coreId || 'pq4040';
+      sel.value = cid;
+      if (!sel.value && all.length) sel.value = all[0].id;
+      if ($('bb-btn-del-core-model')) {
+        $('bb-btn-del-core-model').classList.toggle('hidden', !DABCyclo.MagCatalog.isCustomCore(sel.value));
+      }
+    }
+  }
+
+  function applyCoreModelById(coreId, recompute) {
+    if (!DABCyclo.MagCatalog || !state.params || !state.params.mag) return;
+    var c = DABCyclo.MagCatalog.getCoreById(coreId);
+    if (!c) return;
+    var m = state.params.mag;
+    m.coreId = c.id;
+    m.coreModelName = c.name;
+    m.mltMm = c.mlt || 84;
+    m.ae = c.ae * 1e-6;
+    m.ve = c.ve * 1e-9;
+    m.le = c.le * 1e-3;
+    m.lcu = Number(((m.turns || 5) * (m.mltMm / 1000)).toFixed(3));
+    if ($('bb-sel-core-model')) $('bb-sel-core-model').value = c.id;
+    if ($('bb-num-ae')) $('bb-num-ae').value = c.ae.toFixed(0);
+    if ($('bb-num-ve')) $('bb-num-ve').value = Math.round(c.ve);
+    if ($('bb-num-le')) $('bb-num-le').value = c.le.toFixed(1);
+    if ($('bb-num-lcu')) $('bb-num-lcu').value = m.lcu.toFixed(3);
+    if ($('bb-btn-del-core-model')) {
+      $('bb-btn-del-core-model').classList.toggle('hidden', !DABCyclo.MagCatalog.isCustomCore(c.id));
+    }
+    if (recompute) recomputeAll();
+  }
+
   function syncCoreDropdowns() {
     var m = state.params.mag;
     var catSel = $('bb-sel-core-cat');
@@ -365,6 +422,18 @@
     setVal('bb-num-rbus-l', (p.cap.rBusL * 1e3).toFixed(2));
     setVal('bb-num-rbus-h', (p.cap.rBusH * 1e3).toFixed(2));
 
+    var li = p.lineImp || BBPresets.DEFAULT_BB_LINE_IMP;
+    p.lineImp = li;
+    setVal('bb-num-rlv-pos', ((li.rLvPos || 0) * 1e3).toFixed(2));
+    setVal('bb-num-llv-pos', ((li.lLvPos || 0) * 1e6).toFixed(2));
+    setVal('bb-num-rlv-neg', ((li.rLvNeg || 0) * 1e3).toFixed(2));
+    setVal('bb-num-llv-neg', ((li.lLvNeg || 0) * 1e6).toFixed(2));
+    setVal('bb-num-rhv-pos', ((li.rHvPos || 0) * 1e3).toFixed(2));
+    setVal('bb-num-lhv-pos', ((li.lHvPos || 0) * 1e6).toFixed(2));
+    setVal('bb-num-rhv-neg', ((li.rHvNeg || 0) * 1e3).toFixed(2));
+    setVal('bb-num-lhv-neg', ((li.lHvNeg || 0) * 1e6).toFixed(2));
+
+    populateCoreModelSelect();
     syncCoreDropdowns();
     setVal('bb-num-ae', (p.mag.ae * 1e6).toFixed(0));
     setVal('bb-num-ve', (p.mag.ve * 1e9).toFixed(0));
@@ -403,6 +472,8 @@
     if ($('bb-stat-ih')) $('bb-stat-ih').textContent = (cyc.iHTotDc >= 0 ? '+' : '') + cyc.iHTotDc.toFixed(1) + ' A';
     if ($('bb-stat-vsense-dc')) $('bb-stat-vsense-dc').textContent = (cyc.rShunt * 1e3).toFixed(2) + 'mΩ · ' + los.vSenseAvgMv.toFixed(1) + 'mV';
     if ($('bb-stat-pshunt')) $('bb-stat-pshunt').textContent = los.pShuntTot.toFixed(2) + ' W';
+    if ($('bb-stat-line-l')) $('bb-stat-line-l').textContent = Math.abs(cyc.vDropLineL || 0).toFixed(2) + 'V · ' + (los.pLineL || 0).toFixed(1) + 'W';
+    if ($('bb-stat-line-h')) $('bb-stat-line-h').textContent = Math.abs(cyc.vDropLineH || 0).toFixed(2) + 'V · ' + (los.pLineH || 0).toFixed(1) + 'W';
     if ($('bb-shunt-pill')) $('bb-shunt-pill').textContent = (cyc.rShunt * 1e3).toFixed(2) + 'mΩ 采样 · Vs=' + los.vSenseAvgMv.toFixed(1) + 'mV (' + los.pShuntTot.toFixed(2) + 'W)';
     if ($('bb-badge-ind-cu')) $('bb-badge-ind-cu').textContent = 'Rdc=' + (los.copperPh.rdc * 1e3).toFixed(2) + 'mΩ · FR=' + los.copperPh.frEff.toFixed(2);
 
@@ -519,6 +590,7 @@
     BBLosses.renderDonutChart($('bb-canvas-loss-donut'), state.sol);
     BBLosses.renderMechanismChart($('bb-canvas-loss-mech'), state.sol);
     BBLosses.renderTables(state.sol, state.params);
+    if (BBLosses.renderInductorExpr) BBLosses.renderInductorExpr(state.sol, state.params);
   }
 
   function setWaveTab(tab) {
@@ -637,10 +709,26 @@
 
   function exportJson() {
     if (!state.sol) return;
+    var customCores = [];
+    if (DABCyclo.MagCatalog && DABCyclo.MagCatalog.getAllCores) {
+      var allCores = DABCyclo.MagCatalog.getAllCores();
+      for (var i = 0; i < allCores.length; i++) {
+        if (allCores[i].isCustom) customCores.push(allCores[i]);
+      }
+    }
     var payload = {
+      schemaVersion: 2,
       branch: 'bidirectional_interleaved_buck_boost',
       timestamp: new Date().toISOString(),
       params: state.params,
+      customDevices: BBPresets.getCustomDevicesList ? BBPresets.getCustomDevicesList() : [],
+      customCores: customCores,
+      uiState: {
+        topoHeight: state.topoHeight,
+        activeWaveTab: state.activeWaveTab,
+        selectedSwitch: state.selectedSwitch,
+        tauCursor: state.tauCursor
+      },
       summary: {
         mode: state.sol.cycle.mode,
         ctrlMode: state.sol.ctrlMode,
@@ -649,9 +737,12 @@
         nActive: state.sol.cycle.nActive,
         fsHz: state.sol.cycle.fs,
         dutyH: state.sol.cycle.dutyH,
+        vCapL: state.sol.cycle.vCapL,
+        vCapH: state.sol.cycle.vCapH,
         efficiencyPct: state.sol.losses.efficiency,
         totalLossW: state.sol.losses.totalLoss,
         shuntLossW: state.sol.losses.pShuntTot,
+        lineLossW: state.sol.losses.pLineTot,
         kCancel: state.sol.cycle.kCancel
       }
     };
@@ -659,9 +750,70 @@
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url;
-    a.download = 'buck-boost-' + state.params.mode + '-' + state.params.nPhases + 'ph-report.json';
+    a.download = 'buck-boost-' + state.params.mode + '-' + state.params.nPhases + 'ph-params.json';
     a.click();
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    if (DABCyclo.showToast) DABCyclo.showToast('已保存参数文件：' + a.download);
+  }
+
+  function importJson(data, fileName) {
+    if (!data || !data.params) {
+      if (DABCyclo.showToast) DABCyclo.showToast('导入失败：参数文件格式无效', true);
+      return false;
+    }
+    try {
+      // Restore custom MOSFET devices if embedded
+      if (Array.isArray(data.customDevices) && BBPresets.saveCustomDevice) {
+        for (var i = 0; i < data.customDevices.length; i++) {
+          BBPresets.saveCustomDevice(data.customDevices[i]);
+        }
+      }
+      // Restore custom inductor cores if embedded
+      if (Array.isArray(data.customCores) && DABCyclo.MagCatalog && DABCyclo.MagCatalog.saveCustomCore) {
+        for (var j = 0; j < data.customCores.length; j++) {
+          DABCyclo.MagCatalog.saveCustomCore(data.customCores[j]);
+        }
+        if (DABCyclo.MagApp && DABCyclo.MagApp.refreshCoreCatalog) DABCyclo.MagApp.refreshCoreCatalog();
+      }
+      // Deep merge onto clean default params so older exports stay compatible
+      var base = BBPresets.createParams(state.activePresetId);
+      var inc = BBPresets.cloneObj(data.params);
+      var merged = Object.assign({}, base, inc);
+      merged.mag = Object.assign({}, base.mag, inc.mag || {});
+      merged.cap = Object.assign({}, base.cap, inc.cap || {});
+      merged.lineImp = Object.assign({}, base.lineImp, inc.lineImp || {});
+      if (inc.qhDev) merged.qhDev = BBPresets.cloneObj(inc.qhDev);
+      if (inc.qlDev) merged.qlDev = BBPresets.cloneObj(inc.qlDev);
+      var unit = Math.max(merged.rShuntUnit || merged.rShunt || 0.0003, 1e-6);
+      var npar = Math.max(1, Math.min(6, Math.round(merged.rShuntNpar || 1)));
+      merged.rShuntUnit = unit;
+      merged.rShuntNpar = npar;
+      merged.rShunt = unit / npar;
+
+      state.params = merged;
+      state.loadData = null;
+      state.sweepData = null;
+      state.matrixData = null;
+      if (data.uiState) {
+        if (typeof data.uiState.topoHeight === 'number') state.topoHeight = data.uiState.topoHeight;
+        if (data.uiState.selectedSwitch) state.selectedSwitch = data.uiState.selectedSwitch;
+        if (typeof data.uiState.tauCursor === 'number') state.tauCursor = data.uiState.tauCursor;
+      }
+      populateDeviceSelects();
+      populateCoreModelSelect();
+      applyTopoHeight(state.topoHeight, false);
+      syncInputsFromParams();
+      if (DABCyclo.activeBranch !== 'buckboost') {
+        switchBranch('buckboost');
+      } else {
+        recomputeAll();
+      }
+      if (DABCyclo.showToast) DABCyclo.showToast('已导入 Buck/Boost 参数' + (fileName ? '：' + fileName : ''));
+      return true;
+    } catch (err) {
+      if (DABCyclo.showToast) DABCyclo.showToast('导入参数出错：' + err.message, true);
+      return false;
+    }
   }
 
   function bindNumRng(numId, rngId, prop, scale) {
@@ -1028,6 +1180,69 @@
     bindDevField('bb-num-rbus-l', 'cap', 'rBusL', 1e-3);
     bindDevField('bb-num-rbus-h', 'cap', 'rBusH', 1e-3);
 
+    // Line impedances (LV+/-, HV+/- between ports and electrolytic capacitors)
+    bindDevField('bb-num-rlv-pos', 'lineImp', 'rLvPos', 1e-3);
+    bindDevField('bb-num-llv-pos', 'lineImp', 'lLvPos', 1e-6);
+    bindDevField('bb-num-rlv-neg', 'lineImp', 'rLvNeg', 1e-3);
+    bindDevField('bb-num-llv-neg', 'lineImp', 'lLvNeg', 1e-6);
+    bindDevField('bb-num-rhv-pos', 'lineImp', 'rHvPos', 1e-3);
+    bindDevField('bb-num-lhv-pos', 'lineImp', 'lHvPos', 1e-6);
+    bindDevField('bb-num-rhv-neg', 'lineImp', 'rHvNeg', 1e-3);
+    bindDevField('bb-num-lhv-neg', 'lineImp', 'lHvNeg', 1e-6);
+
+    // Inductor core model selector & custom core save/delete
+    if ($('bb-sel-core-model')) {
+      $('bb-sel-core-model').addEventListener('change', function () {
+        applyCoreModelById(this.value, true);
+      });
+    }
+    if ($('bb-btn-save-core-model')) {
+      $('bb-btn-save-core-model').addEventListener('click', function () {
+        var m = state.params.mag;
+        var baseCore = DABCyclo.MagCatalog ? DABCyclo.MagCatalog.getCoreById(m.coreId || 'pq4040') : {};
+        var prefill = Object.assign({}, baseCore, {
+          name: (m.coreModelName || baseCore.name || '电感磁芯') + ' 自建',
+          ae: Math.round(m.ae * 1e6),
+          le: Number((m.le * 1e3).toFixed(1)),
+          ve: Math.round(m.ve * 1e9),
+          mlt: Math.round((m.mltMm || (m.lcu / Math.max(m.turns || 5, 1) * 1000)) || 84)
+        });
+        if (DABCyclo.MagApp && DABCyclo.MagApp.openCustomCoreModal) {
+          DABCyclo.MagApp.openCustomCoreModal(prefill, function (saved) {
+            populateCoreModelSelect();
+            applyCoreModelById(saved.id, true);
+            if (DABCyclo.showToast) DABCyclo.showToast('已保存自建磁芯型号：' + saved.name);
+          });
+        }
+      });
+    }
+    if ($('bb-btn-del-core-model')) {
+      $('bb-btn-del-core-model').addEventListener('click', function () {
+        var cid = state.params.mag.coreId;
+        if (DABCyclo.MagCatalog && DABCyclo.MagCatalog.deleteCustomCore(cid)) {
+          populateCoreModelSelect();
+          applyCoreModelById('pq4040', true);
+          if (DABCyclo.MagApp && DABCyclo.MagApp.refreshCoreCatalog) DABCyclo.MagApp.refreshCoreCatalog();
+          if (DABCyclo.showToast) DABCyclo.showToast('已删除自建磁芯型号');
+        }
+      });
+    }
+
+    // Copy inductor piecewise expression button
+    if ($('bb-btn-copy-il-expr')) {
+      $('bb-btn-copy-il-expr').addEventListener('click', function () {
+        if (!BBLosses.getInductorExprPlainText) return;
+        var txt = BBLosses.getInductorExprPlainText(state.sol);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(function () {
+            if (DABCyclo.showToast) DABCyclo.showToast('已复制单周期电感电流分段表达式');
+          });
+        } else {
+          if (DABCyclo.showToast) DABCyclo.showToast('浏览器不支持自动复制，请手动选择文本', true);
+        }
+      });
+    }
+
     // Core cascading & magnetics
     if ($('bb-sel-core-cat')) {
       $('bb-sel-core-cat').addEventListener('change', function () {
@@ -1303,6 +1518,8 @@
       if (state.sweepData && state.activeAnaTab === 'sweep') BBAnalysis.renderSweepChart($('bb-canvas-sweep'), state.sweepData, null);
     },
     exportJson: exportJson,
+    importJson: importJson,
+    refreshCoreCatalog: populateCoreModelSelect,
     togglePlayHf: togglePlayHf
   };
 

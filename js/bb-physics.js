@@ -28,78 +28,124 @@
     };
   }
 
-  function integrateDeadTimeTransition(directionUp, vL, vH, L, td, iStart, cLegFn, useNonlinear, cLegLin) {
-    // directionUp = true:  vSW transitions 0 -> vH (QL off -> QH on), driven by +iStart (iL > 0)
-    // directionUp = false: vSW transitions vH -> 0 (QH off -> QL on), driven by +iStart (-iL > 0)
-    var steps = 24;
+  function integrateDeadTimeTransition(directionUp, vCapL, vCapH, L, td, iStart, cLegFn, useNonlinear, cLegLin, vfH, vfL) {
+    // directionUp = true:  vSW transitions 0 -> vCapH (QL off -> QH on), driven by +iStart (iL > 0)
+    // directionUp = false: vSW transitions vCapH -> 0 (QH off -> QL on), driven by +iStart (-iL > 0)
+    // Physical body-diode clamping voltages:
+    //   QH body diode ON: vSW = vCapH + VfH  => vL = vCapL - vCapH - VfH < 0  => diL/dt < 0
+    //   QL body diode ON: vSW = -VfL         => vL = vCapL + VfL > 0          => diL/dt > 0
+    var steps = 32;
     var dt = td / steps;
-    var v = directionUp ? 0 : vH;
+    var vClampHi = vCapH + Math.max(vfH || 0.85, 0.2);
+    var vClampLo = -Math.max(vfL || 0.85, 0.2);
+    var v = directionUp ? 0 : vCapH;
     // Maintain signed inductor current iCur in physical direction (VL -> SW)
-    var iCur = directionUp ? iStart : -iStart;
+    var iStartSigned = directionUp ? iStart : -iStart;
+    var iCur = iStartSigned;
     var clampedAt = null;
+    var tSlew = td;
     var clampTime = 0;
     var vTrace = [v];
+    var iTrace = [iCur];
 
     for (var s = 0; s < steps; s++) {
       var tElapsed = s * dt;
       if (clampedAt !== null) {
-        vTrace.push(clampedAt);
+        // CRITICAL: keep integrating inductor current using the clamped body-diode voltage!
+        var didtClamp = (vCapL - clampedAt) / L;
+        iCur = iCur + didtClamp * dt;
+        v = clampedAt;
+        vTrace.push(v);
+        iTrace.push(iCur);
         continue;
       }
-      var cEff = useNonlinear ? Math.max(cLegFn(v, vH), 1e-12) : Math.max(cLegLin, 1e-12);
+
+      var cEff = useNonlinear ? Math.max(cLegFn(v, vCapH), 1e-12) : Math.max(cLegLin, 1e-12);
       var iCap = directionUp ? iCur : -iCur;
       if (iCap <= 0 && s === 0) {
         // Immediate body diode clamping of the outgoing switch
-        clampedAt = directionUp ? 0 : vH;
+        clampedAt = directionUp ? vClampLo : vClampHi;
+        tSlew = 0;
         clampTime = td;
         v = clampedAt;
+        iCur = iCur + ((vCapL - clampedAt) / L) * dt;
         vTrace.push(v);
+        iTrace.push(iCur);
         continue;
       }
+
       var dvdt = iCur / cEff;
-      var didt = (vL - v) / L;
+      var didt = (vCapL - v) / L;
       var vNext = v + dvdt * dt + 0.5 * (didt / cEff) * dt * dt;
       var iNext = iCur + didt * dt;
 
       if (directionUp) {
-        if (vNext >= vH) {
-          var frac = (vH - v) / Math.max(vNext - v, 1e-9);
-          clampTime = td - (tElapsed + clamp(frac, 0, 1) * dt);
-          v = vH;
-          clampedAt = vH;
-        } else if (vNext <= 0 && iNext <= 0) {
-          v = 0;
-          clampedAt = 0;
+        if (vNext >= vClampHi) {
+          var frac = (vClampHi - v) / Math.max(vNext - v, 1e-9);
+          var fC = clamp(frac, 0, 1);
+          tSlew = tElapsed + fC * dt;
+          clampTime = td - tSlew;
+          // Exact current integration over partial slew + partial clamp
+          var iAtClamp = iCur + didt * (fC * dt);
+          var iAfterClamp = iAtClamp + ((vCapL - vClampHi) / L) * ((1 - fC) * dt);
+          v = vClampHi;
+          clampedAt = vClampHi;
+          iCur = iAfterClamp;
+        } else if (vNext <= vClampLo && iNext <= 0) {
+          var fracLo = (v - vClampLo) / Math.max(v - vNext, 1e-9);
+          var fLo = clamp(fracLo, 0, 1);
+          tSlew = tElapsed + fLo * dt;
           clampTime = 0;
+          var iAtLo = iCur + didt * (fLo * dt);
+          iCur = iAtLo + ((vCapL - vClampLo) / L) * ((1 - fLo) * dt);
+          v = vClampLo;
+          clampedAt = vClampLo;
         } else {
-          v = clamp(vNext, 0, vH);
+          v = clamp(vNext, vClampLo, vClampHi);
+          iCur = iNext;
         }
       } else {
-        if (vNext <= 0) {
-          var fracDn = (v - 0) / Math.max(v - vNext, 1e-9);
-          clampTime = td - (tElapsed + clamp(fracDn, 0, 1) * dt);
-          v = 0;
-          clampedAt = 0;
-        } else if (vNext >= vH && iNext >= 0) {
-          v = vH;
-          clampedAt = vH;
+        if (vNext <= vClampLo) {
+          var fracDn = (v - vClampLo) / Math.max(v - vNext, 1e-9);
+          var fDn = clamp(fracDn, 0, 1);
+          tSlew = tElapsed + fDn * dt;
+          clampTime = td - tSlew;
+          var iAtDn = iCur + didt * (fDn * dt);
+          var iAfterDn = iAtDn + ((vCapL - vClampLo) / L) * ((1 - fDn) * dt);
+          v = vClampLo;
+          clampedAt = vClampLo;
+          iCur = iAfterDn;
+        } else if (vNext >= vClampHi && iNext >= 0) {
+          var fracHi = (vClampHi - v) / Math.max(vNext - v, 1e-9);
+          var fHi = clamp(fracHi, 0, 1);
+          tSlew = tElapsed + fHi * dt;
           clampTime = 0;
+          var iAtHi = iCur + didt * (fHi * dt);
+          iCur = iAtHi + ((vCapL - vClampHi) / L) * ((1 - fHi) * dt);
+          v = vClampHi;
+          clampedAt = vClampHi;
         } else {
-          v = clamp(vNext, 0, vH);
+          v = clamp(vNext, vClampLo, vClampHi);
+          iCur = iNext;
         }
       }
-      iCur = iNext;
+
       vTrace.push(v);
+      iTrace.push(iCur);
     }
 
     var vEnd = v;
-    var vRem = directionUp ? Math.max(vH - vEnd, 0) : Math.max(vEnd, 0);
-    var zvsAchieved = (directionUp && clampedAt === vH) || (!directionUp && clampedAt === 0) || (vRem <= 0.03 * vH);
-    var status = zvsAchieved ? 'ZVS' : (vRem < 0.70 * vH ? 'PARTIAL_ZVS' : 'HARD');
+    var vRem = 0;
+    if (directionUp) {
+      vRem = (clampedAt === vClampHi) ? 0 : Math.max(vCapH - clamp(vEnd, 0, vCapH), 0);
+    } else {
+      vRem = (clampedAt === vClampLo) ? 0 : Math.max(clamp(vEnd, 0, vCapH), 0);
+    }
+    var zvsAchieved = (directionUp && clampedAt === vClampHi) || (!directionUp && clampedAt === vClampLo) || (vRem <= 0.03 * vCapH);
+    var status = zvsAchieved ? 'ZVS' : (vRem < 0.70 * vCapH ? 'PARTIAL_ZVS' : 'HARD');
 
-    // Complementary diode conducted only if outgoing switch diode clamped (iStart <= 0 or reversed back)
-    var compDiodeCond = (iStart <= 0) || (directionUp && clampedAt === 0) || (!directionUp && clampedAt === vH);
-    var tDiodeIncoming = ((directionUp && clampedAt === vH) || (!directionUp && clampedAt === 0)) ? Math.max(clampTime, 0) : 0;
+    var compDiodeCond = (iStart <= 0) || (directionUp && clampedAt === vClampLo) || (!directionUp && clampedAt === vClampHi);
+    var tDiodeIncoming = ((directionUp && clampedAt === vClampHi) || (!directionUp && clampedAt === vClampLo)) ? Math.max(clampTime, 0) : 0;
     var tDiodeOutgoing = (iStart <= 0) ? td : 0;
 
     return {
@@ -111,14 +157,20 @@
       compDiodeCond: compDiodeCond,
       tDiodeIncoming: tDiodeIncoming,
       tDiodeOutgoing: tDiodeOutgoing,
+      tSlew: tSlew,
+      clampedAt: clampedAt,
+      vClampHi: vClampHi,
+      vClampLo: vClampLo,
+      iStartSigned: iStartSigned,
       iEnd: iCur,
-      vTrace: vTrace
+      vTrace: vTrace,
+      iTrace: iTrace
     };
   }
 
-  function evaluateHalfBridgeZvs(params, effH, effL, iMax, iMin) {
-    var vL = params.vL;
-    var vH = params.vH;
+  function evaluateHalfBridgeZvs(params, effH, effL, iMax, iMin, vCapLArg, vCapHArg) {
+    var vL = (typeof vCapLArg === 'number') ? vCapLArg : params.vL;
+    var vH = (typeof vCapHArg === 'number') ? vCapHArg : params.vH;
     var L = Math.max(params.L, 1e-7);
     var td = Math.max(params.td, 5e-9);
     var useNL = params.useNonlinearZvs !== false;
@@ -140,20 +192,18 @@
     var zr = Math.sqrt(L / Math.max(cUsed, 1e-12));
 
     // Transition A: QL turns OFF at iMax -> vSW rises 0 -> vH -> QH turns ON (needs iMax > 0)
-    var transA = integrateDeadTimeTransition(true, vL, vH, L, td, iMax, cLegFn, useNL, cLegLin);
+    var transA = integrateDeadTimeTransition(true, vL, vH, L, td, iMax, cLegFn, useNL, cLegLin, effH.vf, effL.vf);
     // Transition B: QH turns OFF at iMin -> vSW falls vH -> 0 -> QL turns ON (needs -iMin > 0)
-    var transB = integrateDeadTimeTransition(false, vL, vH, L, td, -iMin, cLegFn, useNL, cLegLin);
+    var transB = integrateDeadTimeTransition(false, vL, vH, L, td, -iMin, cLegFn, useNL, cLegLin, effH.vf, effL.vf);
 
     var eIndH = 0.5 * L * Math.max(iMax, 0) * Math.max(iMax, 0);
     var eIndL = 0.5 * L * Math.max(-iMin, 0) * Math.max(-iMin, 0);
 
     // Analytical minimum reverse currents for full ZVS
-    // Boost (QL needs ZVS at iMin < 0): requires -iMin >= sqrt(max(0, vH*(2*vL - vH))) / Zr and td slew
     var iResMinL = (vH < 2 * vL) ? Math.sqrt(Math.max(0, vH * (2 * vL - vH))) / Math.max(zr, 1e-4) : 0;
     var iTdMinL = qReqTotal / Math.max(0.85 * td, 1e-9);
     var iRevMinL = Math.max(iResMinL, iTdMinL * 0.55);
 
-    // Buck (QH needs ZVS at iMax > 0): requires iMax >= sqrt(max(0, vH*(vH - 2*vL))) / Zr and td slew
     var iResMinH = (vH > 2 * vL) ? Math.sqrt(Math.max(0, vH * (vH - 2 * vL))) / Math.max(zr, 1e-4) : 0;
     var iTdMinH = qReqTotal / Math.max(0.85 * td, 1e-9);
     var iRevMinH = Math.max(iResMinH, iTdMinH * 0.55);
@@ -178,7 +228,12 @@
         compDiodeCond: transA.compDiodeCond,
         tDiodeIncoming: transA.tDiodeIncoming,
         tDiodeOutgoing: transB.tDiodeOutgoing,
-        vTrace: transA.vTrace
+        tSlew: transA.tSlew,
+        clampedAt: transA.clampedAt,
+        vClampHi: transA.vClampHi,
+        vClampLo: transA.vClampLo,
+        vTrace: transA.vTrace,
+        iTrace: transA.iTrace
       },
       ql: {
         iTurnOnDrv: -iMin,
@@ -191,7 +246,12 @@
         compDiodeCond: transB.compDiodeCond,
         tDiodeIncoming: transB.tDiodeIncoming,
         tDiodeOutgoing: transA.tDiodeOutgoing,
-        vTrace: transB.vTrace
+        tSlew: transB.tSlew,
+        clampedAt: transB.clampedAt,
+        vClampHi: transB.vClampHi,
+        vClampLo: transB.vClampLo,
+        vTrace: transB.vTrace,
+        iTrace: transB.iTrace
       }
     };
   }
@@ -231,6 +291,154 @@
     };
   }
 
+  function fmtSignedNum(v, dec) {
+    var s = Math.abs(v).toFixed(dec);
+    return (v >= 0 ? '+ ' : '− ') + s;
+  }
+
+  function avgArr(arr) {
+    if (!arr || !arr.length) return 0;
+    var sum = 0;
+    for (var i = 0; i < arr.length; i++) sum += arr[i];
+    return sum / arr.length;
+  }
+
+  function buildPiecewiseSegments(isBoost, vCapL, vCapH, L, Ts, td, dGateH, dGateL, zvs, iLProto, N) {
+    var segs = [];
+    var L_uH = L * 1e6;
+    var Ts_us = Ts * 1e6;
+    var td_us = td * 1e6;
+    var dtFrac = td / Ts;
+    var tOnL_us = dGateL * Ts_us;
+    var tOnH_us = dGateH * Ts_us;
+
+    function sampleAtUs(tUs) {
+      var frac = clamp(tUs / Ts_us, 0, 0.999999);
+      var fIdx = frac * N;
+      var i0 = Math.floor(fIdx) % N;
+      var i1 = (i0 + 1) % N;
+      var a = fIdx - Math.floor(fIdx);
+      return iLProto[i0] * (1 - a) + iLProto[i1] * a;
+    }
+
+    function pushSeg(stage, tag, t0Us, t1Us, vLVal, isDt, noteText) {
+      if (t1Us - t0Us < 1e-4) return;
+      var i0 = sampleAtUs(t0Us);
+      var i1 = sampleAtUs(t1Us);
+      var slope = vLVal / L_uH; // A/us
+      var slopeSign = slope >= 0 ? '+' : '−';
+      var t0Str = t0Us.toFixed(3);
+      var symSlope = Math.abs(vLVal - vCapL) < 0.05 ? 'VL / L'
+        : (Math.abs(vLVal - (vCapL - vCapH)) < 0.05 ? '(VL − VH) / L'
+          : (vLVal > 0 ? '(VL + Vf,L) / L' : '(VL − VH − Vf,H) / L'));
+      var numEq = 'iL1(t) = ' + i0.toFixed(2) + ' ' + slopeSign + ' ' + Math.abs(slope).toFixed(3) + '·(t − ' + t0Str + 'µs)';
+      var symEq = 'iL1(t) = iL1(' + t0Str + 'µs) + [' + symSlope + ']·(t − t0)';
+      var buckMagEq = '';
+      if (!isBoost) {
+        var m0 = -i0;
+        var mSlope = -slope;
+        buckMagEq = '|iL1(t)| = ' + m0.toFixed(2) + ' ' + (mSlope >= 0 ? '+' : '−') + ' ' + Math.abs(mSlope).toFixed(3) + '·(t − ' + t0Str + 'µs)';
+      }
+      segs.push({
+        stage: stage,
+        tag: tag,
+        tStartUs: t0Us,
+        tEndUs: t1Us,
+        durNs: (t1Us - t0Us) * 1e3,
+        iStart: i0,
+        iEnd: i1,
+        vL: vLVal,
+        slopeApUs: slope,
+        symEq: symEq,
+        numEq: numEq,
+        buckMagEq: buckMagEq,
+        isDeadTime: !!isDt,
+        note: noteText || ''
+      });
+    }
+
+    function pushDeadTime(labelPrefix, t0Us, t1Us, zi, isDtA) {
+      var durUs = t1Us - t0Us;
+      var tSlewUs = clamp(zi.tSlew * 1e6, 0, durUs);
+      var tMidUs = t0Us + tSlewUs;
+      var hiClamp = zi.vClampHi;
+      var loClamp = zi.vClampLo;
+      var clampedHi = zi.clampedAt !== null && Math.abs(zi.clampedAt - hiClamp) < 0.2;
+      var clampedLo = zi.clampedAt !== null && Math.abs(zi.clampedAt - loClamp) < 0.2;
+
+      if (tSlewUs <= 1e-4) {
+        // Immediately clamped by outgoing switch body diode
+        var vCl = clampedHi ? (vCapL - hiClamp) : (vCapL - loClamp);
+        var dName = clampedHi ? 'QH1' : 'QL1';
+        var dirTxt = vCl >= 0 ? '电流随正压升高' : '电流随负压下降';
+        if (!isBoost && vCl > 0) dirTxt = 'vL1 已翻正，|iL1| 立即下降';
+        if (isBoost && vCl < 0) dirTxt = 'vL1 已翻负，iL1 立即下降';
+        pushSeg(
+          labelPrefix,
+          dName + ' 体二极管续流 (全死区)',
+          t0Us, t1Us, vCl, true, dirTxt
+        );
+      } else {
+        // Slew interval (L-Coss resonance)
+        var i0s = sampleAtUs(t0Us);
+        var iMs = sampleAtUs(tMidUs);
+        var vMidAvg = avgArr(zi.vTrace.slice(0, Math.max(2, Math.round(zi.vTrace.length * (tSlewUs / Math.max(durUs, 1e-6))))));
+        var vLSlew = vCapL - vMidAvg;
+        var slSlew = (iMs - i0s) / Math.max(tSlewUs, 1e-5);
+        segs.push({
+          stage: labelPrefix + 'a',
+          tag: '死区谐振换流 (L–Coss)',
+          tStartUs: t0Us,
+          tEndUs: tMidUs,
+          durNs: tSlewUs * 1e3,
+          iStart: i0s,
+          iEnd: iMs,
+          vL: vLSlew,
+          slopeApUs: slSlew,
+          symEq: 'vL1(t) = VL − vSW(t),  Cleg·dvSW/dt = iL1(t),  L·diL1/dt = vL1(t)',
+          numEq: 'iL1(t) ≈ ' + i0s.toFixed(2) + ' ' + (slSlew >= 0 ? '+' : '−') + ' ' + Math.abs(slSlew).toFixed(3) + '·(t − ' + t0Us.toFixed(3) + 'µs)  (vSW 谐振跃变)',
+          buckMagEq: !isBoost ? ('|iL1(t)| ≈ ' + (-i0s).toFixed(2) + ' ' + (-slSlew >= 0 ? '+' : '−') + ' ' + Math.abs(slSlew).toFixed(3) + '·(t − ' + t0Us.toFixed(3) + 'µs)') : '',
+          isDeadTime: true,
+          note: isDtA ? 'QL1 关断后结电容充电上升' : 'QH1 关断后结电容放电下降'
+        });
+
+        // Diode clamp interval after slew completes
+        if (durUs - tSlewUs > 1e-4) {
+          var vCl2 = clampedHi ? (vCapL - hiClamp) : (clampedLo ? (vCapL - loClamp) : (vCapL - zi.vTrace[zi.vTrace.length - 1]));
+          var dName2 = clampedHi ? 'QH1' : (clampedLo ? 'QL1' : '未完全钳位');
+          var note2 = clampedHi ? 'QH1 体二极管导通，vL1<0，iL1 立即下降' : 'QL1 体二极管导通，vL1>0，iL1 立即升高';
+          if (!isBoost && clampedLo) note2 = 'QL1 体二极管导通，vL1 已翻正，输出 |iL1| 立即下降';
+          if (!isBoost && clampedHi) note2 = 'QH1 体二极管导通，vL1<0，输出 |iL1| 继续上升';
+          pushSeg(
+            labelPrefix + 'b',
+            dName2 + ' 体二极管钳位续流',
+            tMidUs, t1Us, vCl2, true, note2
+          );
+        }
+      }
+    }
+
+    if (isBoost) {
+      var t1 = tOnL_us;
+      var t2 = t1 + td_us;
+      var t3 = Ts_us - td_us;
+      pushSeg('①', 'QL1 主管导通 (Boost 励磁储能)', 0, t1, vCapL, false, 'vSW=0V，vL1=+VCL>0，iL1 线性上升');
+      pushDeadTime('②', t1, t2, zvs.qh, true);
+      pushSeg('③', 'QH1 同步导通 (Boost 释放能量)', t2, t3, vCapL - vCapH, false, 'vSW=VCH，vL1=VCL−VCH<0，iL1 线性下降');
+      pushDeadTime('④', t3, Ts_us, zvs.ql, false);
+    } else {
+      var b1 = tOnH_us;
+      var b2 = b1 + td_us;
+      var b3 = Ts_us - td_us;
+      pushSeg('①', 'QH1 主管导通 (Buck 励磁传能)', 0, b1, vCapL - vCapH, false, 'vSW=VCH，vL1=VCL−VCH<0，输出 |iL1| 线性升高');
+      pushDeadTime('②', b1, b2, zvs.ql, false);
+      pushSeg('③', 'QL1 同步导通 (Buck 续流释能)', b2, b3, vCapL, false, 'vSW=0V，vL1=+VCL>0，输出 |iL1| 线性下降');
+      pushDeadTime('④', b3, Ts_us, zvs.qh, true);
+    }
+
+    return segs;
+  }
+
   function solveSwitchingCycle(params, override) {
     var ov = override || {};
     var vL = Math.max(params.vL, 1);
@@ -248,42 +456,236 @@
     var td = clamp(params.td, 5e-9, 0.08 * Ts);
     var deltaD = td * fs;
 
-    var dutyH = clamp(vL / vH, 0.05, 0.95);
-    var dutyL = 1 - dutyH;
+    // Terminal-to-capacitor line impedances (both positive & negative rails)
+    var li = params.lineImp || {};
+    var rLvPos = Math.max(li.rLvPos || 0, 0);
+    var lLvPos = Math.max(li.lLvPos || 0, 0);
+    var rLvNeg = Math.max(li.rLvNeg || 0, 0);
+    var lLvNeg = Math.max(li.lLvNeg || 0, 0);
+    var rHvPos = Math.max(li.rHvPos || 0, 0);
+    var lHvPos = Math.max(li.lHvPos || 0, 0);
+    var rHvNeg = Math.max(li.rHvNeg || 0, 0);
+    var lHvNeg = Math.max(li.lHvNeg || 0, 0);
+
+    var rLineL = rLvPos + rLvNeg;
+    var lLineL = lLvPos + lLvNeg;
+    var rLineH = rHvPos + rHvNeg;
+    var lLineH = lHvPos + lHvNeg;
 
     var iLTotDc = dirSign * (pOut / vL);
     var iHTotDc = dirSign * (pOut / vH);
     var iLPhDc = iLTotDc / nActive;
 
-    var deltaILPh = (vL * (1 - dutyH)) / (L * fs);
-    var iMax = iLPhDc + 0.5 * deltaILPh;
-    var iMin = iLPhDc - 0.5 * deltaILPh;
+    var vDropLineL = iLTotDc * rLineL;
+    var vDropLineH = iHTotDc * rLineH;
+    var vCapL = clamp(vL - vDropLineL, 1.0, vH * 0.96);
+    var vCapH = Math.max(vH + vDropLineH, vCapL + 0.5);
 
+    var dutyEff = clamp(vCapL / vCapH, 0.05, 0.95);
     var temps = getThermalTemps(params);
     var effH = DABPhys.getEffectiveDevice(params.qhDev, params.nParH);
     var effL = DABPhys.getEffectiveDevice(params.qlDev, params.nParL);
-    var zvs = evaluateHalfBridgeZvs(params, effH, effL, iMax, iMin);
 
-    var N = 360;
+    var N = 720;
+    var dtSample = Ts / N;
+    var dtFrac = Math.min(deltaD, 0.14);
+
+    function interpTrace(tr, frac) {
+      var idxF = clamp(frac, 0, 1) * (tr.length - 1);
+      var i0 = Math.floor(idxF);
+      var i1 = Math.min(i0 + 1, tr.length - 1);
+      var a = idxF - i0;
+      return tr[i0] * (1 - a) + tr[i1] * a;
+    }
+
+    // 4-iteration self-consistent periodic volt-second balance including dead-time clamping
+    var dGateH = clamp(dutyEff - (isBoost ? 1.5 : 0.2) * dtFrac, 0.015, 0.985 - 2 * dtFrac);
+    var dGateL = 1 - 2 * dtFrac - dGateH;
+    var deltaILApprox = (vCapL * (1 - dutyEff)) / (L * fs);
+    var iOffL = iLPhDc + 0.5 * deltaILApprox;
+    var iOffH = iLPhDc - 0.5 * deltaILApprox;
+
+    var vSwProto = new Float64Array(N);
+    var vLProto = new Float64Array(N);
+    var iLProto = new Float64Array(N);
+    var rawInt = new Float64Array(N);
+    var zvs = null;
+
+    function fillProtoVsw(dH, dL, zInfo) {
+      var trA = zInfo.qh.vTrace;
+      var trB = zInfo.ql.vTrace;
+      for (var k = 0; k < N; k++) {
+        var tLoc = (k + 0.5) / N;
+        if (isBoost) {
+          if (tLoc < dL) vSwProto[k] = 0;
+          else if (tLoc < dL + dtFrac) vSwProto[k] = interpTrace(trA, (tLoc - dL) / Math.max(dtFrac, 1e-9));
+          else if (tLoc < 1.0 - dtFrac) vSwProto[k] = vCapH;
+          else vSwProto[k] = interpTrace(trB, (tLoc - (1.0 - dtFrac)) / Math.max(dtFrac, 1e-9));
+        } else {
+          if (tLoc < dH) vSwProto[k] = vCapH;
+          else if (tLoc < dH + dtFrac) vSwProto[k] = interpTrace(trB, (tLoc - dH) / Math.max(dtFrac, 1e-9));
+          else if (tLoc < 1.0 - dtFrac) vSwProto[k] = 0;
+          else vSwProto[k] = interpTrace(trA, (tLoc - (1.0 - dtFrac)) / Math.max(dtFrac, 1e-9));
+        }
+      }
+    }
+
+    for (var it = 0; it < 4; it++) {
+      dGateL = Math.max(0.01, 1 - 2 * dtFrac - dGateH);
+      zvs = evaluateHalfBridgeZvs(params, effH, effL, iOffL, iOffH, vCapL, vCapH);
+      var vSwDtA = avgArr(zvs.qh.vTrace);
+      var vSwDtB = avgArr(zvs.ql.vTrace);
+      var vSwMean = dGateH * vCapH + dtFrac * (vSwDtA + vSwDtB);
+      var dErr = (vCapL - vSwMean) / Math.max(vCapH, 1);
+      dGateH = clamp(dGateH + dErr, 0.015, 0.985 - 2 * dtFrac);
+      dGateL = Math.max(0.01, 1 - 2 * dtFrac - dGateH);
+
+      fillProtoVsw(dGateH, dGateL, zvs);
+      var vMean = 0;
+      for (var k = 0; k < N; k++) {
+        vLProto[k] = vCapL - vSwProto[k];
+        vMean += vLProto[k];
+      }
+      vMean /= N;
+      rawInt[0] = 0;
+      var rawMean = 0;
+      for (k = 1; k < N; k++) {
+        var vPrev = vLProto[k - 1] - vMean;
+        var vCur = vLProto[k] - vMean;
+        rawInt[k] = rawInt[k - 1] + 0.5 * (vPrev + vCur) * dtSample / L;
+        rawMean += rawInt[k];
+      }
+      rawMean /= N;
+      for (k = 0; k < N; k++) {
+        iLProto[k] = rawInt[k] - rawMean + iLPhDc;
+      }
+
+      var idxDtA = isBoost ? Math.min(Math.floor(dGateL * N), N - 1) : Math.min(Math.floor((1.0 - dtFrac) * N), N - 1);
+      var idxDtB = isBoost ? Math.min(Math.floor((1.0 - dtFrac) * N), N - 1) : Math.min(Math.floor(dGateH * N), N - 1);
+      iOffL = iLProto[idxDtA];
+      iOffH = iLProto[idxDtB];
+    }
+
+    // Final exact periodic waveform using converged dGateH, dGateL & zvs
+    zvs = evaluateHalfBridgeZvs(params, effH, effL, iOffL, iOffH, vCapL, vCapH);
+    fillProtoVsw(dGateH, dGateL, zvs);
+    var vLMeanFinal = 0;
+    for (var jf = 0; jf < N; jf++) {
+      vLProto[jf] = vCapL - vSwProto[jf];
+      vLMeanFinal += vLProto[jf];
+    }
+    vLMeanFinal /= N;
+    // Remove only tiny numerical residual so iL(Ts) === iL(0)
+    rawInt[0] = 0;
+    var meanRawF = 0;
+    for (jf = 1; jf < N; jf++) {
+      var vp = vLProto[jf - 1] - vLMeanFinal;
+      var vc = vLProto[jf] - vLMeanFinal;
+      rawInt[jf] = rawInt[jf - 1] + 0.5 * (vp + vc) * dtSample / L;
+      meanRawF += rawInt[jf];
+    }
+    meanRawF /= N;
+    var iMin = Infinity, iMax = -Infinity;
+    for (jf = 0; jf < N; jf++) {
+      var valI = rawInt[jf] - meanRawF + iLPhDc;
+      iLProto[jf] = valI;
+      if (valI < iMin) iMin = valI;
+      if (valI > iMax) iMax = valI;
+    }
+    var deltaILPh = iMax - iMin;
+
+    var idxStartA = isBoost ? Math.min(Math.floor(dGateL * N), N - 1) : Math.min(Math.floor((1.0 - dtFrac) * N), N - 1);
+    var idxEndA = isBoost ? Math.min(Math.floor((dGateL + dtFrac) * N), N - 1) : (N - 1);
+    var idxStartB = isBoost ? Math.min(Math.floor((1.0 - dtFrac) * N), N - 1) : Math.min(Math.floor(dGateH * N), N - 1);
+    var idxEndB = isBoost ? (N - 1) : Math.min(Math.floor((dGateH + dtFrac) * N), N - 1);
+
+    var iTurnOffL = iLProto[idxStartA];
+    var iTurnOnH = iLProto[idxEndA];
+    var iTurnOffH = iLProto[idxStartB];
+    var iTurnOnL = iLProto[idxEndB];
+
+    // Precompute phase-1 prototype gate flags & currents
+    var protoGsH = new Uint8Array(N);
+    var protoGsL = new Uint8Array(N);
+    var protoStH = new Uint8Array(N);
+    var protoStL = new Uint8Array(N);
+    var protoIQH = new Float64Array(N);
+    var protoIQL = new Float64Array(N);
+    var protoIDh = new Float64Array(N);
+    var protoIDl = new Float64Array(N);
+    var protoIUp = new Float64Array(N);
+    var protoIDn = new Float64Array(N);
+
+    for (jf = 0; jf < N; jf++) {
+      var tLocP = (jf + 0.5) / N;
+      var onHP = false, onLP = false, inAP = false, inBP = false;
+      if (isBoost) {
+        if (tLocP < dGateL) onLP = true;
+        else if (tLocP < dGateL + dtFrac) inAP = true;
+        else if (tLocP < 1.0 - dtFrac) onHP = true;
+        else inBP = true;
+      } else {
+        if (tLocP < dGateH) onHP = true;
+        else if (tLocP < dGateH + dtFrac) inBP = true;
+        else if (tLocP < 1.0 - dtFrac) onLP = true;
+        else inAP = true;
+      }
+
+      var iCurP = iLProto[jf];
+      var vSwP = vSwProto[jf];
+      var cHP = STATE_CODES.OFF_BLOCK, cLP = STATE_CODES.OFF_BLOCK;
+      var iQhP = 0, iQlP = 0, iDhP = 0, iDlP = 0, iUpP = 0, iDnP = 0;
+
+      if (onHP) {
+        iQhP = -iCurP;
+        iUpP = iCurP;
+        cHP = Math.abs(iCurP) < 0.25 ? STATE_CODES.ON_ZERO : (iQhP >= 0 ? STATE_CODES.FWD_ON : STATE_CODES.REV_SYNC);
+      } else if (onLP) {
+        iQlP = iCurP;
+        iDnP = iCurP;
+        cLP = Math.abs(iCurP) < 0.25 ? STATE_CODES.ON_ZERO : (iQlP >= 0 ? STATE_CODES.FWD_ON : STATE_CODES.REV_SYNC);
+      } else if (inAP) {
+        if (iCurP > 0.05 && vSwP >= vCapH - 0.1) {
+          cHP = STATE_CODES.BODY_DIODE;
+          iDhP = iCurP;
+          iUpP = iCurP;
+        } else if (iCurP <= -0.05 && vSwP <= 0.1) {
+          cLP = STATE_CODES.BODY_DIODE;
+          iDlP = -iCurP;
+          iDnP = iCurP;
+        }
+      } else if (inBP) {
+        if (iCurP < -0.05 && vSwP <= 0.1) {
+          cLP = STATE_CODES.BODY_DIODE;
+          iDlP = -iCurP;
+          iDnP = iCurP;
+        } else if (iCurP >= 0.05 && vSwP >= vCapH - 0.1) {
+          cHP = STATE_CODES.BODY_DIODE;
+          iDhP = iCurP;
+          iUpP = iCurP;
+        }
+      }
+
+      protoGsH[jf] = onHP ? 1 : 0;
+      protoGsL[jf] = onLP ? 1 : 0;
+      protoStH[jf] = cHP;
+      protoStL[jf] = cLP;
+      protoIQH[jf] = iQhP;
+      protoIQL[jf] = iQlP;
+      protoIDh[jf] = iDhP;
+      protoIDl[jf] = iDlP;
+      protoIUp[jf] = iUpP;
+      protoIDn[jf] = iDnP;
+    }
+
     var rShuntUnit = Math.max(params.rShuntUnit || params.rShunt || 0.0003, 1e-6);
     var rShuntNpar = clamp(Math.round(params.rShuntNpar || 1), 1, 6);
     var rShunt = rShuntUnit / rShuntNpar;
 
     var tauArr = new Array(N);
-    var iPh = [];
-    var vSwPh = [];
-    var vLPh = [];
-    var vSensePh = [];
-    var gsHPh = [];
-    var gsLPh = [];
-    var stateHPh = [];
-    var stateLPh = [];
-    var iQHPh = [];
-    var iQLPh = [];
-    var iDhPh = [];
-    var iDlPh = [];
-    var iUpPh = [];
-    var iDnPh = [];
+    var iPh = [], vSwPh = [], vLPh = [], vSensePh = [];
+    var gsHPh = [], gsLPh = [], stateHPh = [], stateLPh = [];
+    var iQHPh = [], iQLPh = [], iDhPh = [], iDlPh = [], iUpPh = [], iDnPh = [];
 
     for (var ph = 0; ph < nPhasesTotal; ph++) {
       iPh.push(new Float64Array(N));
@@ -306,191 +708,124 @@
     var iHTotArr = new Float64Array(N);
     var iClArr = new Float64Array(N);
     var iChArr = new Float64Array(N);
+    var iPortLArr = new Float64Array(N);
+    var iPortHArr = new Float64Array(N);
     var vRippleLArr = new Float64Array(N);
     var vRippleHArr = new Float64Array(N);
     var dBdtInd = new Float64Array(N);
 
     var mag = params.mag || {};
-    var ae = Math.max(mag.ae || 220e-6, 1e-6);
+    var ae = Math.max(mag.ae || 201e-6, 1e-6);
     var turns = Math.max(mag.turns || 5, 1);
 
-    // Phase-1 RMS accumulators
     var sumSqIL = 0, sumSqQhCh = 0, sumSqQlCh = 0;
     var sumQhDiode = 0, sumQhDiodeSq = 0;
     var sumQlDiode = 0, sumQlDiodeSq = 0;
 
-    var dtSample = Ts / N;
-    var vTraceA = zvs.qh.vTrace;
-    var vTraceB = zvs.ql.vTrace;
-
-    function interpTrace(tr, frac) {
-      var idxF = clamp(frac, 0, 1) * (tr.length - 1);
-      var i0 = Math.floor(idxF);
-      var i1 = Math.min(i0 + 1, tr.length - 1);
-      var a = idxF - i0;
-      return tr[i0] * (1 - a) + tr[i1] * a;
-    }
-
     for (var j = 0; j < N; j++) {
       var tau = j / N;
       tauArr[j] = tau;
-      var totL = 0;
-      var totH = 0;
+      var totL = 0, totH = 0;
 
       for (ph = 0; ph < nPhasesTotal; ph++) {
         if (ph >= nActive) {
-          // Shed phase: idle OFF
           iPh[ph][j] = 0;
-          vSwPh[ph][j] = vL;
+          vSwPh[ph][j] = vCapL;
           vLPh[ph][j] = 0;
           vSensePh[ph][j] = 0;
-          gsHPh[ph][j] = 0;
-          gsLPh[ph][j] = 0;
-          stateHPh[ph][j] = STATE_CODES.OFF_BLOCK;
-          stateLPh[ph][j] = STATE_CODES.OFF_BLOCK;
           continue;
         }
-
         var phi = ph / nActive;
-        var tLoc = wrap01(tau - phi);
-        var dtFrac = Math.min(deltaD, 0.35 * Math.min(dutyH, dutyL));
+        var idxLoc = (ph === 0) ? j : (Math.round(wrap01(tau - phi) * N) % N);
 
-        var iCur, vInd;
-        var onH = false, onL = false, inDtA = false, inDtB = false;
-        var fracA = 0, fracB = 0;
-
-        if (isBoost) {
-          // Boost: turn ON QL first [0, dutyL), then QH [dutyL, 1)
-          if (tLoc < dutyL) {
-            iCur = iMin + deltaILPh * (tLoc / dutyL);
-            vInd = vL;
-            if (tLoc < dutyL - dtFrac) {
-              onL = true;
-            } else {
-              inDtA = true;
-              fracA = (tLoc - (dutyL - dtFrac)) / Math.max(dtFrac, 1e-9);
-            }
-          } else {
-            iCur = iMax - deltaILPh * ((tLoc - dutyL) / dutyH);
-            vInd = vL - vH;
-            if (tLoc < 1.0 - dtFrac) {
-              onH = true;
-            } else {
-              inDtB = true;
-              fracB = (tLoc - (1.0 - dtFrac)) / Math.max(dtFrac, 1e-9);
-            }
-          }
-        } else {
-          // Buck: turn ON QH first [0, dutyH), then QL [dutyH, 1)
-          if (tLoc < dutyH) {
-            iCur = iMax - deltaILPh * (tLoc / dutyH);
-            vInd = vL - vH;
-            if (tLoc < dutyH - dtFrac) {
-              onH = true;
-            } else {
-              inDtB = true;
-              fracB = (tLoc - (dutyH - dtFrac)) / Math.max(dtFrac, 1e-9);
-            }
-          } else {
-            iCur = iMin + deltaILPh * ((tLoc - dutyH) / dutyL);
-            vInd = vL;
-            if (tLoc < 1.0 - dtFrac) {
-              onL = true;
-            } else {
-              inDtA = true;
-              fracA = (tLoc - (1.0 - dtFrac)) / Math.max(dtFrac, 1e-9);
-            }
-          }
-        }
-
-        var vSw;
-        var cH = STATE_CODES.OFF_BLOCK;
-        var cL = STATE_CODES.OFF_BLOCK;
-        var iQh = 0, iQl = 0, iDh = 0, iDl = 0;
-        var iUp = 0, iDn = 0;
-
-        if (onH) {
-          vSw = vH;
-          iQh = -iCur;
-          iUp = iCur;
-          cH = Math.abs(iCur) < 0.25 ? STATE_CODES.ON_ZERO : (iQh >= 0 ? STATE_CODES.FWD_ON : STATE_CODES.REV_SYNC);
-        } else if (onL) {
-          vSw = 0;
-          iQl = iCur;
-          iDn = iCur;
-          cL = Math.abs(iCur) < 0.25 ? STATE_CODES.ON_ZERO : (iQl >= 0 ? STATE_CODES.FWD_ON : STATE_CODES.REV_SYNC);
-        } else if (inDtA) {
-          vSw = interpTrace(vTraceA, fracA);
-          if (iCur > 0.05 && vSw >= vH - 0.5) {
-            cH = STATE_CODES.BODY_DIODE;
-            iDh = iCur;
-            iUp = iCur;
-          } else if (iCur <= -0.05 && vSw <= 0.5) {
-            cL = STATE_CODES.BODY_DIODE;
-            iDl = -iCur;
-            iDn = iCur;
-          }
-        } else if (inDtB) {
-          vSw = interpTrace(vTraceB, fracB);
-          if (iCur < -0.05 && vSw <= 0.5) {
-            cL = STATE_CODES.BODY_DIODE;
-            iDl = -iCur;
-            iDn = iCur;
-          } else if (iCur >= 0.05 && vSw >= vH - 0.5) {
-            cH = STATE_CODES.BODY_DIODE;
-            iDh = iCur;
-            iUp = iCur;
-          }
-        } else {
-          vSw = 0;
-        }
+        var iCur = iLProto[idxLoc];
+        var vSw = vSwProto[idxLoc];
+        var vInd = vLProto[idxLoc];
 
         iPh[ph][j] = iCur;
         vSwPh[ph][j] = vSw;
-        vLPh[ph][j] = vL - vSw;
+        vLPh[ph][j] = vInd;
         vSensePh[ph][j] = iCur * rShunt;
-        gsHPh[ph][j] = onH ? 1 : 0;
-        gsLPh[ph][j] = onL ? 1 : 0;
-        stateHPh[ph][j] = cH;
-        stateLPh[ph][j] = cL;
-        iQHPh[ph][j] = iQh;
-        iQLPh[ph][j] = iQl;
-        iDhPh[ph][j] = iDh;
-        iDlPh[ph][j] = iDl;
-        iUpPh[ph][j] = iUp;
-        iDnPh[ph][j] = iDn;
+        gsHPh[ph][j] = protoGsH[idxLoc];
+        gsLPh[ph][j] = protoGsL[idxLoc];
+        stateHPh[ph][j] = protoStH[idxLoc];
+        stateLPh[ph][j] = protoStL[idxLoc];
+        iQHPh[ph][j] = protoIQH[idxLoc];
+        iQLPh[ph][j] = protoIQL[idxLoc];
+        iDhPh[ph][j] = protoIDh[idxLoc];
+        iDlPh[ph][j] = protoIDl[idxLoc];
+        iUpPh[ph][j] = protoIUp[idxLoc];
+        iDnPh[ph][j] = protoIDn[idxLoc];
 
         totL += iCur;
-        totH += -iUp;
+        totH += -protoIUp[idxLoc];
 
         if (ph === 0) {
           dBdtInd[j] = vInd / (turns * ae);
           sumSqIL += iCur * iCur;
-          sumSqQhCh += iQh * iQh;
-          sumSqQlCh += iQl * iQl;
-          sumQhDiode += iDh;
-          sumQhDiodeSq += iDh * iDh;
-          sumQlDiode += iDl;
-          sumQlDiodeSq += iDl * iDl;
+          sumSqQhCh += protoIQH[idxLoc] * protoIQH[idxLoc];
+          sumSqQlCh += protoIQL[idxLoc] * protoIQL[idxLoc];
+          sumQhDiode += protoIDh[idxLoc];
+          sumQhDiodeSq += protoIDh[idxLoc] * protoIDh[idxLoc];
+          sumQlDiode += protoIDl[idxLoc];
+          sumQlDiodeSq += protoIDl[idxLoc] * protoIDl[idxLoc];
         }
       }
 
       iLTotArr[j] = totL;
       iHTotArr[j] = totH;
-      iClArr[j] = totL - iLTotDc;
-      iChArr[j] = totH - (-iHTotDc); // DC drawn from VH is -iHTotDc (Buck: +pOut/vH, Boost: -pOut/vH)
     }
 
-    // Exact ripple metrics & capacitor voltage ripple integration
+    var cap = params.cap || {};
+    var cLTot = Math.max((cap.cLUnit || 1000e-6) * (cap.cLCount || 6), 10e-6);
+    var esrLTot = Math.max((cap.esrLUnit || 0.024) / Math.max(cap.cLCount || 6, 1), 1e-5);
+    var cHTot = Math.max((cap.cHUnit || 680e-6) * (cap.cHCount || 6), 10e-6);
+    var esrHTot = Math.max((cap.esrHUnit || 0.028) / Math.max(cap.cHCount || 6, 1), 1e-5);
+
+    // AC ripple current divider between electrolytic cap & port line impedance (f_rip = Nact * fs)
+    var fRip = nActive * fs;
+    var wRip = 2 * Math.PI * fRip;
+    var kCapL = 1.0, kPortL = 0.0;
+    if (rLineL > 1e-12 || lLineL > 1e-15) {
+      var zCapLRe = esrLTot, zCapLIm = -1 / (wRip * cLTot);
+      var zLineLRe = rLineL, zLineLIm = wRip * lLineL;
+      var zSumLMag = Math.hypot(zCapLRe + zLineLRe, zCapLIm + zLineLIm);
+      kCapL = Math.hypot(zLineLRe, zLineLIm) / Math.max(zSumLMag, 1e-12);
+      kPortL = Math.hypot(zCapLRe, zCapLIm) / Math.max(zSumLMag, 1e-12);
+    }
+    var kCapH = 1.0, kPortH = 0.0;
+    if (rLineH > 1e-12 || lLineH > 1e-15) {
+      var zCapHRe = esrHTot, zCapHIm = -1 / (wRip * cHTot);
+      var zLineHRe = rLineH, zLineHIm = wRip * lLineH;
+      var zSumHMag = Math.hypot(zCapHRe + zLineHRe, zCapHIm + zLineHIm);
+      kCapH = Math.hypot(zLineHRe, zLineHIm) / Math.max(zSumHMag, 1e-12);
+      kPortH = Math.hypot(zCapHRe, zCapHIm) / Math.max(zSumHMag, 1e-12);
+    }
+
     var iLTotMin = Infinity, iLTotMax = -Infinity;
     var sumSqCl = 0, sumSqCh = 0, sumSqLTot = 0, sumSqHTot = 0;
+    var sumSqPortL = 0, sumSqPortH = 0, sumSqPortLAc = 0, sumSqPortHAc = 0;
+
     for (j = 0; j < N; j++) {
+      var iLAc = iLTotArr[j] - iLTotDc;
+      var iHAc = iHTotArr[j] - (-iHTotDc);
+      iClArr[j] = iLAc * kCapL;
+      iChArr[j] = iHAc * kCapH;
+      var iPLAc = iLAc * kPortL;
+      var iPHAc = iHAc * kPortH;
+      iPortLArr[j] = iLTotDc + iPLAc;
+      iPortHArr[j] = iHTotDc - iPHAc;
+
       if (iLTotArr[j] < iLTotMin) iLTotMin = iLTotArr[j];
       if (iLTotArr[j] > iLTotMax) iLTotMax = iLTotArr[j];
       sumSqCl += iClArr[j] * iClArr[j];
       sumSqCh += iChArr[j] * iChArr[j];
       sumSqLTot += iLTotArr[j] * iLTotArr[j];
       sumSqHTot += iHTotArr[j] * iHTotArr[j];
+      sumSqPortL += iPortLArr[j] * iPortLArr[j];
+      sumSqPortH += iPortHArr[j] * iPortHArr[j];
+      sumSqPortLAc += iPLAc * iPLAc;
+      sumSqPortHAc += iPHAc * iPHAc;
     }
 
     var deltaILTot = iLTotMax - iLTotMin;
@@ -499,12 +834,10 @@
     var iChRms = Math.sqrt(sumSqCh / N);
     var iLTotRms = Math.sqrt(sumSqLTot / N);
     var iHTotRms = Math.sqrt(sumSqHTot / N);
-
-    var cap = params.cap || {};
-    var cLTot = Math.max((cap.cLUnit || 1000e-6) * (cap.cLCount || 6), 10e-6);
-    var esrLTot = Math.max((cap.esrLUnit || 0.024) / Math.max(cap.cLCount || 6, 1), 1e-5);
-    var cHTot = Math.max((cap.cHUnit || 680e-6) * (cap.cHCount || 6), 10e-6);
-    var esrHTot = Math.max((cap.esrHUnit || 0.028) / Math.max(cap.cHCount || 6, 1), 1e-5);
+    var iPortLRms = Math.sqrt(sumSqPortL / N);
+    var iPortHRms = Math.sqrt(sumSqPortH / N);
+    var iPortLAcRms = Math.sqrt(sumSqPortLAc / N);
+    var iPortHAcRms = Math.sqrt(sumSqPortHAc / N);
 
     // Integrate capacitor charge + ESR voltage ripple (zero-mean)
     var qL = 0, qH = 0, meanQL = 0, meanQH = 0;
@@ -522,7 +855,6 @@
     meanQH /= N;
     var vLMin = Infinity, vLMax = -Infinity, vHMin = Infinity, vHMax = -Infinity;
     for (j = 0; j < N; j++) {
-      // Polarity: positive iCl leaves CL toward inductors -> voltage drops if iCl > 0
       var vrl = -(vLInt[j] - meanQL) - iClArr[j] * esrLTot;
       var vrh = -(vHInt[j] - meanQH) - iChArr[j] * esrHTot;
       vRippleLArr[j] = vrl;
@@ -540,10 +872,13 @@
     var iQhChRms = Math.sqrt(sumSqQhCh / N);
     var iQlChRms = Math.sqrt(sumSqQlCh / N);
 
-    // Core flux density (DC bias + AC swing)
-    var deltaB = (vL * (1 - dutyH)) / (turns * ae * fs);
+    // Core flux density from actual inductor waveform
+    var deltaB = (L * deltaILPh) / (turns * ae);
     var bDc = (L * Math.abs(iLPhDc)) / (turns * ae);
     var bPkTot = (L * Math.max(Math.abs(iMax), Math.abs(iMin))) / (turns * ae);
+
+    // Standalone piecewise expression segments over [0, Ts)
+    var iL1Segments = buildPiecewiseSegments(isBoost, vCapL, vCapH, L, Ts, td, dGateH, dGateL, zvs, iLProto, N);
 
     return {
       mode: isBoost ? 'boost' : 'buck',
@@ -551,6 +886,26 @@
       dirSign: dirSign,
       vL: vL,
       vH: vH,
+      vCapL: vCapL,
+      vCapH: vCapH,
+      vDropLineL: vDropLineL,
+      vDropLineH: vDropLineH,
+      rLvPos: rLvPos,
+      lLvPos: lLvPos,
+      rLvNeg: rLvNeg,
+      lLvNeg: lLvNeg,
+      rHvPos: rHvPos,
+      lHvPos: lHvPos,
+      rHvNeg: rHvNeg,
+      lHvNeg: lHvNeg,
+      rLineL: rLineL,
+      lLineL: lLineL,
+      rLineH: rLineH,
+      lLineH: lLineH,
+      kCapL: kCapL,
+      kPortL: kPortL,
+      kCapH: kCapH,
+      kPortH: kPortH,
       voltageWarn: voltageWarn,
       pOut: pOut,
       fs: fs,
@@ -562,8 +917,9 @@
       rShunt: rShunt,
       nPhasesTotal: nPhasesTotal,
       nActive: nActive,
-      dutyH: dutyH,
-      dutyL: dutyL,
+      dutyH: dGateH,
+      dutyL: dGateL,
+      dutyEff: dutyEff,
       iLTotDc: iLTotDc,
       iHTotDc: iHTotDc,
       iLPhDc: iLPhDc,
@@ -572,6 +928,14 @@
       iQlChRms: iQlChRms,
       iLTotRms: iLTotRms,
       iHTotRms: iHTotRms,
+      iPortLRms: iPortLRms,
+      iPortHRms: iPortHRms,
+      iPortLAcRms: iPortLAcRms,
+      iPortHAcRms: iPortHAcRms,
+      iTurnOffL: iTurnOffL,
+      iTurnOnH: iTurnOnH,
+      iTurnOffH: iTurnOffH,
+      iTurnOnL: iTurnOnL,
       iMax: iMax,
       iMin: iMin,
       deltaILPh: deltaILPh,
@@ -611,34 +975,41 @@
       iHTotArr: iHTotArr,
       iClArr: iClArr,
       iChArr: iChArr,
+      iPortLArr: iPortLArr,
+      iPortHArr: iPortHArr,
       vRippleLArr: vRippleLArr,
       vRippleHArr: vRippleHArr,
-      dBdtInd: dBdtInd
+      dBdtInd: dBdtInd,
+      iL1Segments: iL1Segments
     };
   }
 
-  function computeSingleSwitchLoss(effDev, tj, fs, vH, iChRms, iOnAbs, iOffAbs, zvsInfo, td) {
+  function computeSingleSwitchLoss(effDev, tj, fs, vBus, iChRms, iOnAbs, iOffAbs, zvsInfo, td) {
     var rdsTj = effDev.rds25Eff * (1 + effDev.alphaT * (tj - 25));
     var pCond = iChRms * iChRms * rdsTj;
 
     var vRem = zvsInfo.vRem;
     var pOverlapOn = 0.5 * vRem * iOnAbs * effDev.tr * fs;
-    var nlSelf = DABPhys.buildNonlinearCossModel(effDev.raw, effDev.nPar, vH);
-    var pCossOn = effDev.nPar * nlSelf.eOss1(vRem) * fs;
+    var nlSelf = DABPhys.buildNonlinearCossModel(effDev.raw, effDev.nPar, vBus);
+    var eOssVrem1 = nlSelf.eOss1(vRem);
+    var pCossOn = effDev.nPar * eOssVrem1 * fs;
 
     var pQrr = 0;
-    if (zvsInfo.compDiodeCond && vRem > 0.05 * vH && effDev.qrrEff > 0) {
-      var qrrScale = clamp(Math.sqrt(Math.max(iOnAbs, 0.5) / 25), 0.35, 1.8);
+    var qrrScale = 0;
+    if (zvsInfo.compDiodeCond && vRem > 0.05 * vBus && effDev.qrrEff > 0) {
+      qrrScale = clamp(Math.sqrt(Math.max(iOnAbs, 0.5) / 25), 0.35, 1.8);
       pQrr = effDev.qrrEff * qrrScale * vRem * fs;
     }
     var pOn = pOverlapOn + pCossOn + pQrr;
 
     // Snubbed turn-off: capacitor slows dv/dt so overlap reduced
-    var pOff = 0.5 * vH * iOffAbs * effDev.tf * fs * 0.28;
+    var pOff = 0.5 * vBus * iOffAbs * effDev.tf * fs * 0.28;
 
     // Dead-time body diode conduction (incoming ZVS clamping + outgoing if hard)
-    var tDiodeTot = zvsInfo.tDiodeIncoming + zvsInfo.tDiodeOutgoing;
-    var iDiode = zvsInfo.tDiodeIncoming > 0 ? iOnAbs : (zvsInfo.tDiodeOutgoing > 0 ? iOffAbs : 0);
+    var tDiodeIn = zvsInfo.tDiodeIncoming;
+    var tDiodeOut = zvsInfo.tDiodeOutgoing;
+    var tDiodeTot = tDiodeIn + tDiodeOut;
+    var iDiode = tDiodeIn > 0 ? iOnAbs : (tDiodeOut > 0 ? iOffAbs : 0);
     var pDiode = (effDev.vf * iDiode + effDev.rdEff * iDiode * iDiode) * tDiodeTot * fs;
 
     var pGate = effDev.qgEff * effDev.vgs * fs;
@@ -646,6 +1017,22 @@
 
     return {
       rdsTj: rdsTj,
+      rds25_1: effDev.rds25_1,
+      nPar: effDev.nPar,
+      alphaT: effDev.alphaT,
+      tj: tj,
+      fs: fs,
+      vBus: vBus,
+      tr: effDev.tr,
+      tf: effDev.tf,
+      eOssVrem1: eOssVrem1,
+      qrrEff: effDev.qrrEff,
+      qrrScale: qrrScale,
+      vf: effDev.vf,
+      rdEff: effDev.rdEff,
+      qgEff: effDev.qgEff,
+      vgs: effDev.vgs,
+      iChRms: iChRms,
       pCond: pCond,
       pOn: pOn,
       pOverlapOn: pOverlapOn,
@@ -655,7 +1042,10 @@
       pDiode: pDiode,
       pGate: pGate,
       total: total,
+      tDiodeIn: tDiodeIn,
+      tDiodeOut: tDiodeOut,
       tDiodeTot: tDiodeTot,
+      iDiode: iDiode,
       iOnAbs: iOnAbs,
       iOffAbs: iOffAbs,
       vRem: vRem,
@@ -665,28 +1055,28 @@
 
   function computeLosses(cycle, params) {
     var fs = cycle.fs;
-    var vH = cycle.vH;
+    var vBus = cycle.vCapH || cycle.vH;
     var nAct = cycle.nActive;
     var temps = cycle.temps;
 
-    // For QH: turns ON at iMax, turns OFF at iMin
+    // For QH: turns ON after dead-time A (iTurnOnH), turns OFF at start of dead-time B (iTurnOffH)
     var qhPh = computeSingleSwitchLoss(
-      cycle.effH, temps.tjH, fs, vH,
-      cycle.iQhChRms, Math.abs(cycle.iMax), Math.abs(cycle.iMin),
+      cycle.effH, temps.tjH, fs, vBus,
+      cycle.iQhChRms, Math.abs(cycle.iTurnOnH), Math.abs(cycle.iTurnOffH),
       cycle.zvs.qh, cycle.td
     );
-    // For QL: turns ON at -iMin, turns OFF at iMax
+    // For QL: turns ON after dead-time B (iTurnOnL), turns OFF at start of dead-time A (iTurnOffL)
     var qlPh = computeSingleSwitchLoss(
-      cycle.effL, temps.tjL, fs, vH,
-      cycle.iQlChRms, Math.abs(cycle.iMin), Math.abs(cycle.iMax),
+      cycle.effL, temps.tjL, fs, vBus,
+      cycle.iQlChRms, Math.abs(cycle.iTurnOnL), Math.abs(cycle.iTurnOffL),
       cycle.zvs.ql, cycle.td
     );
 
     // Inductor core + winding copper per phase
     var mag = params.mag || {};
-    var ae = Math.max(mag.ae || 220e-6, 1e-6);
-    var ve = Math.max(mag.ve || 24000e-9, 1e-8);
-    var le = Math.max(mag.le || 109e-3, 1e-3);
+    var ae = Math.max(mag.ae || 201e-6, 1e-6);
+    var ve = Math.max(mag.ve || 20500e-9, 1e-8);
+    var le = Math.max(mag.le || 102e-3, 1e-3);
     var turns = Math.max(mag.turns || 5, 1);
     var kStein = Math.max(mag.k || 24.5, 0.1);
     var alpha = Math.max(mag.alpha || 1.42, 0.2);
@@ -697,6 +1087,7 @@
     var corePh = DABPhys.computeIgseCoreLoss(
       cycle.dBdtInd, cycle.deltaB, ae, ve, le, turns, kStein, alpha, beta, fs, bsat, matLabel
     );
+    corePh.coreModelName = mag.coreModelName || '';
     corePh.bPkTot = cycle.bPkTot;
     corePh.bDc = cycle.bDc;
     corePh.satWarn = cycle.bPkTot > 0.85 * bsat;
@@ -713,7 +1104,7 @@
 
     var indLossPh = corePh.pCore + copperPh.pCu;
 
-    // 0.3 mOhm current-sense shunt resistor after each inductor
+    // Current-sense shunt resistor after each inductor
     var pShuntPh = cycle.iLPhRms * cycle.iLPhRms * cycle.rShunt;
     var pShuntPerRes = pShuntPh / Math.max(cycle.rShuntNpar || 1, 1);
     var pShuntTot = nAct * pShuntPh;
@@ -729,7 +1120,16 @@
     var capLUtil = iClPerCap / Math.max(cap.iRipLUnit || 3.5, 0.1);
     var capHUtil = iChPerCap / Math.max(cap.iRipHUnit || 3.2, 0.1);
 
-    // Busbars / PCB traces
+    // Terminal-to-capacitor line impedance losses (positive + negative rails on LV & HV sides)
+    var pLineLvPos = cycle.iPortLRms * cycle.iPortLRms * cycle.rLvPos;
+    var pLineLvNeg = cycle.iPortLRms * cycle.iPortLRms * cycle.rLvNeg;
+    var pLineL = pLineLvPos + pLineLvNeg;
+    var pLineHvPos = cycle.iPortHRms * cycle.iPortHRms * cycle.rHvPos;
+    var pLineHvNeg = cycle.iPortHRms * cycle.iPortHRms * cycle.rHvNeg;
+    var pLineH = pLineHvPos + pLineHvNeg;
+    var pLineTot = pLineL + pLineH;
+
+    // Busbars / PCB traces (inside capacitor bank to bridge legs)
     var rBusL = Math.max(cap.rBusL || 0.00015, 0);
     var rBusH = Math.max(cap.rBusH || 0.00030, 0);
     var pBusL = cycle.iLTotRms * cycle.iLTotRms * rBusL;
@@ -748,7 +1148,7 @@
     var indTot = coreTot + copperTot;
     var capTot = pCapL + pCapH;
 
-    var totalLoss = qhTot + qlTot + indTot + pShuntTot + capTot + pBusTot;
+    var totalLoss = qhTot + qlTot + indTot + pShuntTot + capTot + pLineTot + pBusTot;
     var pOut = cycle.pOut;
     var pIn = pOut + totalLoss;
     var efficiency = (pOut / Math.max(pIn, 1e-6)) * 100;
@@ -777,6 +1177,13 @@
       iChPerCap: iChPerCap,
       capLUtil: capLUtil,
       capHUtil: capHUtil,
+      pLineLvPos: pLineLvPos,
+      pLineLvNeg: pLineLvNeg,
+      pLineL: pLineL,
+      pLineHvPos: pLineHvPos,
+      pLineHvNeg: pLineHvNeg,
+      pLineH: pLineH,
+      pLineTot: pLineTot,
       pBusL: pBusL,
       pBusH: pBusH,
       pBusTot: pBusTot,
@@ -790,6 +1197,7 @@
         copperLoss: copperTot,
         capEsr: capTot,
         shuntLoss: pShuntTot,
+        lineImp: pLineTot,
         busLoss: pBusTot
       },
       totalLoss: totalLoss,

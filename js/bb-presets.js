@@ -362,6 +362,9 @@
   loadCustomDevices();
 
   var DEFAULT_BB_MAGNETICS = {
+    coreId: 'pq4040',
+    coreModelName: 'PQ40/40',
+    mltMm: 84,
     coreCat: 'ferrite',
     coreVendor: '东磁',
     coreGrade: 'DMR95',
@@ -369,9 +372,9 @@
     alpha: 1.42,
     beta: 2.68,
     bsat: 0.41,
-    ae: 220e-6,     // m^2 (220 mm^2)
-    ve: 24000e-9,   // m^3 (24000 mm^3)
-    le: 109e-3,     // m   (109 mm)
+    ae: 201e-6,     // m^2 (201 mm^2, PQ40/40)
+    ve: 20500e-9,   // m^3 (20500 mm^3, PQ40/40)
+    le: 102e-3,     // m   (102 mm, PQ40/40)
     turns: 5,
     wireType: 'flat',
     tcu: 90,
@@ -379,6 +382,17 @@
     lcu: 0.42,      // m
     dim: 0.50,      // mm
     layers: 1.5
+  };
+
+  var DEFAULT_BB_LINE_IMP = {
+    rLvPos: 0.00015, // 0.15 mOhm (LV+ port <-> CL+)
+    lLvPos: 0.20e-6, // 0.20 uH
+    rLvNeg: 0.00015, // 0.15 mOhm (LV- port <-> CL-/GND)
+    lLvNeg: 0.20e-6, // 0.20 uH
+    rHvPos: 0.00025, // 0.25 mOhm (CH+ <-> HV+ port)
+    lHvPos: 0.30e-6, // 0.30 uH
+    rHvNeg: 0.00025, // 0.25 mOhm (CH-/GND <-> HV- port)
+    lHvNeg: 0.30e-6  // 0.30 uH
   };
 
   var DEFAULT_BB_CAPS = {
@@ -432,14 +446,15 @@
     qhDev: null,
     qlDev: null,
     mag: null,
-    cap: null
+    cap: null,
+    lineImp: null
   };
 
   var BB_OPERATING_PRESETS = [
     {
       id: 'bb_4kw_boost_4ph_tolt',
       label: '4kW 19.2→50V 4相 Boost',
-      desc: '4000W · 19.2V→50V Boost · 4路交错 · 100V/1.4mΩ×2并 · 0.3mΩ采样 · CCM 100kHz',
+      desc: '4000W · 19.2V→50V Boost · 4路交错 · 100V/1.4mΩ×2并 · 电感后采样 · CCM 100kHz',
       overrides: {
         mode: 'boost', vL: 19.2, vH: 50.0, pOut: 4000, nPhases: 4,
         ctrlMode: 'CCM', fs: 100e3, fsMin: 20e3, fsMax: 250e3, tcmIrevMargin: 3.0,
@@ -515,19 +530,29 @@
     p.qlDev = getDevice(p.qlDevId);
     p.mag = cloneObj(DEFAULT_BB_MAGNETICS);
     p.cap = cloneObj(DEFAULT_BB_CAPS);
+    p.lineImp = cloneObj(DEFAULT_BB_LINE_IMP);
     return p;
+  }
+
+  function getCustomDevicesList() {
+    var out = [];
+    var keys = Object.keys(BB_CUSTOM_DEVICES);
+    for (var i = 0; i < keys.length; i++) out.push(cloneObj(BB_CUSTOM_DEVICES[keys[i]]));
+    return out;
   }
 
   DABCyclo.BBPresets = {
     BB_BUILTIN_DEVICES: BB_BUILTIN_DEVICES,
     DEFAULT_BB_MAGNETICS: DEFAULT_BB_MAGNETICS,
     DEFAULT_BB_CAPS: DEFAULT_BB_CAPS,
+    DEFAULT_BB_LINE_IMP: DEFAULT_BB_LINE_IMP,
     DEFAULT_BB_PARAMS: DEFAULT_BB_PARAMS,
     BB_OPERATING_PRESETS: BB_OPERATING_PRESETS,
     cloneObj: cloneObj,
     createParams: createParams,
     getDevices: getDevices,
     getDevice: getDevice,
+    getCustomDevicesList: getCustomDevicesList,
     saveCustomDevice: saveCustomDevice,
     deleteCustomDevice: deleteCustomDevice,
     isCustomDevice: isCustomDevice

@@ -44,6 +44,29 @@
     }).join('');
   }
 
+  var customCoreOnSaved = null;
+
+  function openCustomCoreModal(prefill, onSaved) {
+    customCoreOnSaved = (typeof onSaved === 'function') ? onSaved : null;
+    var c = prefill || MagPhys.resolveCore(state.params);
+    if ($('mc-name')) $('mc-name').value = (c.name || '自定义磁芯').replace(/\s*\(自定义\)$/, '') + (prefill ? '' : ' (定制)');
+    if ($('mc-shape')) $('mc-shape').value = (c.shape && c.shape !== 'CUSTOM3D') ? c.shape : 'PQ';
+    if ($('mc-ae')) $('mc-ae').value = c.ae;
+    if ($('mc-le')) $('mc-le').value = c.le;
+    if ($('mc-ve')) $('mc-ve').value = c.ve;
+    if ($('mc-aw')) $('mc-aw').value = c.aw;
+    if ($('mc-bw')) $('mc-bw').value = c.bw;
+    if ($('mc-hw')) $('mc-hw').value = c.hw;
+    if ($('mc-mlt')) $('mc-mlt').value = c.mlt;
+    if ($('mc-cdim')) $('mc-cdim').value = c.centerDim;
+    if ($('mc-ol')) $('mc-ol').value = c.outerL;
+    if ($('mc-ow')) $('mc-ow').value = c.outerW;
+    if ($('mc-oh')) $('mc-oh').value = c.outerH;
+    if ($('mc-mass')) $('mc-mass').value = c.massG;
+    if ($('mc-cost')) $('mc-cost').value = c.unitCostCny;
+    if ($('mag-custom-core-modal')) $('mag-custom-core-modal').classList.remove('hidden');
+  }
+
   function populateCoreSelect() {
     var sel = $('mag-sel-core');
     if (!sel) return;
@@ -777,28 +800,8 @@
       });
     }
 
-    function openCustomCoreModal(prefill) {
-      var c = prefill || MagPhys.resolveCore(state.params);
-      if ($('mc-name')) $('mc-name').value = (c.name || '自定义磁芯').replace(/\s*\(自定义\)$/, '') + (prefill ? '' : ' (定制)');
-      if ($('mc-shape')) $('mc-shape').value = (c.shape && c.shape !== 'CUSTOM3D') ? c.shape : 'PQ';
-      if ($('mc-ae')) $('mc-ae').value = c.ae;
-      if ($('mc-le')) $('mc-le').value = c.le;
-      if ($('mc-ve')) $('mc-ve').value = c.ve;
-      if ($('mc-aw')) $('mc-aw').value = c.aw;
-      if ($('mc-bw')) $('mc-bw').value = c.bw;
-      if ($('mc-hw')) $('mc-hw').value = c.hw;
-      if ($('mc-mlt')) $('mc-mlt').value = c.mlt;
-      if ($('mc-cdim')) $('mc-cdim').value = c.centerDim;
-      if ($('mc-ol')) $('mc-ol').value = c.outerL;
-      if ($('mc-ow')) $('mc-ow').value = c.outerW;
-      if ($('mc-oh')) $('mc-oh').value = c.outerH;
-      if ($('mc-mass')) $('mc-mass').value = c.massG;
-      if ($('mc-cost')) $('mc-cost').value = c.unitCostCny;
-      if ($('mag-custom-core-modal')) $('mag-custom-core-modal').classList.remove('hidden');
-    }
-
-    if ($('mag-btn-new-core')) $('mag-btn-new-core').addEventListener('click', function () { openCustomCoreModal(null); });
-    if ($('mag-btn-save-calib')) $('mag-btn-save-calib').addEventListener('click', function () { openCustomCoreModal(MagPhys.resolveCore(state.params)); });
+    if ($('mag-btn-new-core')) $('mag-btn-new-core').addEventListener('click', function () { openCustomCoreModal(null, null); });
+    if ($('mag-btn-save-calib')) $('mag-btn-save-calib').addEventListener('click', function () { openCustomCoreModal(MagPhys.resolveCore(state.params), null); });
     if ($('mag-btn-del-core')) {
       $('mag-btn-del-core').addEventListener('click', function () {
         if (MagCat.deleteCustomCore(state.params.coreId)) {
@@ -807,13 +810,20 @@
           populateCoreSelect();
           syncInputsFromParams();
           recomputeAll();
+          if (DABCyclo.BBApp && DABCyclo.BBApp.refreshCoreCatalog) DABCyclo.BBApp.refreshCoreCatalog();
         }
       });
     }
-    if ($('btn-mc-close')) $('btn-mc-close').addEventListener('click', function () { if ($('mag-custom-core-modal')) $('mag-custom-core-modal').classList.add('hidden'); });
+    if ($('btn-mc-close')) $('btn-mc-close').addEventListener('click', function () {
+      customCoreOnSaved = null;
+      if ($('mag-custom-core-modal')) $('mag-custom-core-modal').classList.add('hidden');
+    });
     if ($('mag-custom-core-modal')) {
       $('mag-custom-core-modal').addEventListener('click', function (e) {
-        if (e.target === $('mag-custom-core-modal')) $('mag-custom-core-modal').classList.add('hidden');
+        if (e.target === $('mag-custom-core-modal')) {
+          customCoreOnSaved = null;
+          $('mag-custom-core-modal').classList.add('hidden');
+        }
       });
     }
     if ($('btn-mc-auto')) {
@@ -856,12 +866,19 @@
           unitCostCny: $('mc-cost') ? $('mc-cost').value : 11
         });
         if (saved) {
-          state.params.coreId = saved.id;
-          state.params.coreOverride = null;
           populateCoreSelect();
-          syncInputsFromParams();
-          recomputeAll();
-          runOptimization();
+          if (customCoreOnSaved) {
+            var cb = customCoreOnSaved;
+            customCoreOnSaved = null;
+            cb(saved);
+          } else {
+            state.params.coreId = saved.id;
+            state.params.coreOverride = null;
+            syncInputsFromParams();
+            recomputeAll();
+            runOptimization();
+          }
+          if (DABCyclo.BBApp && DABCyclo.BBApp.refreshCoreCatalog) DABCyclo.BBApp.refreshCoreCatalog();
         }
         if ($('mag-custom-core-modal')) $('mag-custom-core-modal').classList.add('hidden');
       });
@@ -1279,11 +1296,29 @@
     ensureAnimRunning();
   }
 
+  function importJson(data, fileName) {
+    if (!data || !data.params) {
+      if (DABCyclo.showToast) DABCyclo.showToast('参数文件格式无效', true);
+      return false;
+    }
+    var base = MagCat.createParams(state.activePresetId);
+    state.params = Object.assign({}, base, data.params);
+    populateCoreSelect();
+    syncInputsFromParams();
+    recomputeAll();
+    runOptimization();
+    if (DABCyclo.showToast) DABCyclo.showToast('已导入磁件参数' + (fileName ? '：' + fileName : ''));
+    return true;
+  }
+
   DABCyclo.MagApp = {
     onActivate: onActivate,
     redraw: renderAll,
     exportJson: exportJson,
-    importFromTopology: importFromTopology
+    importJson: importJson,
+    importFromTopology: importFromTopology,
+    openCustomCoreModal: openCustomCoreModal,
+    refreshCoreCatalog: populateCoreSelect
   };
 
   if (document.readyState === 'loading') {

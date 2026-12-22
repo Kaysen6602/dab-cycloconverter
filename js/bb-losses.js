@@ -2,7 +2,11 @@
   'use strict';
 
   var DABCyclo = global.DABCyclo = global.DABCyclo || {};
+  var ALL_EXP_KEYS = ['bb_qh', 'bb_ql', 'bb_ind_core', 'bb_ind_cu', 'bb_shunt', 'bb_cap_l', 'bb_cap_h', 'bb_line_l', 'bb_line_h', 'bb_bus'];
   var expandedKeys = {};
+  for (var _ei = 0; _ei < ALL_EXP_KEYS.length; _ei++) {
+    expandedKeys[ALL_EXP_KEYS[_ei]] = true;
+  }
 
   function setupChartCanvas(canvas) {
     if (!canvas) return null;
@@ -41,10 +45,9 @@
   }
 
   function setAllExpanded(flag) {
-    var keys = ['bb_qh', 'bb_ql', 'bb_ind_core', 'bb_ind_cu', 'bb_shunt', 'bb_cap_l', 'bb_cap_h', 'bb_bus'];
-    for (var i = 0; i < keys.length; i++) {
-      if (flag) expandedKeys[keys[i]] = true;
-      else delete expandedKeys[keys[i]];
+    for (var i = 0; i < ALL_EXP_KEYS.length; i++) {
+      if (flag) expandedKeys[ALL_EXP_KEYS[i]] = true;
+      else delete expandedKeys[ALL_EXP_KEYS[i]];
     }
   }
 
@@ -52,6 +55,10 @@
     return '<div class="calc-step"><div class="calc-step-title">' + title + '</div>' +
       '<div class="calc-formula">' + formula + '</div>' +
       '<div class="calc-val">' + value + '</div></div>';
+  }
+
+  function escHtml(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
   function renderDonutChart(canvas, sol) {
@@ -67,7 +74,7 @@
       { label: '下管 QL (' + sol.cycle.nActive + '相)', value: l.qlTot, color: '#10b981' },
       { label: '电感 Lk (铁+铜)', value: l.indTot, color: '#f59e0b' },
       { label: '电解电容 (CL+CH)', value: l.capTot, color: '#a855f7' },
-      { label: '采样 + 母排', value: l.pShuntTot + l.pBusTot, color: '#64748b' }
+      { label: '采样+线路+母排', value: l.pShuntTot + (l.pLineTot || 0) + l.pBusTot, color: '#64748b' }
     ];
 
     var total = Math.max(l.totalLoss, 1e-4);
@@ -140,7 +147,8 @@
       { label: '电感磁芯铁损 (iGSE)', value: m.coreLoss, color: '#f59e0b' },
       { label: '电感绕组铜损 (DC+Dowell)', value: m.copperLoss, color: '#eab308' },
       { label: '电解电容 ESR 损耗 (CL+CH)', value: m.capEsr, color: '#a855f7' },
-      { label: '0.3mΩ 采样 + 母排铜损', value: m.shuntLoss + m.busLoss, color: '#06b6d4' }
+      { label: '端口线路阻抗 (LV±/HV±)', value: m.lineImp || 0, color: '#0ea5e9' },
+      { label: '采样电阻 + 母排铜损', value: m.shuntLoss + m.busLoss, color: '#06b6d4' }
     ];
 
     var total = Math.max(sol.losses.totalLoss, 1e-4);
@@ -181,23 +189,63 @@
     }
   }
 
-  function buildMosDrawerHtml(label, swLoss, effDev, tj, nAct, vH) {
+  function buildMosDrawerHtml(label, swLoss, effDev, tj, nAct, vBus) {
+    var fsKhz = (swLoss.fs || 100e3) / 1e3;
+    var rds25Mo = ((swLoss.rds25_1 || effDev.rds25_1) * 1e3).toFixed(3);
+    var rdsEqMo = (swLoss.rdsTj * 1e3).toFixed(3);
+    var iCh = swLoss.iChRms || 0;
+    var nPar = swLoss.nPar || effDev.nPar || 1;
+    var alphaT = swLoss.alphaT || effDev.alphaT || 0.0055;
+    var vB = swLoss.vBus || vBus || 50;
+    var trNs = ((swLoss.tr || effDev.tr) * 1e9).toFixed(1);
+    var tfNs = ((swLoss.tf || effDev.tf) * 1e9).toFixed(1);
+    var eOssUj = ((swLoss.eOssVrem1 || 0) * 1e6).toFixed(3);
+    var qrrNc = ((swLoss.qrrEff || 0) * 1e9).toFixed(1);
+    var qrrK = (swLoss.qrrScale || 0).toFixed(2);
+    var tInNs = ((swLoss.tDiodeIn || 0) * 1e9).toFixed(1);
+    var tOutNs = ((swLoss.tDiodeOut || 0) * 1e9).toFixed(1);
+    var tTotNs = ((swLoss.tDiodeTot || 0) * 1e9).toFixed(1);
+    var rdMo = ((swLoss.rdEff || effDev.rdEff || 0) * 1e3).toFixed(2);
+    var vf = (swLoss.vf || effDev.vf || 0.85).toFixed(2);
+    var iD = (swLoss.iDiode || 0).toFixed(2);
+    var qg1Nc = (((swLoss.qgEff || effDev.qgEff || 0) / nPar) * 1e9).toFixed(1);
+    var vgs = (swLoss.vgs || effDev.vgs || 10).toFixed(1);
+
     var s1 = stepCard(
-      '1. 沟道导通损耗 (' + effDev.nPar + '管并联 · Tj=' + tj.toFixed(0) + '°C)',
-      'Rds(Tj) = ' + (effDev.rds25_1 * 1e3).toFixed(2) + 'mΩ × [1+' + effDev.alphaT + '×(' + tj.toFixed(0) + '-25)] ÷ ' + effDev.nPar + ' = ' + (swLoss.rdsTj * 1e3).toFixed(3) + ' mΩ',
+      '1. 沟道导通损耗 Pcond (' + nPar + '管并联 · Tj=' + tj.toFixed(1) + '°C)',
+      'Rds,eq(Tj) = Rds25·[1 + αT·(Tj − 25)] / Npar\n' +
+      '           = ' + rds25Mo + 'mΩ × [1 + ' + alphaT + '×(' + tj.toFixed(1) + ' − 25)] / ' + nPar + ' = ' + rdsEqMo + ' mΩ\n' +
+      'Pcond,ph   = Ich,rms² × Rds,eq(Tj) = (' + iCh.toFixed(2) + 'A)² × ' + rdsEqMo + 'mΩ = ' + swLoss.pCond.toFixed(3) + ' W',
       '单相 ' + swLoss.pCond.toFixed(2) + ' W × ' + nAct + '相 = <strong>' + (swLoss.pCond * nAct).toFixed(2) + ' W</strong>'
     );
     var s2 = stepCard(
-      '2. 开通损耗 (Overlap + Coss + Qrr)',
-      'Vrem=' + swLoss.vRem.toFixed(1) + 'V, Ion=' + swLoss.iOnAbs.toFixed(1) + 'A → Overlap=' + swLoss.pOverlapOn.toFixed(2) + 'W, Coss=' + swLoss.pCossOn.toFixed(2) + 'W, Qrr=' + swLoss.pQrr.toFixed(2) + 'W',
+      '2. 开通损耗 Pon = Pov,on + PCoss + PQrr',
+      'Pov,on = 0.5·Vrem·Ion·tr·fs = 0.5×' + swLoss.vRem.toFixed(1) + 'V×' + swLoss.iOnAbs.toFixed(2) + 'A×' + trNs + 'ns×' + fsKhz.toFixed(1) + 'kHz = ' + swLoss.pOverlapOn.toFixed(3) + ' W\n' +
+      'PCoss  = Npar·Eoss(Vrem)·fs = ' + nPar + '×' + eOssUj + 'µJ×' + fsKhz.toFixed(1) + 'kHz = ' + swLoss.pCossOn.toFixed(3) + ' W\n' +
+      'PQrr   = (Npar·Qrr)·k·Vrem·fs = ' + qrrNc + 'nC×' + qrrK + '×' + swLoss.vRem.toFixed(1) + 'V×' + fsKhz.toFixed(1) + 'kHz = ' + swLoss.pQrr.toFixed(3) + ' W',
       '单相 ' + swLoss.pOn.toFixed(2) + ' W × ' + nAct + '相 = <strong>' + (swLoss.pOn * nAct).toFixed(2) + ' W</strong>'
     );
     var s3 = stepCard(
-      '3. 关断 / 死区体二极管 / 驱动',
-      'Poff=' + swLoss.pOff.toFixed(2) + 'W (Ioff=' + swLoss.iOffAbs.toFixed(1) + 'A), Pdiode=' + swLoss.pDiode.toFixed(2) + 'W, Pgate=' + swLoss.pGate.toFixed(3) + 'W',
-      '单管合计 ' + (swLoss.total / effDev.nPar).toFixed(2) + ' W · 整机 <strong>' + (swLoss.total * nAct).toFixed(2) + ' W</strong>'
+      '3. 关断损耗 Poff (容性缓冲系数 0.28)',
+      'Poff,ph = 0.5 × Vbus × Ioff × tf × fs × 0.28\n' +
+      '        = 0.5 × ' + vB.toFixed(1) + 'V × ' + swLoss.iOffAbs.toFixed(2) + 'A × ' + tfNs + 'ns × ' + fsKhz.toFixed(1) + 'kHz × 0.28',
+      '单相 ' + swLoss.pOff.toFixed(2) + ' W × ' + nAct + '相 = <strong>' + (swLoss.pOff * nAct).toFixed(2) + ' W</strong>'
     );
-    return '<div class="calc-grid">' + s1 + s2 + s3 + '</div>';
+    var s4 = stepCard(
+      '4. 死区体二极管导通损耗 Pdiode',
+      'Pdiode,ph = (Vf·Id + Rd,eq·Id²) × (t_in + t_out) × fs\n' +
+      '          = (' + vf + '×' + iD + ' + ' + rdMo + 'mΩ×' + iD + '²) × (' + tInNs + '+' + tOutNs + '=' + tTotNs + 'ns) × ' + fsKhz.toFixed(1) + 'kHz',
+      '单相 ' + swLoss.pDiode.toFixed(2) + ' W × ' + nAct + '相 = <strong>' + (swLoss.pDiode * nAct).toFixed(2) + ' W</strong>'
+    );
+    var pChip = (swLoss.total - swLoss.pGate) / nPar;
+    var s5 = stepCard(
+      '5. 门极驱动损耗 Pgate & 合计',
+      'Pgate,ph = Npar × Qg × Vgs × fs = ' + nPar + ' × ' + qg1Nc + 'nC × ' + vgs + 'V × ' + fsKhz.toFixed(1) + 'kHz = ' + swLoss.pGate.toFixed(3) + ' W\n' +
+      'Ptot,ph  = Pcond + Pon + Poff + Pdiode + Pgate = ' + swLoss.total.toFixed(2) + ' W\n' +
+      '单颗管芯功耗 (含结温反算) = (Ptot,ph − Pgate,ph) / Npar',
+      '单管芯 <strong>' + pChip.toFixed(2) + ' W</strong> · 整机 <strong>' + (swLoss.total * nAct).toFixed(2) + ' W</strong>'
+    );
+    return '<div class="calc-grid">' + s1 + s2 + s3 + s4 + s5 + '</div>';
   }
 
   function renderTables(sol, params) {
@@ -218,8 +266,23 @@
       strip.innerHTML =
         card('① MOSFET 半桥阵列', l.mosTot, 'QH ' + l.qhTot.toFixed(1) + 'W · QL ' + l.qlTot.toFixed(1) + 'W (' + nAct + '相×' + params.nParH + '/' + params.nParL + '并)', 'cat-mos') +
         card('② 储能电感 Lk (×' + nAct + ')', l.indTot, '铁损 ' + l.coreTot.toFixed(1) + 'W · 铜损 ' + l.copperTot.toFixed(1) + 'W', 'cat-mag') +
-        card('③ 0.3mΩ 采样 + 母排', l.pShuntTot + l.pBusTot, '采样 ' + l.pShuntTot.toFixed(2) + 'W (Vs=' + l.vSenseAvgMv.toFixed(1) + 'mV) · 母排 ' + l.pBusTot.toFixed(2) + 'W', 'cat-flt') +
+        card('③ 采样 + 线路阻抗 + 母排', l.pShuntTot + (l.pLineTot || 0) + l.pBusTot, '采样 ' + l.pShuntTot.toFixed(2) + 'W · 线路 ' + (l.pLineTot || 0).toFixed(2) + 'W · 母排 ' + l.pBusTot.toFixed(2) + 'W', 'cat-flt') +
         card('④ 输入/输出电解电容', l.capTot, 'CL ' + l.pCapL.toFixed(2) + 'W (i=' + l.iClPerCap.toFixed(2) + 'A/颗) · CH ' + l.pCapH.toFixed(2) + 'W (' + l.iChPerCap.toFixed(2) + 'A/颗)', 'cat-cap');
+    }
+
+    // Total loss & efficiency formula summary box
+    var totBox = document.getElementById('bb-loss-total-formula');
+    if (totBox) {
+      totBox.innerHTML =
+        '<div class="bb-tf-title">整机总损耗与效率完整计算公式</div>' +
+        '<div class="calc-formula">' +
+        'Ploss,tot = P_QH + P_QL + P_core + P_cu + P_shunt + P_CL + P_CH + P_line(LV±/HV±) + P_bus\n' +
+        '          = ' + l.qhTot.toFixed(2) + ' + ' + l.qlTot.toFixed(2) + ' + ' + l.coreTot.toFixed(2) + ' + ' + l.copperTot.toFixed(2) +
+        ' + ' + l.pShuntTot.toFixed(2) + ' + ' + l.pCapL.toFixed(2) + ' + ' + l.pCapH.toFixed(2) + ' + ' + (l.pLineTot || 0).toFixed(2) + ' + ' + l.pBusTot.toFixed(2) +
+        ' = <strong>' + l.totalLoss.toFixed(2) + ' W</strong>\n' +
+        'Pin = Pout + Ploss,tot = ' + cyc.pOut.toFixed(1) + ' + ' + l.totalLoss.toFixed(2) + ' = ' + l.pIn.toFixed(2) + ' W\n' +
+        'η   = (Pout / Pin) × 100% = (' + cyc.pOut.toFixed(1) + ' / ' + l.pIn.toFixed(2) + ') × 100% = <strong>' + l.efficiency.toFixed(2) + '%</strong>' +
+        '</div>';
     }
 
     // Stress diagnostics strip
@@ -275,18 +338,28 @@
       var cu = l.copperPh;
       var openCore = !!expandedKeys['bb_ind_core'];
       var openCu = !!expandedKeys['bb_ind_cu'];
+      var coreTag = (core.coreModelName ? (core.coreModelName + ' · ') : '') + core.matLabel + ' · ' + core.turns + 'T';
       var mHtml = '<tr class="exp-row' + (openCore ? ' expanded' : '') + '" data-exp-key="bb_ind_core">' +
         '<td><span class="exp-chevron">' + (openCore ? '▼' : '▶') + '</span><strong>Lk 磁芯铁损 (×' + nAct + '相)</strong></td>' +
-        '<td>' + core.matLabel + ' · ' + core.turns + 'T</td>' +
+        '<td>' + coreTag + '</td>' +
         '<td>' + (cyc.fs / 1e3).toFixed(1) + ' kHz</td>' +
         '<td>ΔB=' + (cyc.deltaB * 1e3).toFixed(1) + 'mT · Bpk=' + (cyc.bPkTot * 1e3).toFixed(0) + 'mT</td>' +
         '<td>ki=' + core.ki.toFixed(3) + '</td>' +
         '<td class="num-bold">' + l.coreTot.toFixed(2) + '</td>' +
         '<td>' + ((l.coreTot / total) * 100).toFixed(1) + '%</td></tr>';
       if (openCore) {
+        var iPkAbs = Math.max(Math.abs(cyc.iMax), Math.abs(cyc.iMin));
         mHtml += '<tr class="calc-drawer-row"><td colspan="7"><div class="calc-drawer"><div class="calc-grid">' +
-          stepCard('1. DC偏置 + 脉动磁密', 'Bdc = L·|IL_dc|/(N·Ae) = ' + (cyc.bDc * 1e3).toFixed(1) + ' mT, ΔB = ' + (cyc.deltaB * 1e3).toFixed(1) + ' mT', '总峰值 Bpk,tot = <strong>' + (cyc.bPkTot * 1e3).toFixed(1) + ' mT</strong> (Bsat=' + (core.bsat * 1e3).toFixed(0) + ' mT)') +
-          stepCard('2. iGSE 铁损积分', 'Ve=' + (core.ve * 1e6).toFixed(0) + 'mm³, k=' + core.steinK + ', α=' + core.steinAlpha + ', β=' + core.steinBeta, '单相 ' + core.pCore.toFixed(2) + ' W × ' + nAct + '相 = <strong>' + l.coreTot.toFixed(2) + ' W</strong>') +
+          stepCard('1. 直流偏置磁密、交流摆幅与峰值磁密',
+            'Bdc = L·|IL,ph,dc| / (N·Ae) = ' + (cyc.L * 1e6).toFixed(2) + 'µH×' + Math.abs(cyc.iLPhDc).toFixed(2) + 'A / (' + core.turns + '×' + (core.ae * 1e6).toFixed(0) + 'mm²) = ' + (cyc.bDc * 1e3).toFixed(1) + ' mT\n' +
+            'ΔB  = L·ΔIL,ph / (N·Ae) = ' + (cyc.L * 1e6).toFixed(2) + 'µH×' + cyc.deltaILPh.toFixed(2) + 'A / (' + core.turns + '×' + (core.ae * 1e6).toFixed(0) + 'mm²) = ' + (cyc.deltaB * 1e3).toFixed(1) + ' mT\n' +
+            'Bpk,tot = L·Ipk / (N·Ae) = ' + (cyc.L * 1e6).toFixed(2) + 'µH×' + iPkAbs.toFixed(2) + 'A / (' + core.turns + '×' + (core.ae * 1e6).toFixed(0) + 'mm²)',
+            '总峰值 Bpk,tot = <strong>' + (cyc.bPkTot * 1e3).toFixed(1) + ' mT</strong> (Bsat=' + (core.bsat * 1e3).toFixed(0) + ' mT)') +
+          stepCard('2. 改进 Steinmetz (iGSE) 铁损积分',
+            'ki = (1000·k) / [(2000π)^α · 2^(β−α) · Iα] = ' + core.ki.toFixed(4) + '\n' +
+            'Pv = (1/Ts)·∫ ki·|dB/dt|^α·(ΔB)^(β−α) dt = ' + (core.pvWm3 / 1e3).toFixed(2) + ' kW/m³\n' +
+            'Pcore,ph = Ve × Pv = ' + (core.ve * 1e9).toFixed(0) + 'mm³ × ' + (core.pvWm3 / 1e3).toFixed(2) + 'kW/m³ (k=' + core.steinK + ', α=' + core.steinAlpha + ', β=' + core.steinBeta + ')',
+            '单相 ' + core.pCore.toFixed(2) + ' W × ' + nAct + '相 = <strong>' + l.coreTot.toFixed(2) + ' W</strong>') +
           '</div></div></td></tr>';
       }
       mHtml += '<tr class="exp-row' + (openCu ? ' expanded' : '') + '" data-exp-key="bb_ind_cu">' +
@@ -298,8 +371,18 @@
         '<td class="num-bold">' + l.copperTot.toFixed(2) + '</td>' +
         '<td>' + ((l.copperTot / total) * 100).toFixed(1) + '%</td></tr>';
       if (openCu) {
+        var pDcOnly = cyc.iLPhDc * cyc.iLPhDc * cu.rdc;
+        var pAcOnly = Math.max(cu.pCu - pDcOnly, 0);
         mHtml += '<tr class="calc-drawer-row"><td colspan="7"><div class="calc-drawer"><div class="calc-grid">' +
-          stepCard('1. 直流与谐波铜损', 'Pdc=' + cu.pDc.toFixed(2) + ' W, 综合交流系数 FR,eff=' + cu.frEff.toFixed(3), '单相 Pcu=' + cu.pCu.toFixed(2) + ' W × ' + nAct + '相 = <strong>' + l.copperTot.toFixed(2) + ' W</strong>') +
+          stepCard('1. 温度修正电阻率 ρ(Tcu) 与直流电阻 Rdc',
+            'ρ(Tcu) = 1.724×10⁻⁸ × [1 + 0.00393×(' + cu.tcu.toFixed(1) + ' − 20)] = ' + (cu.rho * 1e8).toFixed(3) + '×10⁻⁸ Ω·m\n' +
+            'Rdc    = ρ·Lcu / Scu = ' + (cu.rho * 1e8).toFixed(3) + '×10⁻⁸ × ' + cu.lcu.toFixed(3) + 'm / ' + cu.scu.toFixed(2) + 'mm² = ' + (cu.rdc * 1e3).toFixed(3) + ' mΩ',
+            '趋肤深度 δ₁ = <strong>' + (cu.delta1Mm || 0).toFixed(3) + ' mm</strong> @ ' + (cyc.fs / 1e3).toFixed(1) + 'kHz') +
+          stepCard('2. 直流铜损 + 谐波 Dowell 交流铜损',
+            'Pdc = IL,dc² × Rdc = (' + Math.abs(cyc.iLPhDc).toFixed(2) + ')² × ' + (cu.rdc * 1e3).toFixed(3) + 'mΩ = ' + pDcOnly.toFixed(3) + ' W\n' +
+            'Pac = Σ(h=1..12) Ih² × Rdc × FR,h(ξh, m=' + cu.layers + ') = ' + pAcOnly.toFixed(3) + ' W\n' +
+            'FR,eff = Pcu / (IL,rms²·Rdc) = ' + cu.frEff.toFixed(3) + '  (Pcu,ph = Pdc + Pac)',
+            '单相 ' + cu.pCu.toFixed(2) + ' W × ' + nAct + '相 = <strong>' + l.copperTot.toFixed(2) + ' W</strong>') +
           '</div></div></td></tr>';
       }
       magBody.innerHTML = mHtml;
@@ -338,33 +421,60 @@
         '单颗 ' + (l.pShuntPerRes || l.pShuntPh).toFixed(3) + ' W · 单相 ' + l.pShuntPh.toFixed(3) + ' W · 合计 <strong>' + l.pShuntTot.toFixed(2) + ' W</strong> · 峰值信号 ' + l.vSensePkMv.toFixed(1) + ' mV'
       );
       addPassRow(
-        'bb_cap_l', '低压侧电解电容组 CL (19.2V侧)',
+        'bb_cap_l', '低压侧电解电容组 CL (端口 ' + cyc.vL.toFixed(1) + 'V / 电容 ' + (cyc.vCapL || cyc.vL).toFixed(2) + 'V)',
         (cap.cLCount || 6) + ' 颗 × ' + ((cap.cLUnit || 1000e-6) * 1e6).toFixed(0) + 'µF (总 ' + (cyc.cLTot * 1e6).toFixed(0) + 'µF)',
         '等效 ' + (cyc.esrLTot * 1e3).toFixed(2) + ' mΩ',
         '总 Icl=' + cyc.iClRms.toFixed(2) + 'A (单颗 ' + l.iClPerCap.toFixed(2) + 'A)',
         l.pCapL,
-        'CL 纹波电流损耗与电压纹波',
-        'P_CL = I_CL,rms² × ESR_CL,eq = (' + cyc.iClRms.toFixed(2) + ')² × ' + (cyc.esrLTot * 1e3).toFixed(2) + 'mΩ',
+        'CL 纹波电流分流损耗与电压纹波',
+        'k_cap,L = |Zline,L| / |Zcap,L + Zline,L| = ' + ((cyc.kCapL !== undefined ? cyc.kCapL : 1) * 100).toFixed(1) + '% (f_rip=' + ((cyc.nActive * cyc.fs) / 1e3).toFixed(0) + 'kHz)\n' +
+        'P_CL = I_CL,rms² × ESR_CL,eq = (' + cyc.iClRms.toFixed(2) + 'A)² × ' + (cyc.esrLTot * 1e3).toFixed(2) + 'mΩ',
         '<strong>' + l.pCapL.toFixed(2) + ' W</strong> · 峰峰值纹波 ΔVL = ' + (cyc.deltaVLpp * 1e3).toFixed(1) + ' mV'
       );
       addPassRow(
-        'bb_cap_h', '高压侧电解电容组 CH (50V侧)',
+        'bb_cap_h', '高压侧电解电容组 CH (端口 ' + cyc.vH.toFixed(1) + 'V / 电容 ' + (cyc.vCapH || cyc.vH).toFixed(2) + 'V)',
         (cap.cHCount || 6) + ' 颗 × ' + ((cap.cHUnit || 680e-6) * 1e6).toFixed(0) + 'µF (总 ' + (cyc.cHTot * 1e6).toFixed(0) + 'µF)',
         '等效 ' + (cyc.esrHTot * 1e3).toFixed(2) + ' mΩ',
         '总 Ich=' + cyc.iChRms.toFixed(2) + 'A (单颗 ' + l.iChPerCap.toFixed(2) + 'A)',
         l.pCapH,
-        'CH 纹波电流损耗与电压纹波',
-        'P_CH = I_CH,rms² × ESR_CH,eq = (' + cyc.iChRms.toFixed(2) + ')² × ' + (cyc.esrHTot * 1e3).toFixed(2) + 'mΩ',
+        'CH 纹波电流分流损耗与电压纹波',
+        'k_cap,H = |Zline,H| / |Zcap,H + Zline,H| = ' + ((cyc.kCapH !== undefined ? cyc.kCapH : 1) * 100).toFixed(1) + '% (f_rip=' + ((cyc.nActive * cyc.fs) / 1e3).toFixed(0) + 'kHz)\n' +
+        'P_CH = I_CH,rms² × ESR_CH,eq = (' + cyc.iChRms.toFixed(2) + 'A)² × ' + (cyc.esrHTot * 1e3).toFixed(2) + 'mΩ',
         '<strong>' + l.pCapH.toFixed(2) + ' W</strong> · 峰峰值纹波 ΔVH = ' + (cyc.deltaVHpp * 1e3).toFixed(1) + ' mV'
       );
       addPassRow(
-        'bb_bus', '低压/高压母排与 PCB 寄生阻抗',
+        'bb_line_l', '低压侧线路阻抗 Z_LV+ / Z_LV− (端口 ↔ CL)',
+        '正极 ' + ((cyc.rLvPos || 0) * 1e3).toFixed(2) + 'mΩ/' + ((cyc.lLvPos || 0) * 1e6).toFixed(2) + 'µH · 负极 ' + ((cyc.rLvNeg || 0) * 1e3).toFixed(2) + 'mΩ/' + ((cyc.lLvNeg || 0) * 1e6).toFixed(2) + 'µH',
+        '合计 ' + ((cyc.rLineL || 0) * 1e3).toFixed(2) + ' mΩ / ' + ((cyc.lLineL || 0) * 1e6).toFixed(2) + ' µH',
+        'Iport,L=' + (cyc.iPortLRms || 0).toFixed(1) + 'A rms · ΔV=' + Math.abs(cyc.vDropLineL || 0).toFixed(3) + 'V',
+        l.pLineL || 0,
+        '低压侧正/负极线路阻抗压降与损耗 (端口 ↔ CL)',
+        'ΔV_L = IL,dc·(R_LV+ + R_LV−) = ' + Math.abs(cyc.iLTotDc).toFixed(1) + 'A × ' + ((cyc.rLineL || 0) * 1e3).toFixed(2) + 'mΩ = ' + Math.abs(cyc.vDropLineL || 0).toFixed(3) + ' V (VCL=' + (cyc.vCapL || cyc.vL).toFixed(2) + 'V)\n' +
+        'P_LV+ = Iport,L,rms²·R_LV+ = (' + (cyc.iPortLRms || 0).toFixed(2) + ')² × ' + ((cyc.rLvPos || 0) * 1e3).toFixed(2) + 'mΩ = ' + (l.pLineLvPos || 0).toFixed(3) + ' W\n' +
+        'P_LV− = Iport,L,rms²·R_LV− = (' + (cyc.iPortLRms || 0).toFixed(2) + ')² × ' + ((cyc.rLvNeg || 0) * 1e3).toFixed(2) + 'mΩ = ' + (l.pLineLvNeg || 0).toFixed(3) + ' W',
+        'LV+ ' + (l.pLineLvPos || 0).toFixed(2) + ' W + LV− ' + (l.pLineLvNeg || 0).toFixed(2) + ' W = <strong>' + (l.pLineL || 0).toFixed(2) + ' W</strong> · 端口交流纹波=' + (cyc.iPortLAcRms || 0).toFixed(2) + 'A'
+      );
+      addPassRow(
+        'bb_line_h', '高压侧线路阻抗 Z_HV+ / Z_HV− (CH ↔ 端口)',
+        '正极 ' + ((cyc.rHvPos || 0) * 1e3).toFixed(2) + 'mΩ/' + ((cyc.lHvPos || 0) * 1e6).toFixed(2) + 'µH · 负极 ' + ((cyc.rHvNeg || 0) * 1e3).toFixed(2) + 'mΩ/' + ((cyc.lHvNeg || 0) * 1e6).toFixed(2) + 'µH',
+        '合计 ' + ((cyc.rLineH || 0) * 1e3).toFixed(2) + ' mΩ / ' + ((cyc.lLineH || 0) * 1e6).toFixed(2) + ' µH',
+        'Iport,H=' + (cyc.iPortHRms || 0).toFixed(1) + 'A rms · ΔV=' + Math.abs(cyc.vDropLineH || 0).toFixed(3) + 'V',
+        l.pLineH || 0,
+        '高压侧正/负极线路阻抗压降与损耗 (CH ↔ 端口)',
+        'ΔV_H = IH,dc·(R_HV+ + R_HV−) = ' + Math.abs(cyc.iHTotDc).toFixed(1) + 'A × ' + ((cyc.rLineH || 0) * 1e3).toFixed(2) + 'mΩ = ' + Math.abs(cyc.vDropLineH || 0).toFixed(3) + ' V (VCH=' + (cyc.vCapH || cyc.vH).toFixed(2) + 'V)\n' +
+        'P_HV+ = Iport,H,rms²·R_HV+ = (' + (cyc.iPortHRms || 0).toFixed(2) + ')² × ' + ((cyc.rHvPos || 0) * 1e3).toFixed(2) + 'mΩ = ' + (l.pLineHvPos || 0).toFixed(3) + ' W\n' +
+        'P_HV− = Iport,H,rms²·R_HV− = (' + (cyc.iPortHRms || 0).toFixed(2) + ')² × ' + ((cyc.rHvNeg || 0) * 1e3).toFixed(2) + 'mΩ = ' + (l.pLineHvNeg || 0).toFixed(3) + ' W',
+        'HV+ ' + (l.pLineHvPos || 0).toFixed(2) + ' W + HV− ' + (l.pLineHvNeg || 0).toFixed(2) + ' W = <strong>' + (l.pLineH || 0).toFixed(2) + ' W</strong> · 端口交流纹波=' + (cyc.iPortHAcRms || 0).toFixed(2) + 'A'
+      );
+      addPassRow(
+        'bb_bus', '内部板级汇流母排与 PCB 寄生电阻',
         'Rbus,L + Rbus,H',
         ((cap.rBusL || 0.00015) * 1e3).toFixed(2) + ' / ' + ((cap.rBusH || 0.0003) * 1e3).toFixed(2) + ' mΩ',
         'IL,tot=' + cyc.iLTotRms.toFixed(1) + 'A · IH,tot=' + cyc.iHTotRms.toFixed(1) + 'A',
         l.pBusTot,
-        '母排汇流损耗',
-        'Pbus = IL,tot,rms²·Rbus,L + IH,tot,rms²·Rbus,H',
+        '母排汇流损耗 (电容阵列至半桥)',
+        'Pbus = IL,tot,rms²·Rbus,L + IH,tot,rms²·Rbus,H\n' +
+        '     = (' + cyc.iLTotRms.toFixed(2) + ')²×' + ((cap.rBusL || 0.00015) * 1e3).toFixed(2) + 'mΩ + (' + cyc.iHTotRms.toFixed(2) + ')²×' + ((cap.rBusH || 0.0003) * 1e3).toFixed(2) + 'mΩ',
         '低压侧 ' + l.pBusL.toFixed(2) + ' W + 高压侧 ' + l.pBusH.toFixed(2) + ' W = <strong>' + l.pBusTot.toFixed(2) + ' W</strong>'
       );
       passBody.innerHTML = pHtml;
@@ -390,11 +500,74 @@
     }
   }
 
+  function renderInductorExpr(sol, params) {
+    var box = document.getElementById('bb-il-expr-box');
+    if (!box || !sol || !sol.cycle) return;
+    var cyc = sol.cycle;
+    var segs = cyc.iL1Segments || [];
+    var TsUs = cyc.Ts * 1e6;
+    var dirDesc = cyc.isBoost
+      ? 'Boost 正向参考：iL1 > 0 表示电流从 VL 流向 SW1（实际功率流向）'
+      : 'Buck 统一参考：iL1 定义为从 VL 流向 SW1（Buck 时 iL1 < 0，实际负载输出电流幅值为 |iL1| = −iL1）';
+
+    var metaHtml = '<div class="bb-il-meta">' +
+      '<span><strong>周期与频率:</strong> Ts = ' + TsUs.toFixed(3) + ' µs (fs = ' + (cyc.fs / 1e3).toFixed(1) + ' kHz, td = ' + (cyc.td * 1e9).toFixed(0) + ' ns)</span>' +
+      '<span><strong>有效电容电压:</strong> VCL = ' + (cyc.vCapL || cyc.vL).toFixed(2) + ' V · VCH = ' + (cyc.vCapH || cyc.vH).toFixed(2) + ' V · L = ' + (cyc.L * 1e6).toFixed(2) + ' µH</span>' +
+      '<span><strong>周期重复性:</strong> iL1(t + k·Ts) = iL1(t) (k ∈ Z)</span>' +
+      '<span><strong>交错移相:</strong> iLk(t) = iL1(t − (k−1)·Ts / ' + cyc.nActive + ') (k = 1..' + cyc.nActive + ')</span>' +
+      '</div>' +
+      '<div class="bb-il-dir-note">' + dirDesc + '</div>';
+
+    var cardsHtml = '<div class="bb-il-expr-grid">' + segs.map(function (s) {
+      var cls = 'bb-il-seg-card' + (s.isDeadTime ? ' deadtime' : '');
+      var badge = s.isDeadTime ? '<span class="bb-seg-badge dt">死区换流 / 二极管</span>' : '<span class="bb-seg-badge">主/同步导通</span>';
+      var slopeTxt = (s.slopeApUs >= 0 ? '+' : '−') + Math.abs(s.slopeApUs).toFixed(3) + ' A/µs';
+      var vLTxt = (s.vL >= 0 ? '+' : '−') + Math.abs(s.vL).toFixed(2) + ' V';
+      return '<div class="' + cls + '">' +
+        '<div class="bb-il-seg-head">' +
+          '<strong>' + escHtml(s.stage + ' ' + s.tag) + '</strong>' + badge +
+        '</div>' +
+        '<div class="bb-il-seg-range">区间: ' + s.tStartUs.toFixed(3) + ' µs ≤ t &lt; ' + s.tEndUs.toFixed(3) + ' µs (' + s.durNs.toFixed(1) + ' ns) &nbsp;·&nbsp; vL1 = <strong>' + vLTxt + '</strong> &nbsp;·&nbsp; diL1/dt = <strong>' + slopeTxt + '</strong></div>' +
+        '<div class="bb-il-seg-eq">' +
+          '<div class="sym">' + escHtml(s.symEq) + '</div>' +
+          '<div class="num">' + escHtml(s.numEq) + '</div>' +
+          (s.buckMagEq ? '<div class="mag">' + escHtml(s.buckMagEq) + '  <em>(Buck 负载电流幅值)</em></div>' : '') +
+        '</div>' +
+        '<div class="bb-il-seg-foot">iL1: ' + s.iStart.toFixed(2) + ' A → ' + s.iEnd.toFixed(2) + ' A' + (s.note ? ' &nbsp;|&nbsp; ' + escHtml(s.note) : '') + '</div>' +
+      '</div>';
+    }).join('') + '</div>';
+
+    box.innerHTML = metaHtml + cardsHtml;
+  }
+
+  function getInductorExprPlainText(sol) {
+    if (!sol || !sol.cycle) return '';
+    var cyc = sol.cycle;
+    var segs = cyc.iL1Segments || [];
+    var lines = [
+      '# 单相电感电流分段解析表达式 iL1(t) — ' + (cyc.isBoost ? 'Boost' : 'Buck') + ' ' + cyc.nActive + '相',
+      'Ts = ' + (cyc.Ts * 1e6).toFixed(3) + ' us, fs = ' + (cyc.fs / 1e3).toFixed(1) + ' kHz, td = ' + (cyc.td * 1e9).toFixed(0) + ' ns, L = ' + (cyc.L * 1e6).toFixed(2) + ' uH',
+      'VCL = ' + (cyc.vCapL || cyc.vL).toFixed(2) + ' V, VCH = ' + (cyc.vCapH || cyc.vH).toFixed(2) + ' V',
+      '周期重复: iL1(t + k*Ts) = iL1(t);  交错移相: iLk(t) = iL1(t - (k-1)*Ts/' + cyc.nActive + ')',
+      ''
+    ];
+    for (var i = 0; i < segs.length; i++) {
+      var s = segs[i];
+      lines.push(s.stage + ' ' + s.tag + ' [' + s.tStartUs.toFixed(3) + ' us, ' + s.tEndUs.toFixed(3) + ' us):');
+      lines.push('   vL1 = ' + s.vL.toFixed(2) + ' V, diL1/dt = ' + s.slopeApUs.toFixed(3) + ' A/us');
+      lines.push('   ' + s.numEq);
+      if (s.buckMagEq) lines.push('   ' + s.buckMagEq);
+    }
+    return lines.join('\n');
+  }
+
   DABCyclo.BBLosses = {
     toggleRow: toggleRow,
     setAllExpanded: setAllExpanded,
     renderDonutChart: renderDonutChart,
     renderMechanismChart: renderMechanismChart,
-    renderTables: renderTables
+    renderTables: renderTables,
+    renderInductorExpr: renderInductorExpr,
+    getInductorExprPlainText: getInductorExprPlainText
   };
 })(window);

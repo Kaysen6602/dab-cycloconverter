@@ -2604,6 +2604,17 @@
         renderAll(false);
       }
     });
+    var _toastTimer = null;
+    DABCyclo.showToast = function (msg, isErr) {
+      var el = $('app-toast');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.toggle('error', !!isErr);
+      el.classList.remove('hidden');
+      if (_toastTimer) clearTimeout(_toastTimer);
+      _toastTimer = setTimeout(function () { el.classList.add('hidden'); }, 3200);
+    };
+
     $('btn-export').addEventListener('click', function () {
       if (DABCyclo.activeBranch === 'buckboost' && DABCyclo.BBApp && DABCyclo.BBApp.exportJson) {
         DABCyclo.BBApp.exportJson();
@@ -2618,7 +2629,44 @@
         return;
       }
       exportReportJson();
+      DABCyclo.showToast('已保存当前 DAB 参数文件');
     });
+
+    if ($('btn-import') && $('file-import-params')) {
+      $('btn-import').addEventListener('click', function () {
+        $('file-import-params').click();
+      });
+      $('file-import-params').addEventListener('change', function () {
+        var file = this.files && this.files[0];
+        if (!file) return;
+        var fileInput = this;
+        var reader = new FileReader();
+        reader.onload = function (evt) {
+          try {
+            var data = JSON.parse(String(evt.target.result || ''));
+            var br = data.branch || '';
+            if (br === 'bidirectional_interleaved_buck_boost' || (DABCyclo.activeBranch === 'buckboost' && !br)) {
+              if (DABCyclo.BBApp && DABCyclo.BBApp.importJson) DABCyclo.BBApp.importJson(data, file.name);
+            } else if (br === 'magnetics_3d_studio' || (DABCyclo.activeBranch === 'magnetics' && !br)) {
+              if (DABCyclo.MagApp && DABCyclo.MagApp.importJson) DABCyclo.MagApp.importJson(data, file.name);
+            } else if (data.params) {
+              state.params = Object.assign({}, Presets.createParams(state.activePresetId), data.params);
+              populateDeviceSelects();
+              syncInputsFromParams();
+              recomputeAll();
+              DABCyclo.showToast('已导入 DAB 参数：' + file.name);
+            } else {
+              DABCyclo.showToast('无法识别的参数文件格式', true);
+            }
+          } catch (err) {
+            DABCyclo.showToast('JSON 解析失败：' + err.message, true);
+          } finally {
+            fileInput.value = '';
+          }
+        };
+        reader.readAsText(file, 'utf-8');
+      });
+    }
     $('btn-formulas').addEventListener('click', function () {
       if (DABCyclo.activeBranch === 'buckboost' && $('bb-formula-modal')) {
         $('bb-formula-modal').classList.remove('hidden');
