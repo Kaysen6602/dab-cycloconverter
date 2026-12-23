@@ -2694,3 +2694,56 @@ tr.sweep-best-row {
   color: #0f172a;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
 }
+
+/* Per-Harmonic DFT & Dowell AC Copper Loss Table */
+.mini-harm-wrap {
+  margin-top: 9px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 10px;
+}
+
+.mini-harm-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  margin-bottom: 5px;
+}
+
+.mini-harm-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 10.8px;
+}
+
+.mini-harm-table th,
+.mini-harm-table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.mini-harm-table th:first-child,
+.mini-harm-table td:first-child {
+  text-align: left;
+}
+
+.mini-harm-table thead th {
+  color: var(--text-muted);
+  font-weight: 600;
+  background: var(--bg-inset);
+}
+
+.mini-harm-table tbody tr:hover {
+  background: rgba(56, 189, 248, 0.06);
+}
+
+.mini-harm-table tfoot td {
+  border-top: 1px solid var(--border-strong);
+  border-bottom: none;
+  color: var(--text-main);
+  background: var(--bg-inset);
+}

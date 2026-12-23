@@ -3018,7 +3018,14 @@ Pshunt = Nact · IL,ph,rms² · (Runit / Npar) ,   Pline = Iport,L,rms²·(R_LV+
 Pcap = ICL,rms² · (ESR_L / N_CL) + ICH,rms² · (ESR_H / N_CH) ,   PL = Nact · [Pcore(iGSE) + Pcu(DC + Dowell)]</div>
       </div>
       <div class="formula-block">
-        <h4>4. 最优效率控制 (OPT_EFF)</h4>
+        <h4>4. 绕组交流铜损 (DFT 谐波分解 + Dowell 趋肤/邻近效应)</h4>
+        <div class="formula-code">δh = √[ρ(Tcu) / (π·μ0·h·fs)] ,   ξh = d_eff / δh   (圆线/利兹线 d_eff = 0.8342·d; 扁线/PCB d_eff = h_cu)
+M(ξ) = [sinh(2ξ)+sin(2ξ)] / [cosh(2ξ)−cos(2ξ)] ,   D(ξ) = [sinh(ξ)−sin(ξ)] / [cosh(ξ)+cos(ξ)]
+FR,h = ξh · [M(ξh) + (2/3)·(m_eff² − 1)·D(ξh)]   (ξh &lt; 0.05 时用 Taylor: 1 + [(5m²−1)/45]·ξh⁴)
+Pcu,ph = I0²·Rdc + Σ_{h=1..12} Ih,rms²·Rdc·FR,h + P_tail</div>
+      </div>
+      <div class="formula-block">
+        <h4>5. 最优效率控制 (OPT_EFF)</h4>
         <div class="formula-code">min_{Nact ∈ [1..Nph], Mode ∈ {CCM, TCM}, fs ∈ [fs,min, fs,max]} [ P_MOS + P_ind + P_cap + P_shunt + P_bus ]</div>
       </div>
     </div>

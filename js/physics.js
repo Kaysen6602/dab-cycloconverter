@@ -1214,35 +1214,53 @@
     var delta = Math.sqrt(rho / (Math.PI * fh * mu0));
     var dEff;
     var m = Math.max(layers || 1, 0.5);
+    var nStrands = 1;
+    var dBaseMm = Math.max(dimMm || 0.4, 0.02);
     if (wireType === 'round') {
       var dRound = (useDimForRound && dimMm > 0)
         ? Math.max(dimMm, 0.05) * 1e-3
         : Math.sqrt(4 * Math.max(scuMm2, 0.05) / Math.PI) * 1e-3;
+      dBaseMm = dRound * 1000;
       dEff = 0.8342 * dRound;
     } else if (wireType === 'litz') {
       var dStrandMm = clamp(dimMm || 0.10, 0.02, 0.8);
+      dBaseMm = dStrandMm;
       dEff = 0.8342 * dStrandMm * 1e-3;
-      var nStrands = Math.max(1, Math.max(scuMm2, 0.05) / (Math.PI * Math.pow(dStrandMm * 0.5, 2)));
+      nStrands = Math.max(1, Math.max(scuMm2, 0.05) / (Math.PI * Math.pow(dStrandMm * 0.5, 2)));
       m = Math.max(layers || 1, 1) * (1 + 0.12 * Math.log10(nStrands));
     } else {
       // flat copper or PCB trace
-      dEff = Math.max(dimMm || 0.4, 0.02) * 1e-3;
+      dEff = dBaseMm * 1e-3;
     }
 
     var x = Math.min(dEff / Math.max(delta, 1e-9), 20);
-    var fr;
+    var fr, M_real, D_real, usedTaylor = false;
     if (x < 0.05) {
+      usedTaylor = true;
+      M_real = 1 / Math.max(x, 1e-6);
+      D_real = x / 3;
       fr = 1 + ((5 * m * m - 1) / 45) * Math.pow(x, 4);
     } else {
       var sh2 = Math.sinh(2 * x);
       var ch2 = Math.cosh(2 * x);
       var sn2 = Math.sin(2 * x);
       var cs2 = Math.cos(2 * x);
-      var M_real = (sh2 + sn2) / Math.max(ch2 - cs2, 1e-12);
-      var D_real = (Math.sinh(x) - Math.sin(x)) / Math.max(Math.cosh(x) + Math.cos(x), 1e-12);
+      M_real = (sh2 + sn2) / Math.max(ch2 - cs2, 1e-12);
+      D_real = (Math.sinh(x) - Math.sin(x)) / Math.max(Math.cosh(x) + Math.cos(x), 1e-12);
       fr = x * (M_real + (2 * (m * m - 1) / 3) * D_real);
     }
-    return { fr: Math.max(fr, 1), deltaMm: delta * 1000, dEffMm: dEff * 1000, mEff: m };
+    return {
+      fr: Math.max(fr, 1),
+      deltaMm: delta * 1000,
+      dEffMm: dEff * 1000,
+      dBaseMm: dBaseMm,
+      mEff: m,
+      nStrands: nStrands,
+      x: x,
+      mReal: M_real,
+      dReal: D_real,
+      usedTaylor: usedTaylor
+    };
   }
 
   function computeWindingCopper(waveformArr, cfg, fs, maxH) {
@@ -1262,10 +1280,12 @@
     }
     var i0 = sum / N;
     var iRms = Math.sqrt(sumSq / N);
-    var pCu = i0 * i0 * rdc;
+    var pDcOnly = i0 * i0 * rdc;
+    var pCu = pDcOnly;
     var capturedSq = i0 * i0;
 
     var harmList = [];
+    var allHarmonics = [];
     var useDimRound = !!cfg.useDimForRound;
     var fr1Info = calcDowellFR(1, fs, cfg.wireType, cfg.dim, scu, cfg.layers, rho, useDimRound);
 
@@ -1282,42 +1302,78 @@
       var ihRmsSq = 0.5 * (re * re + im * im);
       capturedSq += ihRmsSq;
       var df = calcDowellFR(h, fs, cfg.wireType, cfg.dim, scu, cfg.layers, rho, useDimRound);
-      var pHarm = ihRmsSq * rdc * df.fr;
+      var racH = rdc * df.fr;
+      var pHarm = ihRmsSq * racH;
       pCu += pHarm;
+      var hItem = {
+        h: h,
+        fh: h * fs,
+        ihRms: Math.sqrt(ihRmsSq),
+        deltaMm: df.deltaMm,
+        x: df.x,
+        mReal: df.mReal,
+        dReal: df.dReal,
+        fr: df.fr,
+        rac: racH,
+        loss: pHarm
+      };
+      allHarmonics.push(hItem);
       if (h === 1 || h === 3 || h === 5 || h === 7) {
-        harmList.push({ h: h, ihRms: Math.sqrt(ihRmsSq), fr: df.fr, loss: pHarm });
+        harmList.push({ h: h, ihRms: hItem.ihRms, fr: df.fr, loss: pHarm });
       }
     }
 
     // Add residual high-frequency tail above H harmonics if any
     var remSq = Math.max(sumSq / N - capturedSq, 0);
+    var tailFr = 1, tailLoss = 0;
     if (remSq > 1e-6) {
       var tailDf = calcDowellFR(H + 1, fs, cfg.wireType, cfg.dim, scu, cfg.layers, rho, useDimRound);
-      pCu += remSq * rdc * tailDf.fr;
+      tailFr = tailDf.fr;
+      tailLoss = remSq * rdc * tailFr;
+      pCu += tailLoss;
     }
 
     var pDc = iRms * iRms * rdc;
+    var pAcOnly = Math.max(pCu - pDcOnly, 0);
+    var iAcRms = Math.sqrt(Math.max(iRms * iRms - i0 * i0, 0));
     var frEff = pDc > 1e-12 ? (pCu / pDc) : fr1Info.fr;
     var racEff = rdc * frEff;
 
     return {
       wireType: cfg.wireType || 'round',
+      fs: fs,
+      maxH: H,
       scu: scu,
       lcu: lcu,
       tcu: tcu,
       dim: cfg.dim || 0.1,
       layers: cfg.layers || 1,
+      dBaseMm: fr1Info.dBaseMm,
+      dEffMm: fr1Info.dEffMm,
+      mEff: fr1Info.mEff,
+      nStrands: fr1Info.nStrands,
       rho: rho,
       rdc: rdc,
       i0: i0,
       iRms: iRms,
+      iAcRms: iAcRms,
       delta1Mm: fr1Info.deltaMm,
+      x1: fr1Info.x,
+      mReal1: fr1Info.mReal,
+      dReal1: fr1Info.dReal,
+      usedTaylor1: fr1Info.usedTaylor,
       fr1: fr1Info.fr,
       frEff: frEff,
       racEff: racEff,
       pDc: pDc,
+      pDcOnly: pDcOnly,
+      pAcOnly: pAcOnly,
+      tailIrms: Math.sqrt(remSq),
+      tailFr: tailFr,
+      tailLoss: tailLoss,
       pCu: pCu,
-      harmonics: harmList
+      harmonics: harmList,
+      allHarmonics: allHarmonics
     };
   }
 

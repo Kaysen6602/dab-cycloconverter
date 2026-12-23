@@ -371,19 +371,127 @@
         '<td class="num-bold">' + l.copperTot.toFixed(2) + '</td>' +
         '<td>' + ((l.copperTot / total) * 100).toFixed(1) + '%</td></tr>';
       if (openCu) {
-        var pDcOnly = cyc.iLPhDc * cyc.iLPhDc * cu.rdc;
-        var pAcOnly = Math.max(cu.pCu - pDcOnly, 0);
+        var i0Abs = Math.abs(cu.i0 !== undefined ? cu.i0 : cyc.iLPhDc);
+        var pDcOnly = (cu.pDcOnly !== undefined) ? cu.pDcOnly : (i0Abs * i0Abs * cu.rdc);
+        var pAcOnly = (cu.pAcOnly !== undefined) ? cu.pAcOnly : Math.max(cu.pCu - pDcOnly, 0);
+        var iAcRms = (cu.iAcRms !== undefined) ? cu.iAcRms : Math.sqrt(Math.max(cyc.iLPhRms * cyc.iLPhRms - i0Abs * i0Abs, 0));
+        var dBase = (cu.dBaseMm !== undefined) ? cu.dBaseMm : (cu.dim || 0.5);
+        var dEff = (cu.dEffMm !== undefined) ? cu.dEffMm : dBase;
+        var mEff = (cu.mEff !== undefined) ? cu.mEff : (cu.layers || 1);
+        var x1 = (cu.x1 !== undefined) ? cu.x1 : (dEff / Math.max(cu.delta1Mm || 0.25, 1e-6));
+        var mReal1 = (cu.mReal1 !== undefined) ? cu.mReal1 : 0;
+        var dReal1 = (cu.dReal1 !== undefined) ? cu.dReal1 : 0;
+        var fr1Val = (cu.fr1 !== undefined) ? cu.fr1 : 1;
+        var rdcMo = cu.rdc * 1e3;
+        var fsKhz = (cu.fs || cyc.fs) / 1e3;
+        var maxH = cu.maxH || 12;
+
+        var wireConvLine = '';
+        if (cu.wireType === 'litz') {
+          wireConvLine = '利兹线: d_eff = 0.8342×ds = 0.8342×' + dBase.toFixed(3) + ' = ' + dEff.toFixed(4) + ' mm\n' +
+            'm_eff = m×(1 + 0.12·lg Ns) = ' + (cu.layers || 1).toFixed(1) + '×(1 + 0.12×lg ' + Math.round(cu.nStrands || 1) + ') = ' + mEff.toFixed(3);
+        } else if (cu.wireType === 'round') {
+          wireConvLine = '圆铜线: d_eff = 0.8342×d = 0.8342×' + dBase.toFixed(3) + ' = ' + dEff.toFixed(4) + ' mm\n' +
+            '等效层数 m_eff = ' + mEff.toFixed(2);
+        } else if (cu.wireType === 'pcb') {
+          wireConvLine = 'PCB 铜箔: d_eff = h_cu = ' + dEff.toFixed(3) + ' mm\n' +
+            '等效层数 m_eff = ' + mEff.toFixed(2);
+        } else {
+          wireConvLine = '扁铜线: d_eff = h = ' + dEff.toFixed(3) + ' mm\n' +
+            '等效层数 m_eff = ' + mEff.toFixed(2);
+        }
+
+        var dowellLine = cu.usedTaylor1
+          ? ('ξ₁ = ' + x1.toFixed(4) + ' < 0.05 (采用 Taylor 展开避免数值相消)\n' +
+            'FR,1 = 1 + [(5·m_eff² − 1)/45]·ξ₁⁴ = ' + fr1Val.toFixed(4) + '\n' +
+            'Rac,1 = Rdc × FR,1 = ' + rdcMo.toFixed(3) + ' × ' + fr1Val.toFixed(4) + ' = ' + (rdcMo * fr1Val).toFixed(3) + ' mΩ')
+          : ('M(ξ) = [sinh(2ξ)+sin(2ξ)] / [cosh(2ξ)−cos(2ξ)]  ⇒ M(ξ₁) = ' + mReal1.toFixed(4) + '\n' +
+            'D(ξ) = [sinh(ξ)−sin(ξ)] / [cosh(ξ)+cos(ξ)]     ⇒ D(ξ₁) = ' + dReal1.toFixed(4) + '\n' +
+            'FR,1 = ξ₁·[M(ξ₁) + (2/3)·(m_eff²−1)·D(ξ₁)] = ' + fr1Val.toFixed(4) + '  (Rac,1=' + (rdcMo * fr1Val).toFixed(3) + 'mΩ)');
+
+        var harmRowsHtml = '';
+        var allH = cu.allHarmonics || [];
+        var sumH1_6 = 0, sumH7_12 = 0, sumI7_12Sq = 0;
+        for (var hi = 0; hi < allH.length; hi++) {
+          var hm = allH[hi];
+          if (hm.h <= 6) {
+            sumH1_6 += hm.loss;
+            harmRowsHtml += '<tr>' +
+              '<td>h = ' + hm.h + '</td>' +
+              '<td>' + (hm.fh / 1e3).toFixed(1) + '</td>' +
+              '<td>' + hm.ihRms.toFixed(3) + '</td>' +
+              '<td>' + hm.deltaMm.toFixed(3) + '</td>' +
+              '<td>' + hm.x.toFixed(3) + '</td>' +
+              '<td>' + hm.fr.toFixed(4) + '</td>' +
+              '<td>' + (hm.rac * 1e3).toFixed(3) + '</td>' +
+              '<td class="num-bold">' + hm.loss.toFixed(4) + '</td></tr>';
+          } else {
+            sumH7_12 += hm.loss;
+            sumI7_12Sq += hm.ihRms * hm.ihRms;
+          }
+        }
+        if (allH.length > 6) {
+          var i7_12 = Math.sqrt(sumI7_12Sq);
+          var frEq7_12 = (sumI7_12Sq > 1e-9) ? (sumH7_12 / (sumI7_12Sq * cu.rdc)) : 1;
+          harmRowsHtml += '<tr>' +
+            '<td>h = 7..' + maxH + ' (合并)</td>' +
+            '<td>' + ((7 * (cu.fs || cyc.fs)) / 1e3).toFixed(0) + '~' + ((maxH * (cu.fs || cyc.fs)) / 1e3).toFixed(0) + '</td>' +
+            '<td>' + i7_12.toFixed(3) + '</td>' +
+            '<td>—</td>' +
+            '<td>—</td>' +
+            '<td>' + frEq7_12.toFixed(3) + '</td>' +
+            '<td>' + (rdcMo * frEq7_12).toFixed(3) + '</td>' +
+            '<td>' + sumH7_12.toFixed(4) + '</td></tr>';
+        }
+        if ((cu.tailLoss || 0) > 1e-5) {
+          harmRowsHtml += '<tr>' +
+            '<td>h &gt; ' + maxH + ' (高次残差)</td>' +
+            '<td>&gt;' + ((maxH * (cu.fs || cyc.fs)) / 1e3).toFixed(0) + '</td>' +
+            '<td>' + (cu.tailIrms || 0).toFixed(3) + '</td>' +
+            '<td>—</td>' +
+            '<td>—</td>' +
+            '<td>' + (cu.tailFr || 1).toFixed(3) + '</td>' +
+            '<td>' + (rdcMo * (cu.tailFr || 1)).toFixed(3) + '</td>' +
+            '<td>' + (cu.tailLoss || 0).toFixed(4) + '</td></tr>';
+        }
+
+        var harmTableHtml = allH.length ? (
+          '<div class="mini-harm-wrap">' +
+            '<div class="mini-harm-title">逐次谐波 DFT 分解与 Dowell 交流铜损明细（单相 · Pac,h = Ih,rms² × Rac,h）</div>' +
+            '<div class="table-scroll"><table class="mini-harm-table">' +
+              '<thead><tr>' +
+                '<th>谐波阶次</th><th>频率 fh (kHz)</th><th>Ih,rms (A)</th><th>趋肤深度 δh (mm)</th>' +
+                '<th>穿透比 ξh</th><th>Dowell FR,h</th><th>Rac,h (mΩ)</th><th>单相 Pac,h (W)</th>' +
+              '</tr></thead>' +
+              '<tbody>' + harmRowsHtml + '</tbody>' +
+              '<tfoot><tr>' +
+                '<td colspan="7"><strong>交流铜损小计 Pac,ph = Σ Pac,h</strong> &nbsp;(直流 Pdc,ph=' + pDcOnly.toFixed(3) + 'W，总计 Pcu,ph=' + cu.pCu.toFixed(3) + 'W × ' + nAct + '相 = ' + l.copperTot.toFixed(2) + 'W)</td>' +
+                '<td class="num-bold">' + pAcOnly.toFixed(4) + ' W</td>' +
+              '</tr></tfoot>' +
+            '</table></div>' +
+          '</div>'
+        ) : '';
+
         mHtml += '<tr class="calc-drawer-row"><td colspan="7"><div class="calc-drawer"><div class="calc-grid">' +
-          stepCard('1. 温度修正电阻率 ρ(Tcu) 与直流电阻 Rdc',
+          stepCard('1. 温度修正电阻率 ρ(Tcu)、Rdc 与直流铜损',
             'ρ(Tcu) = 1.724×10⁻⁸ × [1 + 0.00393×(' + cu.tcu.toFixed(1) + ' − 20)] = ' + (cu.rho * 1e8).toFixed(3) + '×10⁻⁸ Ω·m\n' +
-            'Rdc    = ρ·Lcu / Scu = ' + (cu.rho * 1e8).toFixed(3) + '×10⁻⁸ × ' + cu.lcu.toFixed(3) + 'm / ' + cu.scu.toFixed(2) + 'mm² = ' + (cu.rdc * 1e3).toFixed(3) + ' mΩ',
-            '趋肤深度 δ₁ = <strong>' + (cu.delta1Mm || 0).toFixed(3) + ' mm</strong> @ ' + (cyc.fs / 1e3).toFixed(1) + 'kHz') +
-          stepCard('2. 直流铜损 + 谐波 Dowell 交流铜损',
-            'Pdc = IL,dc² × Rdc = (' + Math.abs(cyc.iLPhDc).toFixed(2) + ')² × ' + (cu.rdc * 1e3).toFixed(3) + 'mΩ = ' + pDcOnly.toFixed(3) + ' W\n' +
-            'Pac = Σ(h=1..12) Ih² × Rdc × FR,h(ξh, m=' + cu.layers + ') = ' + pAcOnly.toFixed(3) + ' W\n' +
-            'FR,eff = Pcu / (IL,rms²·Rdc) = ' + cu.frEff.toFixed(3) + '  (Pcu,ph = Pdc + Pac)',
+            'Rdc    = ρ·Lcu / Scu = ' + (cu.rho * 1e8).toFixed(3) + '×10⁻⁸ × ' + cu.lcu.toFixed(3) + ' / ' + cu.scu.toFixed(2) + 'mm² = ' + rdcMo.toFixed(3) + ' mΩ\n' +
+            'Pdc,ph = I0² × Rdc = (' + i0Abs.toFixed(2) + 'A)² × ' + rdcMo.toFixed(3) + 'mΩ = ' + pDcOnly.toFixed(3) + ' W',
+            '直流分量 I0 = <strong>' + i0Abs.toFixed(2) + ' A</strong> · Pdc = <strong>' + pDcOnly.toFixed(3) + ' W</strong>') +
+          stepCard('2. 导线等效厚度 d_eff、层数 m_eff 与趋肤深度 δ₁',
+            wireConvLine + '\n' +
+            'δ₁ = √[ρ / (π·μ₀·fs)] = √[' + (cu.rho * 1e8).toFixed(3) + 'e-8 / (π·4πe-7·' + fsKhz.toFixed(1) + 'kHz)]\n' +
+            'ξ₁ = d_eff / δ₁ = ' + dEff.toFixed(4) + ' / ' + (cu.delta1Mm || 0).toFixed(4) + ' = ' + x1.toFixed(4),
+            '趋肤深度 δ₁ = <strong>' + (cu.delta1Mm || 0).toFixed(3) + ' mm</strong> @ ' + fsKhz.toFixed(1) + ' kHz') +
+          stepCard('3. Dowell 交流电阻系数 FR,h (基波 h=1 代入)',
+            dowellLine,
+            '基波交流系数 FR,1 = <strong>' + fr1Val.toFixed(4) + '</strong>') +
+          stepCard('4. 直流 + 谐波交流铜损汇总',
+            'Iac,rms = √(IL,rms² − I0²) = √(' + cyc.iLPhRms.toFixed(2) + '² − ' + i0Abs.toFixed(2) + '²) = ' + iAcRms.toFixed(2) + ' A\n' +
+            'Pac,ph  = Σ(h=1..' + maxH + ') Ih,rms²·Rdc·FR,h + P_tail = ' + pAcOnly.toFixed(4) + ' W\n' +
+            'FR,eff  = (Pdc,ph + Pac,ph) / (IL,rms²·Rdc) = ' + cu.frEff.toFixed(4),
             '单相 ' + cu.pCu.toFixed(2) + ' W × ' + nAct + '相 = <strong>' + l.copperTot.toFixed(2) + ' W</strong>') +
-          '</div></div></td></tr>';
+          '</div>' + harmTableHtml + '</div></td></tr>';
       }
       magBody.innerHTML = mHtml;
     }
