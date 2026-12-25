@@ -338,7 +338,10 @@
       var cu = l.copperPh;
       var openCore = !!expandedKeys['bb_ind_core'];
       var openCu = !!expandedKeys['bb_ind_cu'];
-      var coreTag = (core.coreModelName ? (core.coreModelName + ' · ') : '') + core.matLabel + ' · ' + core.turns + 'T';
+      var tCoreBb = (typeof core.tCore === 'number') ? core.tCore : 90;
+      var fTempBb = (typeof core.fTemp === 'number') ? core.fTemp : 1.0;
+      var bsatEffBb = (typeof core.bsatEff === 'number') ? core.bsatEff : core.bsat;
+      var coreTag = (core.coreModelName ? (core.coreModelName + ' · ') : '') + core.matLabel + ' · ' + core.turns + 'T · ' + Math.round(tCoreBb) + '°C';
       var mHtml = '<tr class="exp-row' + (openCore ? ' expanded' : '') + '" data-exp-key="bb_ind_core">' +
         '<td><span class="exp-chevron">' + (openCore ? '▼' : '▶') + '</span><strong>Lk 磁芯铁损 (×' + nAct + '相)</strong></td>' +
         '<td>' + coreTag + '</td>' +
@@ -354,11 +357,11 @@
             'Bdc = L·|IL,ph,dc| / (N·Ae) = ' + (cyc.L * 1e6).toFixed(2) + 'µH×' + Math.abs(cyc.iLPhDc).toFixed(2) + 'A / (' + core.turns + '×' + (core.ae * 1e6).toFixed(0) + 'mm²) = ' + (cyc.bDc * 1e3).toFixed(1) + ' mT\n' +
             'ΔB  = L·ΔIL,ph / (N·Ae) = ' + (cyc.L * 1e6).toFixed(2) + 'µH×' + cyc.deltaILPh.toFixed(2) + 'A / (' + core.turns + '×' + (core.ae * 1e6).toFixed(0) + 'mm²) = ' + (cyc.deltaB * 1e3).toFixed(1) + ' mT\n' +
             'Bpk,tot = L·Ipk / (N·Ae) = ' + (cyc.L * 1e6).toFixed(2) + 'µH×' + iPkAbs.toFixed(2) + 'A / (' + core.turns + '×' + (core.ae * 1e6).toFixed(0) + 'mm²)',
-            '总峰值 Bpk,tot = <strong>' + (cyc.bPkTot * 1e3).toFixed(1) + ' mT</strong> (Bsat=' + (core.bsat * 1e3).toFixed(0) + ' mT)') +
+            '总峰值 Bpk,tot = <strong>' + (cyc.bPkTot * 1e3).toFixed(1) + ' mT</strong> (Bsat(' + tCoreBb.toFixed(0) + '°C)=' + (bsatEffBb * 1e3).toFixed(0) + ' mT)') +
           stepCard('2. 改进 Steinmetz (iGSE) 铁损积分',
             'ki = (1000·k) / [(2000π)^α · 2^(β−α) · Iα] = ' + core.ki.toFixed(4) + '\n' +
-            'Pv = (1/Ts)·∫ ki·|dB/dt|^α·(ΔB)^(β−α) dt = ' + (core.pvWm3 / 1e3).toFixed(2) + ' kW/m³\n' +
-            'Pcore,ph = Ve × Pv = ' + (core.ve * 1e9).toFixed(0) + 'mm³ × ' + (core.pvWm3 / 1e3).toFixed(2) + 'kW/m³ (k=' + core.steinK + ', α=' + core.steinAlpha + ', β=' + core.steinBeta + ')',
+            'Pv = (1/Ts)·∫ ki·|dB/dt|^α·(ΔB)^(β−α) dt = ' + (core.pvWm3 / 1e3).toFixed(2) + ' kW/m³ · fT(' + tCoreBb.toFixed(0) + '°C)=' + fTempBb.toFixed(3) + '\n' +
+            'Pcore,ph = fT × Ve × Pv = ' + fTempBb.toFixed(3) + ' × ' + (core.ve * 1e9).toFixed(0) + 'mm³ × ' + (core.pvWm3 / 1e3).toFixed(2) + 'kW/m³ (k=' + core.steinK + ', α=' + core.steinAlpha + ', β=' + core.steinBeta + ')',
             '单相 ' + core.pCore.toFixed(2) + ' W × ' + nAct + '相 = <strong>' + l.coreTot.toFixed(2) + ' W</strong>') +
           '</div></div></td></tr>';
       }

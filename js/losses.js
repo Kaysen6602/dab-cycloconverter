@@ -340,7 +340,10 @@
       ? '<div class="calc-note">※ 完整工频周期 iGSE 积分均值 (0°–360° 共 ' + nSteps + ' 个相角)：P̄core = (1/' + nSteps + ') ∑ Pcore(θk) = ' + lossVal.toFixed(2) + ' W。</div>'
       : '';
     var modelTag = info.coreModelName ? ('型号 <strong>' + info.coreModelName + '</strong> · ') : '';
-    var matTag = info.matLabel ? ('材料 <strong>' + info.matLabel + '</strong> (Bsat=' + info.bsat.toFixed(2) + 'T) · ') : '';
+    var tCoreVal = (typeof info.tCore === 'number') ? info.tCore : 90;
+    var fTempVal = (typeof info.fTemp === 'number') ? info.fTemp : 1.0;
+    var bsatShow = (typeof info.bsatEff === 'number') ? info.bsatEff : info.bsat;
+    var matTag = info.matLabel ? ('材料 <strong>' + info.matLabel + '</strong> (Tcore=' + tCoreVal.toFixed(0) + '°C, Bsat(T)=' + bsatShow.toFixed(2) + 'T) · ') : '';
     var warnTag = info.satWarn ? ' <span class="badge badge-hard">⚠ 峰值接近饱和 (&gt;0.85·Bsat)</span>' : '';
     var veNote = (typeof info.veFull === 'number' && info.ve < info.veFull * 0.999)
       ? ('Ve=' + (info.ve * 1e6).toFixed(0) + 'mm³ (独立腿, 总Ve=' + (info.veFull * 1e6).toFixed(0) + 'mm³)')
@@ -372,8 +375,8 @@
         'Steinmetz: k=' + info.steinK.toFixed(1) + ', α=' + info.steinAlpha.toFixed(2) + ', β=' + info.steinBeta.toFixed(2)) +
       stepCard('2. 全工频周期磁密应力', titlePrefix + ' → 全周期均 ΔB_avg / 峰 Bpk,max' + warnTag,
         'ΔB_avg=' + (info.deltaB * 1000).toFixed(1) + 'mT (峰 ' + (dBMax * 1000).toFixed(1) + 'mT) · <strong>Bpk,max=' + (bPkMax * 1000).toFixed(1) + 'mT</strong>') +
-      stepCard('3. 改进型 iGSE 铁损积分', 'ki = 1000·k / [(2π·1000)^α · 2^(β−α) · Iα] = ' + info.ki.toFixed(4),
-        'P̄core = (1/' + nSteps + ')∑ Ve·⟨ki·|dB/dt|^α·ΔB^(β−α)⟩ = <strong>' + info.pCore.toFixed(2) + ' W</strong> (GSE参考: ' + info.pGse.toFixed(2) + ' W)') +
+      stepCard('3. 改进型 iGSE 铁损积分', 'ki = 1000·k / [(2π·1000)^α · 2^(β−α) · Iα] = ' + info.ki.toFixed(4) + ' · fT(' + tCoreVal.toFixed(0) + '°C)=' + fTempVal.toFixed(3),
+        'P̄core = (1/' + nSteps + ')∑ fT·Ve·⟨ki·|dB/dt|^α·ΔB^(β−α)⟩ = <strong>' + info.pCore.toFixed(2) + ' W</strong> (GSE参考: ' + info.pGse.toFixed(2) + ' W)') +
       '</div>' + tbl;
   }
 
@@ -418,7 +421,7 @@
         '从 ' + labelA + ' 划拨 ' + ((info.veFromA || 0) * 1e6).toFixed(0) + 'mm³ + ' + labelB + ' 划拨 ' + ((info.veFromB || 0) * 1e6).toFixed(0) + 'mm³ (无重复计损)') +
       stepCard('2. 瞬时磁通矢量叠加 (全周期峰值)', 'Φsh(t) = Φ_' + labelA + '(t) ' + signSym + ' Φ_' + labelB + '(t)' + warnTag,
         'Φ1,pk=' + (p1Pk * 1e6).toFixed(1) + 'µWb, Φ2,pk=' + (p2Pk * 1e6).toFixed(1) + 'µWb → <strong>Φsh,pk=' + (psPk * 1e6).toFixed(1) + 'µWb</strong> (' + cancelTxt + ')') +
-      stepCard('3. 共用磁柱全周期 iGSE 铁损', 'ΔBsh,avg=' + (info.deltaB * 1000).toFixed(1) + 'mT, Bpk,max=' + (bPkMax * 1000).toFixed(1) + 'mT, ki=' + info.ki.toFixed(4),
+      stepCard('3. 共用磁柱全周期 iGSE 铁损', 'ΔBsh,avg=' + (info.deltaB * 1000).toFixed(1) + 'mT, Bpk,max=' + (bPkMax * 1000).toFixed(1) + 'mT, ki=' + info.ki.toFixed(4) + ' · Tcore=' + ((typeof info.tCore === 'number') ? info.tCore : 90).toFixed(0) + '°C (fT=' + ((typeof info.fTemp === 'number') ? info.fTemp : 1.0).toFixed(3) + ')',
         'P̄core,sh = <strong>' + info.pCore.toFixed(2) + ' W</strong>') +
       '</div>' + tbl;
   }
@@ -547,7 +550,7 @@
       var magItems = [
         {
           key: 'mag_tr_core', name: t1Tag + ' · 磁芯铁损 (iGSE)',
-          sub: md ? ((md.trCore.matLabel ? md.trCore.matLabel + ' · ' : '') + 'Bpk=' + (md.trCore.bPk * 1000).toFixed(1) + 'mT' + (md.trCore.ve < (md.trCore.veFull || md.trCore.ve) * 0.999 ? ' · 独立腿' : '')) : 'Steinmetz iGSE',
+          sub: md ? ((md.trCore.matLabel ? md.trCore.matLabel + ' · ' : '') + 'Bpk=' + (md.trCore.bPk * 1000).toFixed(1) + 'mT · ' + Math.round(md.trCore.tCore || 90) + '°C' + (md.trCore.ve < (md.trCore.veFull || md.trCore.ve) * 0.999 ? ' · 独立腿' : '')) : 'Steinmetz iGSE',
           resOrFreq: fsKhzTxt,
           stress: md ? ('ΔB=' + (md.trCore.deltaB * 1000).toFixed(1) + ' mT') : '—',
           frOrKi: md ? ('ki=' + md.trCore.ki.toFixed(3)) : '—',
@@ -581,7 +584,7 @@
         magItems.push(
           {
             key: 'mag_tr2_core', name: 'T2 高频变压器 · 磁芯铁损 (iGSE)',
-            sub: (md.tr2Core.matLabel ? md.tr2Core.matLabel + ' · ' : '') + 'Bpk=' + (md.tr2Core.bPk * 1000).toFixed(1) + 'mT' + (md.tr2Core.ve < (md.tr2Core.veFull || md.tr2Core.ve) * 0.999 ? ' · 独立腿' : ''),
+            sub: (md.tr2Core.matLabel ? md.tr2Core.matLabel + ' · ' : '') + 'Bpk=' + (md.tr2Core.bPk * 1000).toFixed(1) + 'mT · ' + Math.round(md.tr2Core.tCore || 90) + '°C' + (md.tr2Core.ve < (md.tr2Core.veFull || md.tr2Core.ve) * 0.999 ? ' · 独立腿' : ''),
             resOrFreq: fsKhzTxt,
             stress: 'ΔB=' + (md.tr2Core.deltaB * 1000).toFixed(1) + ' mT',
             frOrKi: 'ki=' + md.tr2Core.ki.toFixed(3),
@@ -625,7 +628,7 @@
       magItems.push(
         {
           key: 'mag_lr_core', name: 'Lr 副边谐振电感 · 磁芯铁损 (iGSE)',
-          sub: md ? ((md.lrCore.matLabel ? md.lrCore.matLabel + ' · ' : '') + 'Bpk=' + (md.lrCore.bPk * 1000).toFixed(1) + 'mT' + (md.lrCore.ve < (md.lrCore.veFull || md.lrCore.ve) * 0.999 ? ' · 独立腿' : '')) : 'Lr 磁芯损耗',
+          sub: md ? ((md.lrCore.matLabel ? md.lrCore.matLabel + ' · ' : '') + 'Bpk=' + (md.lrCore.bPk * 1000).toFixed(1) + 'mT · ' + Math.round(md.lrCore.tCore || 90) + '°C' + (md.lrCore.ve < (md.lrCore.veFull || md.lrCore.ve) * 0.999 ? ' · 独立腿' : '')) : 'Lr 磁芯损耗',
           resOrFreq: fsKhzTxt,
           stress: md ? ('ΔB=' + (md.lrCore.deltaB * 1000).toFixed(1) + ' mT') : '—',
           frOrKi: md ? ('ki=' + md.lrCore.ki.toFixed(3)) : '—',

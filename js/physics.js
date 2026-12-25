@@ -1496,6 +1496,30 @@
     };
   }
 
+  // Material-aware magnetic core temperature effects: core-loss multiplier fT(Tcore) and Curie-anchored Bsat(Tcore)
+  function calcCoreTempEffects(coreCat, coreGrade, bsatRef, tCoreC) {
+    var cat = coreCat || 'ferrite';
+    var g = String(coreGrade || '').toUpperCase();
+    var tCore = clamp(isFinite(tCoreC) ? tCoreC : 90, -20, 200);
+    var bRef = Math.max(bsatRef || 0.41, 0.05);
+    var tOpt = 90, tRef = 100, exp = 0.42, tCurie = 220, fTemp = 1.0;
+    if (cat === 'ferrite') {
+      tCurie = (g.indexOf('96') >= 0 || g.indexOf('51') >= 0 || g.indexOf('200') >= 0 || g.indexOf('97') >= 0)
+        ? 230
+        : ((g.indexOf('40') >= 0 || g.indexOf('44') >= 0) ? 215 : 220);
+      fTemp = clamp(1 + 0.00014 * Math.pow(tCore - tOpt, 2), 0.90, 2.20);
+    } else if (cat === 'powder') {
+      tRef = 25; exp = 0.30; tCurie = 500;
+      fTemp = clamp(1 + 0.0006 * (tCore - tOpt), 0.92, 1.12);
+    } else {
+      tRef = 25; exp = 0.32; tCurie = 570;
+      fTemp = clamp(1 + 0.0004 * (tCore - tOpt), 0.95, 1.10);
+    }
+    var ratio = Math.max(tCurie - clamp(tCore, -40, tCurie - 2), 1) / Math.max(tCurie - tRef, 10);
+    var bsatEff = clamp(bRef * Math.pow(ratio, exp), 0.04, bRef * 1.45);
+    return { tCore: tCore, fTemp: fTemp, bsatRef: bRef, bsatEff: bsatEff, tCurie: tCurie, tOpt: tOpt };
+  }
+
   // Exact iGSE core loss from switching-cycle flux density waveform
   function computeIgseCoreLoss(dBdtArr, deltaB, ae, ve, le, turns, kStein, alpha, beta, fs, bsat, matLabel) {
     var bsatUsed = Math.max(bsat || 0.40, 0.1);
@@ -2038,12 +2062,16 @@
     var dPhi2PkPk = Math.max(phi2Max - phi2Min, 0);
     var deltaBTr = Math.max(dPhi1PkPk / aeTr, 1e-6);
     var trMatLabel = ((mag.trCoreVendor || '东磁') + ' ' + (mag.trCoreGrade || 'DMR95')).trim();
-    var trCoreInfo = computeIgseCoreLoss(dBdtTr, deltaBTr, aeTr, ve1Ind, leTr, npTr, mag.steinK || 24.5, mag.steinAlpha || 1.42, mag.steinBeta || 2.68, fs, mag.trBsat || 0.41, trMatLabel);
-    var fTrT = 1.0;
-    if (isCoupled && (mag.trCoreCat || 'ferrite') === 'ferrite') {
-      fTrT = clamp(1 + 0.00012 * Math.pow(tTrTemp - 90, 2), 0.90, 1.35);
-      trCoreInfo.pCore *= fTrT;
-    }
+    var tCoreTr = isCoupled ? tTrTemp : ((typeof mag.trTcore === 'number' && isFinite(mag.trTcore)) ? mag.trTcore : 90);
+    var trTempEff = calcCoreTempEffects(mag.trCoreCat || 'ferrite', mag.trCoreGrade || 'DMR95', mag.trBsat || 0.41, tCoreTr);
+    var trCoreInfo = computeIgseCoreLoss(dBdtTr, deltaBTr, aeTr, ve1Ind, leTr, npTr, mag.steinK || 24.5, mag.steinAlpha || 1.42, mag.steinBeta || 2.68, fs, trTempEff.bsatEff, trMatLabel);
+    var fTrT = trTempEff.fTemp;
+    trCoreInfo.pCore *= fTrT;
+    trCoreInfo.pGse *= fTrT;
+    trCoreInfo.tCore = trTempEff.tCore;
+    trCoreInfo.fTemp = fTrT;
+    trCoreInfo.bsatRef = trTempEff.bsatRef;
+    trCoreInfo.bsatEff = trTempEff.bsatEff;
     trCoreInfo.coreModelName = mag.trCoreModelName || '';
     trCoreInfo.veFull = veTr1Full;
     trCoreInfo.veInd = ve1Ind;
@@ -2053,11 +2081,15 @@
     if (isIpos) {
       var deltaBTr2 = Math.max(dPhi2PkPk / aeTr2, 1e-6);
       var tr2MatLabel = ((mag.tr2CoreVendor || '东磁') + ' ' + (mag.tr2CoreGrade || 'DMR95')).trim();
-      tr2CoreInfo = computeIgseCoreLoss(dBdtTr2, deltaBTr2, aeTr2, ve2Ind, leTr2, npTr2, mag.steinK2 || 24.5, mag.steinAlpha2 || 1.42, mag.steinBeta2 || 2.68, fs, mag.tr2Bsat || 0.41, tr2MatLabel);
-      if (isCoupled && (mag.tr2CoreCat || 'ferrite') === 'ferrite') {
-        var fTr2T = clamp(1 + 0.00012 * Math.pow(tTrTemp - 90, 2), 0.90, 1.35);
-        tr2CoreInfo.pCore *= fTr2T;
-      }
+      var tCoreTr2 = isCoupled ? tTrTemp : ((typeof mag.tr2Tcore === 'number' && isFinite(mag.tr2Tcore)) ? mag.tr2Tcore : 90);
+      var tr2TempEff = calcCoreTempEffects(mag.tr2CoreCat || 'ferrite', mag.tr2CoreGrade || 'DMR95', mag.tr2Bsat || 0.41, tCoreTr2);
+      tr2CoreInfo = computeIgseCoreLoss(dBdtTr2, deltaBTr2, aeTr2, ve2Ind, leTr2, npTr2, mag.steinK2 || 24.5, mag.steinAlpha2 || 1.42, mag.steinBeta2 || 2.68, fs, tr2TempEff.bsatEff, tr2MatLabel);
+      tr2CoreInfo.pCore *= tr2TempEff.fTemp;
+      tr2CoreInfo.pGse *= tr2TempEff.fTemp;
+      tr2CoreInfo.tCore = tr2TempEff.tCore;
+      tr2CoreInfo.fTemp = tr2TempEff.fTemp;
+      tr2CoreInfo.bsatRef = tr2TempEff.bsatRef;
+      tr2CoreInfo.bsatEff = tr2TempEff.bsatEff;
       tr2CoreInfo.coreModelName = mag.tr2CoreModelName || '';
       tr2CoreInfo.veFull = veTr2Full;
       tr2CoreInfo.veInd = ve2Ind;
@@ -2081,8 +2113,13 @@
       }
       var deltaBShTr = Math.max(bShTrMax - bShTrMin, 0);
       var dPhiShTrPkPk = deltaBShTr * aeTrSh;
-      trSharedCoreInfo = computeIgseCoreLoss(dBdtShTr, deltaBShTr, aeTrSh, veTrSh, leTr, npTr, mag.steinK || 24.5, mag.steinAlpha || 1.42, mag.steinBeta || 2.68, fs, mag.trBsat || 0.41, trMatLabel + ' (共用)');
+      trSharedCoreInfo = computeIgseCoreLoss(dBdtShTr, deltaBShTr, aeTrSh, veTrSh, leTr, npTr, mag.steinK || 24.5, mag.steinAlpha || 1.42, mag.steinBeta || 2.68, fs, trTempEff.bsatEff, trMatLabel + ' (共用)');
       trSharedCoreInfo.pCore *= fTrT;
+      trSharedCoreInfo.pGse *= fTrT;
+      trSharedCoreInfo.tCore = trTempEff.tCore;
+      trSharedCoreInfo.fTemp = fTrT;
+      trSharedCoreInfo.bsatRef = trTempEff.bsatRef;
+      trSharedCoreInfo.bsatEff = trTempEff.bsatEff;
       trSharedCoreInfo.pol = polTrStr;
       trSharedCoreInfo.phi1Pk = 0.5 * dPhi1PkPk;
       trSharedCoreInfo.phi2Pk = 0.5 * dPhi2PkPk;
@@ -2133,7 +2170,15 @@
     var dPhiLrPkPk = Math.max((params.lr * (irMax - irMin)) / nLr, 0);
     var deltaBLr = Math.max(dPhiLrPkPk / aeLr, 1e-6);
     var lrMatLabel = ((mag.lrCoreVendor || '铂科') + ' ' + (mag.lrCoreGrade || 'NPV')).trim();
-    var lrCoreInfo = computeIgseCoreLoss(dBdtLr, deltaBLr, aeLr, veLrInd, leLr, nLr, mag.lrSteinK || 64.0, mag.lrSteinAlpha || 1.42, mag.lrSteinBeta || 2.15, fs, mag.lrBsat || 1.25, lrMatLabel);
+    var tCoreLr = isCoupled ? tLrTemp : ((typeof mag.lrTcore === 'number' && isFinite(mag.lrTcore)) ? mag.lrTcore : 90);
+    var lrTempEff = calcCoreTempEffects(mag.lrCoreCat || 'powder', mag.lrCoreGrade || 'NPV', mag.lrBsat || 1.25, tCoreLr);
+    var lrCoreInfo = computeIgseCoreLoss(dBdtLr, deltaBLr, aeLr, veLrInd, leLr, nLr, mag.lrSteinK || 64.0, mag.lrSteinAlpha || 1.42, mag.lrSteinBeta || 2.15, fs, lrTempEff.bsatEff, lrMatLabel);
+    lrCoreInfo.pCore *= lrTempEff.fTemp;
+    lrCoreInfo.pGse *= lrTempEff.fTemp;
+    lrCoreInfo.tCore = lrTempEff.tCore;
+    lrCoreInfo.fTemp = lrTempEff.fTemp;
+    lrCoreInfo.bsatRef = lrTempEff.bsatRef;
+    lrCoreInfo.bsatEff = lrTempEff.bsatEff;
     lrCoreInfo.coreModelName = mag.lrCoreModelName || '';
     lrCoreInfo.veFull = veLrFull;
     lrCoreInfo.veInd = veLrInd;
@@ -2156,8 +2201,13 @@
       }
       var deltaBShLr = Math.max(bShLrMax - bShLrMin, 0);
       var dPhiShLrPkPk = deltaBShLr * aeLrTrSh;
-      lrTrSharedCoreInfo = computeIgseCoreLoss(dBdtShLr, deltaBShLr, aeLrTrSh, veLrTrSh, leTr, npTr, mag.steinK || 24.5, mag.steinAlpha || 1.42, mag.steinBeta || 2.68, fs, mag.trBsat || 0.41, trMatLabel + ' (集成)');
+      lrTrSharedCoreInfo = computeIgseCoreLoss(dBdtShLr, deltaBShLr, aeLrTrSh, veLrTrSh, leTr, npTr, mag.steinK || 24.5, mag.steinAlpha || 1.42, mag.steinBeta || 2.68, fs, trTempEff.bsatEff, trMatLabel + ' (集成)');
       lrTrSharedCoreInfo.pCore *= fTrT;
+      lrTrSharedCoreInfo.pGse *= fTrT;
+      lrTrSharedCoreInfo.tCore = trTempEff.tCore;
+      lrTrSharedCoreInfo.fTemp = fTrT;
+      lrTrSharedCoreInfo.bsatRef = trTempEff.bsatRef;
+      lrTrSharedCoreInfo.bsatEff = trTempEff.bsatEff;
       lrTrSharedCoreInfo.pol = polLrStr;
       lrTrSharedCoreInfo.phi1Pk = 0.5 * dPhi1PkPk;
       lrTrSharedCoreInfo.phi2Pk = 0.5 * dPhiLrPkPk;
@@ -4543,6 +4593,7 @@
     calcEdgeFringingK2D: calcEdgeFringingK2D,
     calcDowellFR: calcDowellFR,
     computeWindingCopper: computeWindingCopper,
+    calcCoreTempEffects: calcCoreTempEffects,
     computeIgseCoreLoss: computeIgseCoreLoss,
     computeCycleLosses: computeCycleLosses,
     solveLineCycle: solveLineCycle,

@@ -458,6 +458,7 @@
     trCoreVendor: '东磁',
     trCoreGrade: 'DMR95',
     trBsat: 0.41,
+    trTcore: 90,      // degC core operating temperature
     np: 3,            // primary turns
     aeTr: 3.5e-4,     // m^2 core area (350 mm^2)
     veTr: 4.2e-5,     // m^3 core volume (42000 mm^3)
@@ -500,6 +501,7 @@
     tr2CoreVendor: '东磁',
     tr2CoreGrade: 'DMR95',
     tr2Bsat: 0.41,
+    tr2Tcore: 90,
     np2: 3,
     aeTr2: 3.5e-4,           // m^2 (350 mm^2)
     veTr2: 4.2e-5,           // m^3 (42000 mm^3)
@@ -549,6 +551,7 @@
     lrCoreVendor: '铂科',
     lrCoreGrade: 'NPV',
     lrBsat: 1.25,
+    lrTcore: 90,
     nLr: 12,          // turns
     aeLr: 2.2e-4,     // m^2
     veLr: 2.4e-5,     // m^3

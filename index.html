@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>副边谐振型全桥 DAB 周波变换器仿真与损耗分析工作台</title>
-  <link rel="stylesheet" href="styles.css?v=20261225g">
+  <link rel="stylesheet" href="styles.css?v=20261225h">
 </head>
 <body>
   <!-- Header -->
@@ -613,6 +613,10 @@
               <label class="mag-cell"><span>β</span><input class="param-num" id="num-stein-b" type="number" min="0.5" max="4" step="0.05" value="2.68"></label>
               <label class="mag-cell"><span>Bsat (T)</span><input class="param-num" id="num-tr-bsat" type="number" min="0.05" max="2.5" step="0.01" value="0.41"></label>
             </div>
+            <div class="mag-grid-2" style="margin-top:6px;">
+              <label class="mag-cell"><span>磁芯温度 Tcore (°C)</span><input class="param-num" id="num-tr-tcore" type="number" min="-20" max="200" step="5" value="90"></label>
+              <div class="mag-cell"><span>温度系数 / Bsat(T)</span><div class="param-num" id="tr-core-temp-readout" style="display:flex;align-items:center;justify-content:flex-end;opacity:0.9;">fT=1.00 · 0.42T</div></div>
+            </div>
           </div>
 
           <div class="mag-subbox">
@@ -807,6 +811,10 @@
               <label class="mag-cell"><span>β</span><input class="param-num" id="num-stein2-b" type="number" min="0.5" max="4" step="0.05" value="2.68"></label>
               <label class="mag-cell"><span>Bsat (T)</span><input class="param-num" id="num-tr2-bsat" type="number" min="0.05" max="2.5" step="0.01" value="0.41"></label>
             </div>
+            <div class="mag-grid-2" style="margin-top:6px;">
+              <label class="mag-cell"><span>磁芯温度 Tcore (°C)</span><input class="param-num" id="num-tr2-tcore" type="number" min="-20" max="200" step="5" value="90"></label>
+              <div class="mag-cell"><span>温度系数 / Bsat(T)</span><div class="param-num" id="tr2-core-temp-readout" style="display:flex;align-items:center;justify-content:flex-end;opacity:0.9;">fT=1.00 · 0.42T</div></div>
+            </div>
           </div>
 
           <div class="mag-subbox">
@@ -985,6 +993,10 @@
               <label class="mag-cell"><span>α</span><input class="param-num" id="num-lr-a" type="number" min="0.2" max="3" step="0.02" value="1.42"></label>
               <label class="mag-cell"><span>β</span><input class="param-num" id="num-lr-b" type="number" min="0.5" max="4" step="0.05" value="2.15"></label>
               <label class="mag-cell"><span>Bsat (T)</span><input class="param-num" id="num-lr-bsat" type="number" min="0.05" max="2.5" step="0.01" value="1.25"></label>
+            </div>
+            <div class="mag-grid-2" style="margin-top:6px;">
+              <label class="mag-cell"><span>磁芯温度 Tcore (°C)</span><input class="param-num" id="num-lr-tcore" type="number" min="-20" max="200" step="5" value="90"></label>
+              <div class="mag-cell"><span>温度系数 / Bsat(T)</span><div class="param-num" id="lr-core-temp-readout" style="display:flex;align-items:center;justify-content:flex-end;opacity:0.9;">fT=1.00 · 1.20T</div></div>
             </div>
           </div>
           <div class="mag-subbox">
@@ -2107,6 +2119,10 @@
               <label class="mag-cell"><span>α</span><input class="param-num" id="bb-num-stein-a" type="number" min="0.2" max="3" step="0.02" value="1.42"></label>
               <label class="mag-cell"><span>β</span><input class="param-num" id="bb-num-stein-b" type="number" min="0.5" max="4" step="0.05" value="2.68"></label>
               <label class="mag-cell"><span>Bsat (T)</span><input class="param-num" id="bb-num-bsat" type="number" min="0.05" max="2.5" step="0.01" value="0.41"></label>
+            </div>
+            <div class="mag-grid-2" style="margin-top:6px;">
+              <label class="mag-cell"><span>磁芯温度 Tcore (°C)</span><input class="param-num" id="bb-num-tcore" type="number" min="-20" max="200" step="5" value="90"></label>
+              <div class="mag-cell"><span>温度系数 / Bsat(T)</span><div class="param-num" id="bb-core-temp-readout" style="display:flex;align-items:center;justify-content:flex-end;opacity:0.9;">fT=1.00 · 0.42T</div></div>
             </div>
           </div>
           <div class="mag-subbox">
@@ -3670,31 +3686,31 @@ min Ptot (效率最优)   vs   min BOM_Cost (成本最优)   vs   Pareto Knee (�
 
   <div id="app-toast" class="app-toast hidden"></div>
 
-  <script src="js/presets.js?v=20261225g"></script>
-  <script src="js/mag-catalog.js?v=20261225g"></script>
-  <script src="js/vendor/pdf.min.js?v=20261225g"></script>
-  <script src="js/vendor/pdf.worker.min.js?v=20261225g"></script>
-  <script src="js/datasheet-parser.js?v=20261225g"></script>
-  <script src="js/physics.js?v=20261225g"></script>
-  <script src="js/topology.js?v=20261225g"></script>
-  <script src="js/waveforms.js?v=20261225g"></script>
-  <script src="js/losses.js?v=20261225g"></script>
-  <script src="js/analysis.js?v=20261225g"></script>
-  <script src="js/app.js?v=20261225g"></script>
-  <script src="js/bb-presets.js?v=20261225g"></script>
-  <script src="js/bb-physics.js?v=20261225g"></script>
-  <script src="js/bb-topology.js?v=20261225g"></script>
-  <script src="js/bb-waveforms.js?v=20261225g"></script>
-  <script src="js/bb-losses.js?v=20261225g"></script>
-  <script src="js/bb-analysis.js?v=20261225g"></script>
-  <script src="js/bb-app.js?v=20261225g"></script>
-  <script src="js/sys-optimizer.js?v=20261225g"></script>
-  <script src="js/sys-visuals.js?v=20261225g"></script>
-  <script src="js/sys-app.js?v=20261225g"></script>
-  <script src="js/mag-mesh.js?v=20261225g"></script>
-  <script src="js/mag-physics.js?v=20261225g"></script>
-  <script src="js/mag-3d.js?v=20261225g"></script>
-  <script src="js/mag-visuals.js?v=20261225g"></script>
-  <script src="js/mag-app.js?v=20261225g"></script>
+  <script src="js/presets.js?v=20261225h"></script>
+  <script src="js/mag-catalog.js?v=20261225h"></script>
+  <script src="js/vendor/pdf.min.js?v=20261225h"></script>
+  <script src="js/vendor/pdf.worker.min.js?v=20261225h"></script>
+  <script src="js/datasheet-parser.js?v=20261225h"></script>
+  <script src="js/physics.js?v=20261225h"></script>
+  <script src="js/topology.js?v=20261225h"></script>
+  <script src="js/waveforms.js?v=20261225h"></script>
+  <script src="js/losses.js?v=20261225h"></script>
+  <script src="js/analysis.js?v=20261225h"></script>
+  <script src="js/app.js?v=20261225h"></script>
+  <script src="js/bb-presets.js?v=20261225h"></script>
+  <script src="js/bb-physics.js?v=20261225h"></script>
+  <script src="js/bb-topology.js?v=20261225h"></script>
+  <script src="js/bb-waveforms.js?v=20261225h"></script>
+  <script src="js/bb-losses.js?v=20261225h"></script>
+  <script src="js/bb-analysis.js?v=20261225h"></script>
+  <script src="js/bb-app.js?v=20261225h"></script>
+  <script src="js/sys-optimizer.js?v=20261225h"></script>
+  <script src="js/sys-visuals.js?v=20261225h"></script>
+  <script src="js/sys-app.js?v=20261225h"></script>
+  <script src="js/mag-mesh.js?v=20261225h"></script>
+  <script src="js/mag-physics.js?v=20261225h"></script>
+  <script src="js/mag-3d.js?v=20261225h"></script>
+  <script src="js/mag-visuals.js?v=20261225h"></script>
+  <script src="js/mag-app.js?v=20261225h"></script>
 </body>
 </html>

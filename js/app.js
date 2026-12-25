@@ -247,6 +247,7 @@
     setVal('num-stein-a', m.steinAlpha, 2);
     setVal('num-stein-b', m.steinBeta, 2);
     setVal('num-tr-bsat', m.trBsat || 0.41, 2);
+    setVal('num-tr-tcore', (typeof m.trTcore === 'number') ? m.trTcore : 90, 0);
     syncCoreDropdowns('tr');
 
     if ($('sel-trp-wire')) $('sel-trp-wire').value = m.trpWireType || 'flat';
@@ -265,6 +266,7 @@
     setVal('num-lr-a', m.lrSteinAlpha, 2);
     setVal('num-lr-b', m.lrSteinBeta, 2);
     setVal('num-lr-bsat', m.lrBsat || 1.25, 2);
+    setVal('num-lr-tcore', (typeof m.lrTcore === 'number') ? m.lrTcore : 90, 0);
     syncCoreDropdowns('lr');
 
     if ($('sel-lr-wire')) $('sel-lr-wire').value = m.lrWireType || 'litz';
@@ -281,6 +283,7 @@
     setVal('num-stein2-a', m.steinAlpha2 || 1.42, 2);
     setVal('num-stein2-b', m.steinBeta2 || 2.68, 2);
     setVal('num-tr2-bsat', m.tr2Bsat || 0.41, 2);
+    setVal('num-tr2-tcore', (typeof m.tr2Tcore === 'number') ? m.tr2Tcore : 90, 0);
     syncCoreDropdowns('tr2');
 
     if ($('sel-tr2p-wire')) $('sel-tr2p-wire').value = m.tr2pWireType || 'flat';
@@ -1022,6 +1025,23 @@
       if ($('badge-lr-live')) $('badge-lr-live').textContent = fmtB(md.lrCu);
       if (md.tr2PriCu && $('badge-tr2p-live')) $('badge-tr2p-live').textContent = fmtB(md.tr2PriCu);
       if (md.tr2SecCu && $('badge-tr2s-live')) $('badge-tr2s-live').textContent = fmtB(md.tr2SecCu);
+      // Sync live core temperature readout (fT & Bsat(T)) and lock manual input in coupled mode
+      var isCpl = p.thermalMode === 'coupled';
+      var syncCoreT = function (coreInfo, inpId, roId) {
+        if (!coreInfo) return;
+        var ro = $(roId);
+        var ft = (typeof coreInfo.fTemp === 'number') ? coreInfo.fTemp : 1.0;
+        var bs = (typeof coreInfo.bsatEff === 'number') ? coreInfo.bsatEff : coreInfo.bsat;
+        if (ro) ro.textContent = 'fT=' + ft.toFixed(2) + ' · ' + bs.toFixed(2) + 'T';
+        var inp = $(inpId);
+        if (inp) {
+          inp.disabled = isCpl;
+          if (isCpl && typeof coreInfo.tCore === 'number') inp.value = coreInfo.tCore.toFixed(0);
+        }
+      };
+      syncCoreT(md.trCore, 'num-tr-tcore', 'tr-core-temp-readout');
+      syncCoreT(md.tr2Core, 'num-tr2-tcore', 'tr2-core-temp-readout');
+      syncCoreT(md.lrCore, 'num-lr-tcore', 'lr-core-temp-readout');
       // Keep auto-calculated edge-wound k2D display synced when fs, Tcu, Le or coreCat changes
       var cuByPx = { trp: md.trPriCu, trs: md.trSecCu, tr2p: md.tr2PriCu, tr2s: md.tr2SecCu, lr: md.lrCu };
       DAB_WINDING_PREFIXES.forEach(function (w) {
@@ -2798,6 +2818,22 @@
     }
     DAB_WINDING_PREFIXES.forEach(setupWindingWireInputs);
 
+    function bindCoreTemp(id, key) {
+      var el = $(id);
+      if (!el) return;
+      var onUpd = function () {
+        var v = parseFloat(el.value);
+        if (!isFinite(v)) return;
+        state.params.mag[key] = Math.min(Math.max(v, -20), 200);
+        recomputeAll();
+      };
+      el.addEventListener('input', onUpd);
+      el.addEventListener('change', onUpd);
+    }
+    bindCoreTemp('num-tr-tcore', 'trTcore');
+    bindCoreTemp('num-tr2-tcore', 'tr2Tcore');
+    bindCoreTemp('num-lr-tcore', 'lrTcore');
+
     // Magnetics Core & Winding Geometry Inputs
     bindDevInput('num-ae-tr', 'mag', 'aeTr', 1e-6);
     bindDevInput('num-ve-tr', 'mag', 'veTr', 1e-9);
@@ -2867,7 +2903,7 @@
         var m = state.params.mag;
         m.tr2CoreId = m.trCoreId; m.tr2CoreModelName = m.trCoreModelName; m.tr2MltMm = m.trMltMm;
         m.tr2CoreCat = m.trCoreCat; m.tr2CoreVendor = m.trCoreVendor; m.tr2CoreGrade = m.trCoreGrade;
-        m.tr2Bsat = m.trBsat; m.np2 = m.np; m.aeTr2 = m.aeTr; m.veTr2 = m.veTr; m.leTr2 = m.leTr;
+        m.tr2Bsat = m.trBsat; m.tr2Tcore = m.trTcore; m.np2 = m.np; m.aeTr2 = m.aeTr; m.veTr2 = m.veTr; m.leTr2 = m.leTr;
         m.steinK2 = m.steinK; m.steinAlpha2 = m.steinAlpha; m.steinBeta2 = m.steinBeta;
         var wireKeys = ['WireType', 'Scu', 'Tcu', 'Dim', 'Layers',
           'FlatThick', 'FlatWidth', 'FlatNpar', 'FlatLayers',

@@ -1038,14 +1038,26 @@
     var bsat = Math.max(mag.bsat || 0.41, 0.05);
     var matLabel = (mag.coreVendor || '') + ' ' + (mag.coreGrade || '');
 
+    var tCoreInd = (params.thermalMode === 'coupled') ? temps.tInd : ((typeof mag.tcore === 'number' && isFinite(mag.tcore)) ? mag.tcore : 90);
+    var coreTempEff = DABPhys.calcCoreTempEffects
+      ? DABPhys.calcCoreTempEffects(mag.coreCat || 'ferrite', mag.coreGrade || '', bsat, tCoreInd)
+      : { tCore: tCoreInd, fTemp: 1.0, bsatRef: bsat, bsatEff: bsat };
+
     var corePh = DABPhys.computeIgseCoreLoss(
-      cycle.dBdtInd, cycle.deltaB, ae, ve, le, turns, kStein, alpha, beta, fs, bsat, matLabel
+      cycle.dBdtInd, cycle.deltaB, ae, ve, le, turns, kStein, alpha, beta, fs, coreTempEff.bsatEff, matLabel
     );
+    corePh.pCore *= coreTempEff.fTemp;
+    corePh.pGse *= coreTempEff.fTemp;
+    corePh.tCore = coreTempEff.tCore;
+    corePh.fTemp = coreTempEff.fTemp;
+    corePh.bsatRef = coreTempEff.bsatRef;
+    corePh.bsatEff = coreTempEff.bsatEff;
+    corePh.bsat = coreTempEff.bsatEff;
     corePh.coreModelName = mag.coreModelName || '';
     corePh.bPkTot = cycle.bPkTot;
     corePh.bDc = cycle.bDc;
-    corePh.satWarn = cycle.bPkTot > 0.85 * bsat;
-    corePh.satSevere = cycle.bPkTot > 0.96 * bsat;
+    corePh.satWarn = cycle.bPkTot > 0.85 * coreTempEff.bsatEff;
+    corePh.satSevere = cycle.bPkTot > 0.96 * coreTempEff.bsatEff;
 
     var edgeAuto = mag.edgeAutoK2d !== false;
     var edgeLgVal = (typeof mag.edgeLg === 'number' && isFinite(mag.edgeLg)) ? mag.edgeLg : 1.2;

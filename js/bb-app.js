@@ -447,6 +447,7 @@
     setVal('bb-num-stein-a', p.mag.alpha);
     setVal('bb-num-stein-b', p.mag.beta);
     setVal('bb-num-bsat', p.mag.bsat);
+    setVal('bb-num-tcore', (typeof p.mag.tcore === 'number') ? p.mag.tcore : 90);
     setVal('bb-sel-wire', p.mag.wireType || 'flat');
     setVal('bb-num-tcu', p.mag.tcu);
     setVal('bb-num-lcu', p.mag.lcu);
@@ -621,6 +622,17 @@
     if ($('bb-stat-line-h')) $('bb-stat-line-h').textContent = Math.abs(cyc.vDropLineH || 0).toFixed(2) + 'V · ' + (los.pLineH || 0).toFixed(1) + 'W';
     if ($('bb-shunt-pill')) $('bb-shunt-pill').textContent = (cyc.rShunt * 1e3).toFixed(2) + 'mΩ 采样 · Vs=' + los.vSenseAvgMv.toFixed(1) + 'mV (' + los.pShuntTot.toFixed(2) + 'W)';
     if ($('bb-badge-ind-cu')) $('bb-badge-ind-cu').textContent = 'Rdc=' + (los.copperPh.rdc * 1e3).toFixed(2) + 'mΩ · FR=' + los.copperPh.frEff.toFixed(2);
+    if (los.corePh) {
+      var bbFt = (typeof los.corePh.fTemp === 'number') ? los.corePh.fTemp : 1.0;
+      var bbBs = (typeof los.corePh.bsatEff === 'number') ? los.corePh.bsatEff : los.corePh.bsat;
+      if ($('bb-core-temp-readout')) $('bb-core-temp-readout').textContent = 'fT=' + bbFt.toFixed(2) + ' · ' + bbBs.toFixed(2) + 'T';
+      var bbTcInp = $('bb-num-tcore');
+      if (bbTcInp) {
+        var bbCpl = state.params && state.params.thermalMode === 'coupled';
+        bbTcInp.disabled = bbCpl;
+        if (bbCpl && typeof los.corePh.tCore === 'number') bbTcInp.value = los.corePh.tCore.toFixed(0);
+      }
+    }
 
     if ($('bb-mos-stress-note')) {
       var vMin = Math.min(cyc.effH.vdsMax, cyc.effL.vdsMax);
@@ -1470,6 +1482,16 @@
     bindDevField('bb-num-stein-a', 'mag', 'alpha', 1);
     bindDevField('bb-num-stein-b', 'mag', 'beta', 1);
     bindDevField('bb-num-bsat', 'mag', 'bsat', 1);
+    if ($('bb-num-tcore')) {
+      var onBbCoreT = function () {
+        var v = parseFloat($('bb-num-tcore').value);
+        if (!isFinite(v)) return;
+        state.params.mag.tcore = Math.min(Math.max(v, -20), 200);
+        recomputeAll();
+      };
+      $('bb-num-tcore').addEventListener('input', onBbCoreT);
+      $('bb-num-tcore').addEventListener('change', onBbCoreT);
+    }
     if ($('bb-sel-wire')) {
       $('bb-sel-wire').addEventListener('change', function () {
         state.params.mag.wireType = this.value;
