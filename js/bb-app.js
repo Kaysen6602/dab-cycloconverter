@@ -468,6 +468,10 @@
     if (typeof mag.edgeLayers !== 'number') mag.edgeLayers = 1;
     if (typeof mag.edgeEta !== 'number') mag.edgeEta = 0.80;
     if (typeof mag.edgeFringe !== 'number') mag.edgeFringe = 1.35;
+    if (typeof mag.edgeAutoK2d !== 'boolean') mag.edgeAutoK2d = true;
+    if (typeof mag.edgeLg !== 'number') mag.edgeLg = 1.2;
+    if (typeof mag.edgeNg !== 'number') mag.edgeNg = 1;
+    if (typeof mag.edgeDgap !== 'number') mag.edgeDgap = 1.8;
     if (typeof mag.litzD !== 'number') mag.litzD = 0.10;
     if (typeof mag.litzStrands !== 'number') mag.litzStrands = 1500;
     if (typeof mag.litzLayers !== 'number') mag.litzLayers = mag.layers || 1.5;
@@ -494,11 +498,31 @@
       var ew = Math.max(mag.edgeWidth, 0.5);
       var enp = Math.max(Math.round(mag.edgeNpar || 1), 1);
       var elay = Math.max(mag.edgeLayers || 1, 0.5);
-      mag.edgeEta = Math.min(Math.max(mag.edgeEta || 0.80, 0.2), 1.0);
-      mag.edgeFringe = Math.max(mag.edgeFringe || 1.0, 1.0);
+      var etaVal = Math.min(Math.max(mag.edgeEta || 0.80, 0.2), 1.0);
+      mag.edgeEta = etaVal;
       mag.scu = et * ew * enp;
       mag.dim = ew;
       mag.layers = elay;
+      if (mag.edgeAutoK2d !== false && DABCyclo.Physics && DABCyclo.Physics.calcEdgeFringingK2D) {
+        var fsNow = (state.params && state.params.fs) || 100e3;
+        var k2dRes = DABCyclo.Physics.calcEdgeFringingK2D({
+          tMm: et,
+          wMm: ew,
+          layers: elay,
+          eta: etaVal,
+          lgMm: mag.edgeLg || 0,
+          nGaps: mag.edgeNg || 1,
+          dGapMm: mag.edgeDgap || 1.8,
+          leMm: (mag.le || 0.102) * 1e3,
+          coreCat: mag.coreCat || 'ferrite',
+          f1: fsNow,
+          tcu: mag.tcu || 90
+        });
+        mag.edgeFringe = Number(k2dRes.k2d.toFixed(3));
+        if ($('bb-num-edge-k2d')) $('bb-num-edge-k2d').value = mag.edgeFringe.toFixed(2);
+      } else {
+        mag.edgeFringe = Math.max(mag.edgeFringe || 1.0, 1.0);
+      }
     } else if (wt === 'litz') {
       var ds = Math.max(mag.litzD, 0.03);
       var ns = Math.max(Math.round(mag.litzStrands), 1);
@@ -520,7 +544,17 @@
       mag.dim = tMm;
       mag.layers = nlp;
     }
-    if ($('bb-wire-scu-readout')) $('bb-wire-scu-readout').textContent = (mag.scu || 0).toFixed(2) + ' mm²';
+    var bbRo = $('bb-wire-scu-readout');
+    if (bbRo) {
+      if (wt === 'edge') {
+        var bNpRo = Math.max(Math.round(mag.edgeNpar || 1), 1);
+        bbRo.textContent = (mag.scu || 0).toFixed(2) + ' mm²' + (bNpRo > 1 ? (' (×' + bNpRo + '股)') : '');
+        bbRo.title = '单股 ' + (mag.edgeThick || 0).toFixed(2) + '×' + (mag.edgeWidth || 0).toFixed(1) + ' × ' + bNpRo + '股 = ' + (mag.scu || 0).toFixed(2) + ' mm²';
+      } else {
+        bbRo.textContent = (mag.scu || 0).toFixed(2) + ' mm²';
+        bbRo.title = '';
+      }
+    }
     if (doRecompute) recomputeAll();
   }
 
@@ -539,7 +573,14 @@
     setV('bb-num-edge-np', m.edgeNpar);
     setV('bb-num-edge-layers', m.edgeLayers);
     setV('bb-num-edge-eta', m.edgeEta);
-    setV('bb-num-edge-k2d', m.edgeFringe);
+    setV('bb-num-edge-k2d', Number(m.edgeFringe || 1.35).toFixed(2));
+    setV('bb-num-edge-lg', m.edgeLg);
+    setV('bb-num-edge-ng', m.edgeNg);
+    setV('bb-num-edge-dgap', m.edgeDgap);
+    var bbAutoK2d = m.edgeAutoK2d !== false;
+    if ($('bb-chk-edge-auto-k2d')) $('bb-chk-edge-auto-k2d').checked = bbAutoK2d;
+    if ($('bb-edge-gap-row')) $('bb-edge-gap-row').classList.toggle('hidden', !bbAutoK2d);
+    if ($('bb-num-edge-k2d')) $('bb-num-edge-k2d').disabled = bbAutoK2d;
     setV('bb-num-litz-d', m.litzD);
     setV('bb-num-litz-n', m.litzStrands);
     setV('bb-num-litz-layers', m.litzLayers);
@@ -1439,15 +1480,17 @@
     bindDevField('bb-num-tcu', 'mag', 'tcu', 1);
     bindDevField('bb-num-lcu', 'mag', 'lcu', 1);
 
-    function bindWireField(id, key, isInt) {
+    function bindWireField(id, key, isInt, allowZero) {
       var el = $(id);
       if (!el) return;
-      el.addEventListener('input', function () {
+      var onUpd = function () {
         var v = isInt ? parseInt(el.value, 10) : parseFloat(el.value);
-        if (!isFinite(v) || v <= 0) return;
+        if (!isFinite(v) || (allowZero ? v < 0 : v <= 0)) return;
         state.params.mag[key] = v;
         applyWireParamsFromType(state.params.mag, true);
-      });
+      };
+      el.addEventListener('input', onUpd);
+      el.addEventListener('change', onUpd);
     }
     bindWireField('bb-num-flat-h', 'flatThick', false);
     bindWireField('bb-num-flat-w', 'flatWidth', false);
@@ -1459,6 +1502,16 @@
     bindWireField('bb-num-edge-layers', 'edgeLayers', false);
     bindWireField('bb-num-edge-eta', 'edgeEta', false);
     bindWireField('bb-num-edge-k2d', 'edgeFringe', false);
+    bindWireField('bb-num-edge-lg', 'edgeLg', false, true);
+    bindWireField('bb-num-edge-ng', 'edgeNg', true);
+    bindWireField('bb-num-edge-dgap', 'edgeDgap', false);
+    if ($('bb-chk-edge-auto-k2d')) {
+      $('bb-chk-edge-auto-k2d').addEventListener('change', function () {
+        state.params.mag.edgeAutoK2d = !!this.checked;
+        syncWireTypeUI();
+        recomputeAll();
+      });
+    }
     bindWireField('bb-num-litz-d', 'litzD', false);
     bindWireField('bb-num-litz-n', 'litzStrands', true);
     bindWireField('bb-num-litz-layers', 'litzLayers', false);

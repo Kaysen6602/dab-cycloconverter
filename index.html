@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>副边谐振型全桥 DAB 周波变换器仿真与损耗分析工作台</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=20261225f">
 </head>
 <body>
   <!-- Header -->
@@ -643,7 +643,16 @@
               <label class="mag-cell"><span>并绕股数 Np</span><input class="param-num" id="num-trp-edge-np" type="number" min="1" max="16" step="1" value="2"></label>
               <label class="mag-cell"><span>径向层数 m</span><input class="param-num" id="num-trp-edge-layers" type="number" min="0.5" max="10" step="0.5" value="1"></label>
               <label class="mag-cell"><span>轴向填充率 η</span><input class="param-num" id="num-trp-edge-eta" type="number" min="0.2" max="1.0" step="0.05" value="0.80"></label>
-              <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="num-trp-edge-k2d" type="number" min="1.0" max="4.0" step="0.05" value="1.00"></label>
+              <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="num-trp-edge-k2d" type="number" min="1.0" max="4.5" step="0.05" value="1.00"></label>
+              <label class="checkbox-line" style="grid-column:span 2; margin-top:2px;">
+                <input type="checkbox" id="chk-trp-edge-auto-k2d" checked>
+                <span>按气隙几何自动计算 k2D (lg=0 为无集中气隙)</span>
+              </label>
+              <div class="core-select-grid" id="trp-edge-gap-row" style="grid-column:span 2;">
+                <label class="mag-cell"><span>气隙总长 lg (mm)</span><input class="param-num" id="num-trp-edge-lg" type="number" min="0" max="20" step="0.1" value="0.0"></label>
+                <label class="mag-cell"><span>气隙段数 Ng</span><input class="param-num" id="num-trp-edge-ng" type="number" min="1" max="12" step="1" value="1"></label>
+                <label class="mag-cell"><span>距气隙 d_gap (mm)</span><input class="param-num" id="num-trp-edge-dgap" type="number" min="0.2" max="20" step="0.2" value="2.0"></label>
+              </div>
             </div>
             <div class="mag-grid-2 hidden" id="trp-wire-pane-litz" style="margin-top:6px;">
               <label class="mag-cell"><span>单股线径 ds (mm)</span><input class="param-num" id="num-trp-litz-d" type="number" min="0.03" max="0.6" step="0.01" value="0.10"></label>
@@ -690,7 +699,16 @@
               <label class="mag-cell"><span>并绕股数 Np</span><input class="param-num" id="num-trs-edge-np" type="number" min="1" max="16" step="1" value="1"></label>
               <label class="mag-cell"><span>径向层数 m</span><input class="param-num" id="num-trs-edge-layers" type="number" min="0.5" max="10" step="0.5" value="1"></label>
               <label class="mag-cell"><span>轴向填充率 η</span><input class="param-num" id="num-trs-edge-eta" type="number" min="0.2" max="1.0" step="0.05" value="0.80"></label>
-              <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="num-trs-edge-k2d" type="number" min="1.0" max="4.0" step="0.05" value="1.00"></label>
+              <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="num-trs-edge-k2d" type="number" min="1.0" max="4.5" step="0.05" value="1.00"></label>
+              <label class="checkbox-line" style="grid-column:span 2; margin-top:2px;">
+                <input type="checkbox" id="chk-trs-edge-auto-k2d" checked>
+                <span>按气隙几何自动计算 k2D (lg=0 为无集中气隙)</span>
+              </label>
+              <div class="core-select-grid" id="trs-edge-gap-row" style="grid-column:span 2;">
+                <label class="mag-cell"><span>气隙总长 lg (mm)</span><input class="param-num" id="num-trs-edge-lg" type="number" min="0" max="20" step="0.1" value="0.0"></label>
+                <label class="mag-cell"><span>气隙段数 Ng</span><input class="param-num" id="num-trs-edge-ng" type="number" min="1" max="12" step="1" value="1"></label>
+                <label class="mag-cell"><span>距气隙 d_gap (mm)</span><input class="param-num" id="num-trs-edge-dgap" type="number" min="0.2" max="20" step="0.2" value="2.0"></label>
+              </div>
             </div>
             <div class="mag-grid-2" id="trs-wire-pane-litz" style="margin-top:6px;">
               <label class="mag-cell"><span>单股线径 ds (mm)</span><input class="param-num" id="num-trs-litz-d" type="number" min="0.03" max="0.6" step="0.01" value="0.10"></label>
@@ -789,7 +807,16 @@
               <label class="mag-cell"><span>并绕股数 Np</span><input class="param-num" id="num-tr2p-edge-np" type="number" min="1" max="16" step="1" value="2"></label>
               <label class="mag-cell"><span>径向层数 m</span><input class="param-num" id="num-tr2p-edge-layers" type="number" min="0.5" max="10" step="0.5" value="1"></label>
               <label class="mag-cell"><span>轴向填充率 η</span><input class="param-num" id="num-tr2p-edge-eta" type="number" min="0.2" max="1.0" step="0.05" value="0.80"></label>
-              <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="num-tr2p-edge-k2d" type="number" min="1.0" max="4.0" step="0.05" value="1.00"></label>
+              <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="num-tr2p-edge-k2d" type="number" min="1.0" max="4.5" step="0.05" value="1.00"></label>
+              <label class="checkbox-line" style="grid-column:span 2; margin-top:2px;">
+                <input type="checkbox" id="chk-tr2p-edge-auto-k2d" checked>
+                <span>按气隙几何自动计算 k2D (lg=0 为无集中气隙)</span>
+              </label>
+              <div class="core-select-grid" id="tr2p-edge-gap-row" style="grid-column:span 2;">
+                <label class="mag-cell"><span>气隙总长 lg (mm)</span><input class="param-num" id="num-tr2p-edge-lg" type="number" min="0" max="20" step="0.1" value="0.0"></label>
+                <label class="mag-cell"><span>气隙段数 Ng</span><input class="param-num" id="num-tr2p-edge-ng" type="number" min="1" max="12" step="1" value="1"></label>
+                <label class="mag-cell"><span>距气隙 d_gap (mm)</span><input class="param-num" id="num-tr2p-edge-dgap" type="number" min="0.2" max="20" step="0.2" value="2.0"></label>
+              </div>
             </div>
             <div class="mag-grid-2 hidden" id="tr2p-wire-pane-litz" style="margin-top:6px;">
               <label class="mag-cell"><span>单股线径 ds (mm)</span><input class="param-num" id="num-tr2p-litz-d" type="number" min="0.03" max="0.6" step="0.01" value="0.10"></label>
@@ -836,7 +863,16 @@
               <label class="mag-cell"><span>并绕股数 Np</span><input class="param-num" id="num-tr2s-edge-np" type="number" min="1" max="16" step="1" value="1"></label>
               <label class="mag-cell"><span>径向层数 m</span><input class="param-num" id="num-tr2s-edge-layers" type="number" min="0.5" max="10" step="0.5" value="1"></label>
               <label class="mag-cell"><span>轴向填充率 η</span><input class="param-num" id="num-tr2s-edge-eta" type="number" min="0.2" max="1.0" step="0.05" value="0.80"></label>
-              <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="num-tr2s-edge-k2d" type="number" min="1.0" max="4.0" step="0.05" value="1.00"></label>
+              <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="num-tr2s-edge-k2d" type="number" min="1.0" max="4.5" step="0.05" value="1.00"></label>
+              <label class="checkbox-line" style="grid-column:span 2; margin-top:2px;">
+                <input type="checkbox" id="chk-tr2s-edge-auto-k2d" checked>
+                <span>按气隙几何自动计算 k2D (lg=0 为无集中气隙)</span>
+              </label>
+              <div class="core-select-grid" id="tr2s-edge-gap-row" style="grid-column:span 2;">
+                <label class="mag-cell"><span>气隙总长 lg (mm)</span><input class="param-num" id="num-tr2s-edge-lg" type="number" min="0" max="20" step="0.1" value="0.0"></label>
+                <label class="mag-cell"><span>气隙段数 Ng</span><input class="param-num" id="num-tr2s-edge-ng" type="number" min="1" max="12" step="1" value="1"></label>
+                <label class="mag-cell"><span>距气隙 d_gap (mm)</span><input class="param-num" id="num-tr2s-edge-dgap" type="number" min="0.2" max="20" step="0.2" value="2.0"></label>
+              </div>
             </div>
             <div class="mag-grid-2" id="tr2s-wire-pane-litz" style="margin-top:6px;">
               <label class="mag-cell"><span>单股线径 ds (mm)</span><input class="param-num" id="num-tr2s-litz-d" type="number" min="0.03" max="0.6" step="0.01" value="0.10"></label>
@@ -919,7 +955,16 @@
               <label class="mag-cell"><span>并绕股数 Np</span><input class="param-num" id="num-lr-edge-np" type="number" min="1" max="16" step="1" value="1"></label>
               <label class="mag-cell"><span>径向层数 m</span><input class="param-num" id="num-lr-edge-layers" type="number" min="0.5" max="10" step="0.5" value="1"></label>
               <label class="mag-cell"><span>轴向填充率 η</span><input class="param-num" id="num-lr-edge-eta" type="number" min="0.2" max="1.0" step="0.05" value="0.80"></label>
-              <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="num-lr-edge-k2d" type="number" min="1.0" max="4.0" step="0.05" value="1.35"></label>
+              <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="num-lr-edge-k2d" type="number" min="1.0" max="4.5" step="0.05" value="1.35"></label>
+              <label class="checkbox-line" style="grid-column:span 2; margin-top:2px;">
+                <input type="checkbox" id="chk-lr-edge-auto-k2d" checked>
+                <span>按气隙几何自动计算 k2D (lg=0 为无集中气隙)</span>
+              </label>
+              <div class="core-select-grid" id="lr-edge-gap-row" style="grid-column:span 2;">
+                <label class="mag-cell"><span>气隙总长 lg (mm)</span><input class="param-num" id="num-lr-edge-lg" type="number" min="0" max="20" step="0.1" value="1.2"></label>
+                <label class="mag-cell"><span>气隙段数 Ng</span><input class="param-num" id="num-lr-edge-ng" type="number" min="1" max="12" step="1" value="1"></label>
+                <label class="mag-cell"><span>距气隙 d_gap (mm)</span><input class="param-num" id="num-lr-edge-dgap" type="number" min="0.2" max="20" step="0.2" value="2.0"></label>
+              </div>
             </div>
             <div class="mag-grid-2" id="lr-wire-pane-litz" style="margin-top:6px;">
               <label class="mag-cell"><span>单股线径 ds (mm)</span><input class="param-num" id="num-lr-litz-d" type="number" min="0.03" max="0.6" step="0.01" value="0.10"></label>
@@ -2017,7 +2062,16 @@
               <label class="mag-cell"><span>并绕股数 Np</span><input class="param-num" id="bb-num-edge-np" type="number" min="1" max="16" step="1" value="2"></label>
               <label class="mag-cell"><span>径向层数 m</span><input class="param-num" id="bb-num-edge-layers" type="number" min="0.5" max="10" step="0.5" value="1"></label>
               <label class="mag-cell"><span>轴向填充率 η</span><input class="param-num" id="bb-num-edge-eta" type="number" min="0.2" max="1.0" step="0.05" value="0.80"></label>
-              <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="bb-num-edge-k2d" type="number" min="1.0" max="4.0" step="0.05" value="1.35"></label>
+              <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="bb-num-edge-k2d" type="number" min="1.0" max="4.5" step="0.05" value="1.35"></label>
+              <label class="checkbox-line" style="grid-column:span 2; margin-top:2px;">
+                <input type="checkbox" id="bb-chk-edge-auto-k2d" checked>
+                <span>按气隙几何自动计算 k2D (lg=0 为无集中气隙)</span>
+              </label>
+              <div class="core-select-grid" id="bb-edge-gap-row" style="grid-column:span 2;">
+                <label class="mag-cell"><span>气隙总长 lg (mm)</span><input class="param-num" id="bb-num-edge-lg" type="number" min="0" max="20" step="0.1" value="1.2"></label>
+                <label class="mag-cell"><span>气隙段数 Ng</span><input class="param-num" id="bb-num-edge-ng" type="number" min="1" max="12" step="1" value="1"></label>
+                <label class="mag-cell"><span>距气隙 d_gap (mm)</span><input class="param-num" id="bb-num-edge-dgap" type="number" min="0.2" max="20" step="0.2" value="1.8"></label>
+              </div>
             </div>
             <div class="mag-grid-2 hidden" id="bb-wire-pane-litz" style="margin-top:6px;">
               <label class="mag-cell"><span>单股线径 ds (mm)</span><input class="param-num" id="bb-num-litz-d" type="number" min="0.03" max="0.6" step="0.01" value="0.10"></label>
@@ -3541,31 +3595,31 @@ min Ptot (效率最优)   vs   min BOM_Cost (成本最优)   vs   Pareto Knee (�
 
   <div id="app-toast" class="app-toast hidden"></div>
 
-  <script src="js/presets.js"></script>
-  <script src="js/mag-catalog.js"></script>
-  <script src="js/vendor/pdf.min.js"></script>
-  <script src="js/vendor/pdf.worker.min.js"></script>
-  <script src="js/datasheet-parser.js"></script>
-  <script src="js/physics.js"></script>
-  <script src="js/topology.js"></script>
-  <script src="js/waveforms.js"></script>
-  <script src="js/losses.js"></script>
-  <script src="js/analysis.js"></script>
-  <script src="js/app.js"></script>
-  <script src="js/bb-presets.js"></script>
-  <script src="js/bb-physics.js"></script>
-  <script src="js/bb-topology.js"></script>
-  <script src="js/bb-waveforms.js"></script>
-  <script src="js/bb-losses.js"></script>
-  <script src="js/bb-analysis.js"></script>
-  <script src="js/bb-app.js"></script>
-  <script src="js/sys-optimizer.js"></script>
-  <script src="js/sys-visuals.js"></script>
-  <script src="js/sys-app.js"></script>
-  <script src="js/mag-mesh.js"></script>
-  <script src="js/mag-physics.js"></script>
-  <script src="js/mag-3d.js"></script>
-  <script src="js/mag-visuals.js"></script>
-  <script src="js/mag-app.js"></script>
+  <script src="js/presets.js?v=20261225f"></script>
+  <script src="js/mag-catalog.js?v=20261225f"></script>
+  <script src="js/vendor/pdf.min.js?v=20261225f"></script>
+  <script src="js/vendor/pdf.worker.min.js?v=20261225f"></script>
+  <script src="js/datasheet-parser.js?v=20261225f"></script>
+  <script src="js/physics.js?v=20261225f"></script>
+  <script src="js/topology.js?v=20261225f"></script>
+  <script src="js/waveforms.js?v=20261225f"></script>
+  <script src="js/losses.js?v=20261225f"></script>
+  <script src="js/analysis.js?v=20261225f"></script>
+  <script src="js/app.js?v=20261225f"></script>
+  <script src="js/bb-presets.js?v=20261225f"></script>
+  <script src="js/bb-physics.js?v=20261225f"></script>
+  <script src="js/bb-topology.js?v=20261225f"></script>
+  <script src="js/bb-waveforms.js?v=20261225f"></script>
+  <script src="js/bb-losses.js?v=20261225f"></script>
+  <script src="js/bb-analysis.js?v=20261225f"></script>
+  <script src="js/bb-app.js?v=20261225f"></script>
+  <script src="js/sys-optimizer.js?v=20261225f"></script>
+  <script src="js/sys-visuals.js?v=20261225f"></script>
+  <script src="js/sys-app.js?v=20261225f"></script>
+  <script src="js/mag-mesh.js?v=20261225f"></script>
+  <script src="js/mag-physics.js?v=20261225f"></script>
+  <script src="js/mag-3d.js?v=20261225f"></script>
+  <script src="js/mag-visuals.js?v=20261225f"></script>
+  <script src="js/mag-app.js?v=20261225f"></script>
 </body>
 </html>

@@ -1047,6 +1047,28 @@
     corePh.satWarn = cycle.bPkTot > 0.85 * bsat;
     corePh.satSevere = cycle.bPkTot > 0.96 * bsat;
 
+    var edgeAuto = mag.edgeAutoK2d !== false;
+    var edgeLgVal = (typeof mag.edgeLg === 'number' && isFinite(mag.edgeLg)) ? mag.edgeLg : 1.2;
+    var edgeNgVal = Math.max(Math.round(mag.edgeNg || 1), 1);
+    var edgeDgapVal = (typeof mag.edgeDgap === 'number' && isFinite(mag.edgeDgap)) ? mag.edgeDgap : 1.8;
+    var edgeK2d = (typeof mag.edgeFringe === 'number' && isFinite(mag.edgeFringe)) ? mag.edgeFringe : 1.35;
+    if (edgeAuto && (mag.wireType === 'edge') && DABPhys.calcEdgeFringingK2D) {
+      var k2dBb = DABPhys.calcEdgeFringingK2D({
+        tMm: mag.edgeThick || 0.50,
+        wMm: mag.edgeWidth || 12.0,
+        layers: mag.edgeLayers || mag.layers || 1,
+        eta: (typeof mag.edgeEta === 'number') ? mag.edgeEta : 0.80,
+        lgMm: edgeLgVal,
+        nGaps: edgeNgVal,
+        dGapMm: edgeDgapVal,
+        leMm: le * 1e3,
+        coreCat: mag.coreCat || 'ferrite',
+        f1: fs,
+        tcu: temps.tInd
+      });
+      edgeK2d = k2dBb.k2d;
+    }
+
     var copperPh = DABPhys.computeWindingCopper(cycle.iPh[0], {
       wireType: mag.wireType || 'flat',
       tcu: temps.tInd,
@@ -1056,9 +1078,13 @@
       layers: mag.layers || 1.5,
       edgeNpar: mag.edgeNpar || 1,
       edgeEta: (typeof mag.edgeEta === 'number') ? mag.edgeEta : 0.80,
-      edgeFringe: (typeof mag.edgeFringe === 'number') ? mag.edgeFringe : 1.35,
+      edgeFringe: edgeK2d,
       useDimForRound: true
     }, fs, 12);
+    copperPh.edgeAutoK2d = edgeAuto;
+    copperPh.edgeLg = edgeLgVal;
+    copperPh.edgeNg = edgeNgVal;
+    copperPh.edgeDgap = edgeDgapVal;
 
     var indLossPh = corePh.pCore + copperPh.pCu;
 

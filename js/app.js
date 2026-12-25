@@ -457,6 +457,10 @@
     if (typeof mag[w + 'EdgeLayers'] !== 'number') mag[w + 'EdgeLayers'] = defs[w + 'EdgeLayers'] || 1;
     if (typeof mag[w + 'EdgeEta'] !== 'number') mag[w + 'EdgeEta'] = defs[w + 'EdgeEta'] || 0.80;
     if (typeof mag[w + 'EdgeFringe'] !== 'number') mag[w + 'EdgeFringe'] = defs[w + 'EdgeFringe'] || (w === 'lr' ? 1.35 : 1.00);
+    if (typeof mag[w + 'EdgeAutoK2d'] !== 'boolean') mag[w + 'EdgeAutoK2d'] = (typeof defs[w + 'EdgeAutoK2d'] === 'boolean') ? defs[w + 'EdgeAutoK2d'] : true;
+    if (typeof mag[w + 'EdgeLg'] !== 'number') mag[w + 'EdgeLg'] = (typeof defs[w + 'EdgeLg'] === 'number') ? defs[w + 'EdgeLg'] : (w === 'lr' ? 1.2 : 0.0);
+    if (typeof mag[w + 'EdgeNg'] !== 'number') mag[w + 'EdgeNg'] = defs[w + 'EdgeNg'] || 1;
+    if (typeof mag[w + 'EdgeDgap'] !== 'number') mag[w + 'EdgeDgap'] = defs[w + 'EdgeDgap'] || 2.0;
     if (typeof mag[w + 'LitzD'] !== 'number') mag[w + 'LitzD'] = defs[w + 'LitzD'] || 0.10;
     if (typeof mag[w + 'LitzStrands'] !== 'number') mag[w + 'LitzStrands'] = defs[w + 'LitzStrands'] || 318;
     if (typeof mag[w + 'LitzLayers'] !== 'number') mag[w + 'LitzLayers'] = defLay;
@@ -483,11 +487,34 @@
       var ew = Math.max(mag[w + 'EdgeWidth'], 0.5);
       var enp = Math.max(Math.round(mag[w + 'EdgeNpar'] || 1), 1);
       var elay = Math.max(mag[w + 'EdgeLayers'] || 1, 0.5);
-      mag[w + 'EdgeEta'] = Math.min(Math.max(mag[w + 'EdgeEta'] || 0.80, 0.2), 1.0);
-      mag[w + 'EdgeFringe'] = Math.max(mag[w + 'EdgeFringe'] || 1.0, 1.0);
+      var etaVal = Math.min(Math.max(mag[w + 'EdgeEta'] || 0.80, 0.2), 1.0);
+      mag[w + 'EdgeEta'] = etaVal;
       mag[w + 'Scu'] = et * ew * enp;
       mag[w + 'Dim'] = ew;
       mag[w + 'Layers'] = elay;
+      if (mag[w + 'EdgeAutoK2d'] !== false && Physics.calcEdgeFringingK2D) {
+        var corePx = (w === 'lr') ? 'lr' : (w.indexOf('tr2') === 0 ? 'tr2' : 'tr');
+        var leM = corePx === 'tr' ? (mag.leTr || 0.120) : (corePx === 'tr2' ? (mag.leTr2 || 0.120) : (mag.leLr || 0.109));
+        var fsNow = (state.cycle && state.cycle.fsUsed) || (state.params && state.params.fs) || 100e3;
+        var k2dRes = Physics.calcEdgeFringingK2D({
+          tMm: et,
+          wMm: ew,
+          layers: elay,
+          eta: etaVal,
+          lgMm: mag[w + 'EdgeLg'] || 0,
+          nGaps: mag[w + 'EdgeNg'] || 1,
+          dGapMm: mag[w + 'EdgeDgap'] || 2.0,
+          leMm: leM * 1e3,
+          coreCat: mag[corePx + 'CoreCat'] || (corePx === 'lr' ? 'powder' : 'ferrite'),
+          f1: fsNow,
+          tcu: mag[w + 'Tcu'] || 95
+        });
+        mag[w + 'EdgeFringe'] = Number(k2dRes.k2d.toFixed(3));
+        var k2dEl = $('num-' + w + '-edge-k2d');
+        if (k2dEl) k2dEl.value = mag[w + 'EdgeFringe'].toFixed(2);
+      } else {
+        mag[w + 'EdgeFringe'] = Math.max(mag[w + 'EdgeFringe'] || 1.0, 1.0);
+      }
     } else if (wt === 'litz') {
       var ds = Math.max(mag[w + 'LitzD'], 0.03);
       var ns = Math.max(Math.round(mag[w + 'LitzStrands']), 1);
@@ -510,7 +537,16 @@
       mag[w + 'Layers'] = nlp;
     }
     var ro = $(w + '-wire-scu-readout');
-    if (ro) ro.textContent = (mag[w + 'Scu'] || 0).toFixed(2) + ' mm²';
+    if (ro) {
+      if (wt === 'edge') {
+        var eNpRo = Math.max(Math.round(mag[w + 'EdgeNpar'] || 1), 1);
+        ro.textContent = (mag[w + 'Scu'] || 0).toFixed(2) + ' mm²' + (eNpRo > 1 ? (' (×' + eNpRo + '股)') : '');
+        ro.title = '单股 ' + (mag[w + 'EdgeThick'] || 0).toFixed(2) + '×' + (mag[w + 'EdgeWidth'] || 0).toFixed(1) + ' × ' + eNpRo + '股 = ' + (mag[w + 'Scu'] || 0).toFixed(2) + ' mm²';
+      } else {
+        ro.textContent = (mag[w + 'Scu'] || 0).toFixed(2) + ' mm²';
+        ro.title = '';
+      }
+    }
     if (doRecompute) scheduleRecompute();
   }
 
@@ -530,7 +566,17 @@
     setV('num-' + w + '-edge-np', m[w + 'EdgeNpar']);
     setV('num-' + w + '-edge-layers', m[w + 'EdgeLayers']);
     setV('num-' + w + '-edge-eta', m[w + 'EdgeEta']);
-    setV('num-' + w + '-edge-k2d', m[w + 'EdgeFringe']);
+    setV('num-' + w + '-edge-k2d', Number(m[w + 'EdgeFringe'] || 1.0).toFixed(2));
+    setV('num-' + w + '-edge-lg', m[w + 'EdgeLg']);
+    setV('num-' + w + '-edge-ng', m[w + 'EdgeNg']);
+    setV('num-' + w + '-edge-dgap', m[w + 'EdgeDgap']);
+    var autoK2dOn = m[w + 'EdgeAutoK2d'] !== false;
+    var chkAutoK2d = $('chk-' + w + '-edge-auto-k2d');
+    if (chkAutoK2d) chkAutoK2d.checked = autoK2dOn;
+    var gapRowEl = $(w + '-edge-gap-row');
+    if (gapRowEl) gapRowEl.classList.toggle('hidden', !autoK2dOn);
+    var k2dInputEl = $('num-' + w + '-edge-k2d');
+    if (k2dInputEl) k2dInputEl.disabled = autoK2dOn;
     setV('num-' + w + '-litz-d', m[w + 'LitzD']);
     setV('num-' + w + '-litz-n', m[w + 'LitzStrands']);
     setV('num-' + w + '-litz-layers', m[w + 'LitzLayers']);
@@ -938,6 +984,16 @@
       if ($('badge-lr-live')) $('badge-lr-live').textContent = fmtB(md.lrCu);
       if (md.tr2PriCu && $('badge-tr2p-live')) $('badge-tr2p-live').textContent = fmtB(md.tr2PriCu);
       if (md.tr2SecCu && $('badge-tr2s-live')) $('badge-tr2s-live').textContent = fmtB(md.tr2SecCu);
+      // Keep auto-calculated edge-wound k2D display synced when fs, Tcu, Le or coreCat changes
+      var cuByPx = { trp: md.trPriCu, trs: md.trSecCu, tr2p: md.tr2PriCu, tr2s: md.tr2SecCu, lr: md.lrCu };
+      DAB_WINDING_PREFIXES.forEach(function (w) {
+        var cuW = cuByPx[w];
+        if (cuW && cuW.wireType === 'edge' && cuW.edgeAutoK2d) {
+          var kEl = $('num-' + w + '-edge-k2d');
+          if (kEl) kEl.value = (cuW.edgeFringe || 1.0).toFixed(2);
+          if (p.mag) p.mag[w + 'EdgeFringe'] = Number((cuW.edgeFringe || 1.0).toFixed(3));
+        }
+      });
     }
     syncTrConfigUI();
   }
@@ -2642,15 +2698,17 @@
           recomputeAll();
         });
       }
-      function bindWf(id, key, isInt) {
+      function bindWf(id, key, isInt, allowZero) {
         var el = $(id);
         if (!el) return;
-        el.addEventListener('input', function () {
+        var onUpd = function () {
           var v = isInt ? parseInt(el.value, 10) : parseFloat(el.value);
-          if (!isFinite(v) || v <= 0) return;
+          if (!isFinite(v) || (allowZero ? v < 0 : v <= 0)) return;
           state.params.mag[key] = v;
           applyWindingWireFromType(state.params.mag, w, true);
-        });
+        };
+        el.addEventListener('input', onUpd);
+        el.addEventListener('change', onUpd);
       }
       bindWf('num-' + w + '-flat-h', w + 'FlatThick', false);
       bindWf('num-' + w + '-flat-w', w + 'FlatWidth', false);
@@ -2662,6 +2720,17 @@
       bindWf('num-' + w + '-edge-layers', w + 'EdgeLayers', false);
       bindWf('num-' + w + '-edge-eta', w + 'EdgeEta', false);
       bindWf('num-' + w + '-edge-k2d', w + 'EdgeFringe', false);
+      bindWf('num-' + w + '-edge-lg', w + 'EdgeLg', false, true);
+      bindWf('num-' + w + '-edge-ng', w + 'EdgeNg', true);
+      bindWf('num-' + w + '-edge-dgap', w + 'EdgeDgap', false);
+      var chkAutoEl = $('chk-' + w + '-edge-auto-k2d');
+      if (chkAutoEl) {
+        chkAutoEl.addEventListener('change', function () {
+          state.params.mag[w + 'EdgeAutoK2d'] = !!this.checked;
+          syncWindingWireUI(w);
+          recomputeAll();
+        });
+      }
       bindWf('num-' + w + '-litz-d', w + 'LitzD', false);
       bindWf('num-' + w + '-litz-n', w + 'LitzStrands', true);
       bindWf('num-' + w + '-litz-layers', w + 'LitzLayers', false);
@@ -2748,6 +2817,7 @@
         var wireKeys = ['WireType', 'Scu', 'Tcu', 'Dim', 'Layers',
           'FlatThick', 'FlatWidth', 'FlatNpar', 'FlatLayers',
           'EdgeThick', 'EdgeWidth', 'EdgeNpar', 'EdgeLayers', 'EdgeEta', 'EdgeFringe',
+          'EdgeAutoK2d', 'EdgeLg', 'EdgeNg', 'EdgeDgap',
           'LitzD', 'LitzStrands', 'LitzLayers',
           'RoundD', 'RoundNpar', 'RoundLayers',
           'PcbOz', 'PcbWidth', 'PcbLayers'];

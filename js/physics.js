@@ -1230,6 +1230,70 @@
     return modes;
   }
 
+  // 2D magnetic-charge sheet air-gap fringing factor k2D for edge-wound flat copper wire
+  function calcEdgeFringingK2D(cfg) {
+    cfg = cfg || {};
+    var t = Math.max(cfg.tMm || 0.5, 0.05);
+    var w = Math.max(cfg.wMm || 6.0, 0.5);
+    var m = Math.max(cfg.layers || 1, 0.5);
+    var eta = clamp((typeof cfg.eta === 'number' && isFinite(cfg.eta)) ? cfg.eta : 0.80, 0.2, 1.0);
+    var lg = Math.max((typeof cfg.lgMm === 'number' && isFinite(cfg.lgMm)) ? cfg.lgMm : 0, 0);
+    var ng = Math.max(Math.round(cfg.nGaps || 1), 1);
+    var dGap = Math.max((typeof cfg.dGapMm === 'number' && isFinite(cfg.dGapMm)) ? cfg.dGapMm : 2.0, 0.2);
+    var leMm = Math.max((typeof cfg.leMm === 'number' && isFinite(cfg.leMm)) ? cfg.leMm : 105, 20);
+    var tcu = (typeof cfg.tcu === 'number' && isFinite(cfg.tcu)) ? cfg.tcu : 95;
+    var rho = cfg.rho || (1.724e-8 * (1 + 0.00393 * (tcu - 20)));
+    var f1 = Math.max(cfg.f1 || 100e3, 100);
+    var deltaMm = Math.sqrt(rho / (Math.PI * f1 * 4 * Math.PI * 1e-7)) * 1000;
+    var hw = clamp(leMm * 0.24, 10, 45);
+    var kEnd = 0.05 * Math.min(w / 10, 1.5);
+    if (lg <= 1e-4) {
+      return { k2d: 1 + kEnd, gr: 0, gz: 0, hwMm: hw, deltaMm: deltaMm, kEnd: kEnd, erEz: 0 };
+    }
+    var muR = (cfg.coreCat === 'powder') ? 60 : 2000;
+    var scale = hw / (leMm / muR + lg);
+    var a = 0.5 * (lg / ng);
+    var radBuild = Math.max(m * w, 0.5);
+    var NR = 12, NZ = 24;
+    var sumHrSq = 0, sumHzDevSq = 0;
+    for (var ir = 0; ir < NR; ir++) {
+      var r = dGap + ((ir + 0.5) / NR) * radBuild;
+      var hzRow = new Float64Array(NZ);
+      var hzMean = 0;
+      for (var iz = 0; iz < NZ; iz++) {
+        var z = ((iz + 0.5) / NZ) * hw;
+        var hr = 0, hz = 0;
+        for (var g = 0; g < ng; g++) {
+          var zg = hw * ((g + 0.5) / ng);
+          var dz = z - zg;
+          hr += (1 / (2 * Math.PI)) * Math.log((r * r + (dz + a) * (dz + a)) / Math.max(r * r + (dz - a) * (dz - a), 1e-12));
+          hz += (1 / Math.PI) * (Math.atan((dz + a) / r) - Math.atan((dz - a) / r));
+        }
+        hr *= scale;
+        hz *= scale;
+        sumHrSq += hr * hr;
+        hzRow[iz] = hz;
+        hzMean += hz;
+      }
+      hzMean /= NZ;
+      for (var iz2 = 0; iz2 < NZ; iz2++) {
+        var dev = hzRow[iz2] - hzMean;
+        sumHzDevSq += dev * dev;
+      }
+    }
+    var gr = sumHrSq / (NR * NZ);
+    var gz = sumHzDevSq / (NR * NZ);
+    function eddyW(dMm) {
+      var rat = dMm / Math.max(1.5 * deltaMm, 1e-4);
+      return (dMm * dMm) / Math.sqrt(1 + rat * rat);
+    }
+    var ez = eddyW(w * Math.sqrt(eta));
+    var er = eddyW(t);
+    var erEz = er / Math.max(ez, 1e-9);
+    var k2d = clamp(1 + kEnd + 3.0 * (gz + gr * erEz), 1.0, 4.5);
+    return { k2d: k2d, gr: gr, gz: gz, hwMm: hw, deltaMm: deltaMm, kEnd: kEnd, erEz: erEz };
+  }
+
   // Dowell AC winding factor & harmonic DFT copper loss
   function calcDowellFR(h, f1, wireType, dimMm, scuMm2, layers, rho, useDimForRound, edgeEta, edgeFringe) {
     var fh = Math.max(h * f1, 1);
@@ -1730,7 +1794,7 @@
     var useLrTrShared = !!mag.lrTrSharedCore;
 
     // Helper for concise copper specification label
-    function buildWireSpec(m, prefix) {
+    function buildWireSpec(m, prefix, k2dOverride) {
       var wt = m[prefix + 'WireType'] || 'flat';
       if (wt === 'flat') {
         var h = m[prefix + 'FlatThick'];
@@ -1746,9 +1810,13 @@
         var npE = m[prefix + 'EdgeNpar'];
         var layE = m[prefix + 'EdgeLayers'];
         var etaE = m[prefix + 'EdgeEta'];
-        var k2dE = m[prefix + 'EdgeFringe'];
+        var k2dE = (typeof k2dOverride === 'number' && isFinite(k2dOverride)) ? k2dOverride : m[prefix + 'EdgeFringe'];
+        var autoE = m[prefix + 'EdgeAutoK2d'] !== false;
+        var lgE = m[prefix + 'EdgeLg'];
+        var ngE = Math.max(Math.round(m[prefix + 'EdgeNg'] || 1), 1);
+        var gapTag = (autoE && isFinite(lgE) && lgE > 0.01) ? (' · lg=' + lgE.toFixed(1) + 'mm/' + ngE + '段') : '';
         return (isFinite(et) && isFinite(ew))
-          ? (et.toFixed(2) + '×' + ew.toFixed(1) + 'mm ×' + Math.round(isFinite(npE) ? npE : 1) + '并 · m=' + (isFinite(layE) ? layE : 1) + ' · η=' + (isFinite(etaE) ? etaE : 0.80).toFixed(2) + ' · k2D=' + (isFinite(k2dE) ? k2dE : 1.00).toFixed(2))
+          ? (et.toFixed(2) + '×' + ew.toFixed(1) + 'mm ×' + Math.round(isFinite(npE) ? npE : 1) + '并 · m=' + (isFinite(layE) ? layE : 1) + ' · η=' + (isFinite(etaE) ? etaE : 0.80).toFixed(2) + ' · k2D=' + (isFinite(k2dE) ? k2dE : 1.00).toFixed(2) + gapTag)
           : '';
       }
       if (wt === 'litz') {
@@ -1776,68 +1844,108 @@
       return '';
     }
 
+    function resolveEdgeFringe(m, prefix, corePrefix, tcu, fsHz) {
+      var defK = (prefix === 'lr') ? 1.35 : 1.00;
+      var defLg = (prefix === 'lr') ? 1.2 : 0.0;
+      var auto = m[prefix + 'EdgeAutoK2d'] !== false;
+      var lgMm = (typeof m[prefix + 'EdgeLg'] === 'number' && isFinite(m[prefix + 'EdgeLg'])) ? m[prefix + 'EdgeLg'] : defLg;
+      var nGaps = Math.max(Math.round(m[prefix + 'EdgeNg'] || 1), 1);
+      var dGapMm = (typeof m[prefix + 'EdgeDgap'] === 'number' && isFinite(m[prefix + 'EdgeDgap'])) ? m[prefix + 'EdgeDgap'] : 2.0;
+      var k2d = (typeof m[prefix + 'EdgeFringe'] === 'number' && isFinite(m[prefix + 'EdgeFringe'])) ? m[prefix + 'EdgeFringe'] : defK;
+      if (auto && (m[prefix + 'WireType'] === 'edge')) {
+        var leM = corePrefix === 'tr' ? (m.leTr || 0.120) : (corePrefix === 'tr2' ? (m.leTr2 || 0.120) : (m.leLr || 0.109));
+        var res = calcEdgeFringingK2D({
+          tMm: m[prefix + 'EdgeThick'] || 0.50,
+          wMm: m[prefix + 'EdgeWidth'] || 6.0,
+          layers: m[prefix + 'EdgeLayers'] || 1,
+          eta: (typeof m[prefix + 'EdgeEta'] === 'number') ? m[prefix + 'EdgeEta'] : 0.80,
+          lgMm: lgMm,
+          nGaps: nGaps,
+          dGapMm: dGapMm,
+          leMm: leM * 1e3,
+          coreCat: m[corePrefix + 'CoreCat'] || (corePrefix === 'lr' ? 'powder' : 'ferrite'),
+          f1: fsHz,
+          tcu: tcu
+        });
+        k2d = res.k2d;
+      }
+      return { k2d: k2d, auto: auto, lgMm: lgMm, nGaps: nGaps, dGapMm: dGapMm };
+    }
+
     // 1. Transformer T1 (or single Tr) winding copper & flux-rate waveform
     var itrp1Wave = (isIpos && cycle.itrp1) ? cycle.itrp1 : cycle.itrp;
     var itrs1Wave = (isIpos && cycle.itrs1) ? cycle.itrs1 : cycle.itrs;
+    var trpTcuVal = isCoupled ? tTrTemp : (mag.trpTcu || 95);
+    var trpFr = resolveEdgeFringe(mag, 'trp', 'tr', trpTcuVal, fs);
     var trpCu = computeWindingCopper(itrp1Wave, {
       wireType: mag.trpWireType || 'flat',
       scu: mag.trpScu || 14.0,
       lcu: mag.trpLcu || 0.36,
-      tcu: isCoupled ? tTrTemp : (mag.trpTcu || 95),
+      tcu: trpTcuVal,
       dim: mag.trpDim || 0.25,
       layers: mag.trpLayers || 2,
       edgeNpar: mag.trpEdgeNpar || 1,
       edgeEta: (typeof mag.trpEdgeEta === 'number') ? mag.trpEdgeEta : 0.80,
-      edgeFringe: (typeof mag.trpEdgeFringe === 'number') ? mag.trpEdgeFringe : 1.00,
+      edgeFringe: trpFr.k2d,
       useDimForRound: true
     }, fs, dftH);
-    trpCu.wireSpec = buildWireSpec(mag, 'trp');
+    trpCu.edgeAutoK2d = trpFr.auto; trpCu.edgeLg = trpFr.lgMm; trpCu.edgeNg = trpFr.nGaps; trpCu.edgeDgap = trpFr.dGapMm;
+    trpCu.wireSpec = buildWireSpec(mag, 'trp', trpFr.k2d);
 
+    var trsTcuVal = isCoupled ? tTrTemp : (mag.trsTcu || 95);
+    var trsFr = resolveEdgeFringe(mag, 'trs', 'tr', trsTcuVal, fs);
     var trsCu = computeWindingCopper(itrs1Wave, {
       wireType: mag.trsWireType || 'litz',
       scu: mag.trsScu || 2.5,
       lcu: mag.trsLcu || 2.40,
-      tcu: isCoupled ? tTrTemp : (mag.trsTcu || 95),
+      tcu: trsTcuVal,
       dim: mag.trsDim || 0.10,
       layers: mag.trsLayers || 3,
       edgeNpar: mag.trsEdgeNpar || 1,
       edgeEta: (typeof mag.trsEdgeEta === 'number') ? mag.trsEdgeEta : 0.80,
-      edgeFringe: (typeof mag.trsEdgeFringe === 'number') ? mag.trsEdgeFringe : 1.00,
+      edgeFringe: trsFr.k2d,
       useDimForRound: true
     }, fs, dftH);
-    trsCu.wireSpec = buildWireSpec(mag, 'trs');
+    trsCu.edgeAutoK2d = trsFr.auto; trsCu.edgeLg = trsFr.lgMm; trsCu.edgeNg = trsFr.nGaps; trsCu.edgeDgap = trsFr.dGapMm;
+    trsCu.wireSpec = buildWireSpec(mag, 'trs', trsFr.k2d);
 
     // Optional T2 winding copper in IPOS mode
     var tr2pCu = null, tr2sCu = null;
     if (isIpos) {
       var itrp2Wave = cycle.itrp2 || cycle.itrp;
       var itrs2Wave = cycle.itrs2 || cycle.itrs;
+      var tr2pTcuVal = isCoupled ? tTrTemp : (mag.tr2pTcu || 95);
+      var tr2pFr = resolveEdgeFringe(mag, 'tr2p', 'tr2', tr2pTcuVal, fs);
       tr2pCu = computeWindingCopper(itrp2Wave, {
         wireType: mag.tr2pWireType || 'flat',
         scu: mag.tr2pScu || 14.0,
         lcu: mag.tr2pLcu || 0.36,
-        tcu: isCoupled ? tTrTemp : (mag.tr2pTcu || 95),
+        tcu: tr2pTcuVal,
         dim: mag.tr2pDim || 0.25,
         layers: mag.tr2pLayers || 2,
         edgeNpar: mag.tr2pEdgeNpar || 1,
         edgeEta: (typeof mag.tr2pEdgeEta === 'number') ? mag.tr2pEdgeEta : 0.80,
-        edgeFringe: (typeof mag.tr2pEdgeFringe === 'number') ? mag.tr2pEdgeFringe : 1.00,
+        edgeFringe: tr2pFr.k2d,
         useDimForRound: true
       }, fs, dftH);
-      tr2pCu.wireSpec = buildWireSpec(mag, 'tr2p');
+      tr2pCu.edgeAutoK2d = tr2pFr.auto; tr2pCu.edgeLg = tr2pFr.lgMm; tr2pCu.edgeNg = tr2pFr.nGaps; tr2pCu.edgeDgap = tr2pFr.dGapMm;
+      tr2pCu.wireSpec = buildWireSpec(mag, 'tr2p', tr2pFr.k2d);
+      var tr2sTcuVal = isCoupled ? tTrTemp : (mag.tr2sTcu || 95);
+      var tr2sFr = resolveEdgeFringe(mag, 'tr2s', 'tr2', tr2sTcuVal, fs);
       tr2sCu = computeWindingCopper(itrs2Wave, {
         wireType: mag.tr2sWireType || 'litz',
         scu: mag.tr2sScu || 2.5,
         lcu: mag.tr2sLcu || 1.25,
-        tcu: isCoupled ? tTrTemp : (mag.tr2sTcu || 95),
+        tcu: tr2sTcuVal,
         dim: mag.tr2sDim || 0.10,
         layers: mag.tr2sLayers || 2,
         edgeNpar: mag.tr2sEdgeNpar || 1,
         edgeEta: (typeof mag.tr2sEdgeEta === 'number') ? mag.tr2sEdgeEta : 0.80,
-        edgeFringe: (typeof mag.tr2sEdgeFringe === 'number') ? mag.tr2sEdgeFringe : 1.00,
+        edgeFringe: tr2sFr.k2d,
         useDimForRound: true
       }, fs, dftH);
-      tr2sCu.wireSpec = buildWireSpec(mag, 'tr2s');
+      tr2sCu.edgeAutoK2d = tr2sFr.auto; tr2sCu.edgeLg = tr2sFr.lgMm; tr2sCu.edgeNg = tr2sFr.nGaps; tr2sCu.edgeDgap = tr2sFr.dGapMm;
+      tr2sCu.wireSpec = buildWireSpec(mag, 'tr2s', tr2sFr.k2d);
     }
 
     // Core geometry & non-overlapping volume allocation (independent legs vs shared legs)
@@ -1955,19 +2063,22 @@
     }
 
     // 2. Resonant Inductor Lr winding copper & iGSE core loss from ir(t)
+    var lrTcuVal = isCoupled ? tLrTemp : (mag.lrTcu || 90);
+    var lrFr = resolveEdgeFringe(mag, 'lr', 'lr', lrTcuVal, fs);
     var lrCu = computeWindingCopper(cycle.ir, {
       wireType: mag.lrWireType || 'litz',
       scu: mag.lrScu || 3.0,
       lcu: mag.lrLcu || 1.10,
-      tcu: isCoupled ? tLrTemp : (mag.lrTcu || 90),
+      tcu: lrTcuVal,
       dim: mag.lrDim || 0.10,
       layers: mag.lrLayers || 2,
       edgeNpar: mag.lrEdgeNpar || 1,
       edgeEta: (typeof mag.lrEdgeEta === 'number') ? mag.lrEdgeEta : 0.80,
-      edgeFringe: (typeof mag.lrEdgeFringe === 'number') ? mag.lrEdgeFringe : 1.35,
+      edgeFringe: lrFr.k2d,
       useDimForRound: true
     }, fs, dftH);
-    lrCu.wireSpec = buildWireSpec(mag, 'lr');
+    lrCu.edgeAutoK2d = lrFr.auto; lrCu.edgeLg = lrFr.lgMm; lrCu.edgeNg = lrFr.nGaps; lrCu.edgeDgap = lrFr.dGapMm;
+    lrCu.wireSpec = buildWireSpec(mag, 'lr', lrFr.k2d);
 
     var irMin = 1e9, irMax = -1e9;
     var dPhiLr = new Float64Array(N);
@@ -4394,6 +4505,7 @@
     computeModulationAtAngle: computeModulationAtAngle,
     optimizeAtAngle: optimizeAtAngle,
     solveSwitchingCycle: solveSwitchingCycle,
+    calcEdgeFringingK2D: calcEdgeFringingK2D,
     calcDowellFR: calcDowellFR,
     computeWindingCopper: computeWindingCopper,
     computeIgseCoreLoss: computeIgseCoreLoss,

@@ -457,9 +457,17 @@
       );
     }
 
-    var step2Formula = (cu.wireType === 'edge')
-      ? ('基波趋肤深度 δ₁=' + cu.delta1Mm.toFixed(3) + 'mm, 立绕层数 m=' + cu.layers + ', d_eff=w√η=' + (cu.dEffMm || 0).toFixed(2) + 'mm (η=' + (cu.edgeEta || 0.8).toFixed(2) + ', k2D=' + (cu.edgeFringe || 1.0).toFixed(2) + ')')
-      : ('基波趋肤深度 δ₁=' + cu.delta1Mm.toFixed(3) + 'mm, 等效层数 m_eff=' + cu.layers);
+    var step2Formula;
+    if (cu.wireType === 'edge') {
+      var gapDesc = cu.edgeAutoK2d
+        ? ((cu.edgeLg || 0) > 0.01
+          ? (' · 自动k2D (lg=' + (cu.edgeLg || 0).toFixed(1) + 'mm/' + (cu.edgeNg || 1) + '段, d=' + (cu.edgeDgap || 2.0).toFixed(1) + 'mm → ' + (cu.edgeFringe || 1.0).toFixed(2) + ')')
+          : (' · 自动k2D (无集中气隙 → ' + (cu.edgeFringe || 1.0).toFixed(2) + ')'))
+        : (' · 手动k2D=' + (cu.edgeFringe || 1.0).toFixed(2));
+      step2Formula = '基波趋肤深度 δ₁=' + cu.delta1Mm.toFixed(3) + 'mm, 立绕层数 m=' + cu.layers + ', d_eff=w√η=' + (cu.dEffMm || 0).toFixed(2) + 'mm (η=' + (cu.edgeEta || 0.8).toFixed(2) + ')' + gapDesc;
+    } else {
+      step2Formula = '基波趋肤深度 δ₁=' + cu.delta1Mm.toFixed(3) + 'mm, 等效层数 m_eff=' + cu.layers;
+    }
     var step2Val = (cu.wireType === 'edge' && typeof cu.fr1d1 === 'number')
       ? ('FR,1D(1)=' + cu.fr1d1.toFixed(3) + ' → FR(1)=' + cu.fr1.toFixed(3) + ' · 全周期综合 <strong>FR,eff=' + cu.frEff.toFixed(3) + '</strong> · Rac,eff=' + fmtRes(cu.racEff))
       : ('FR(1)=' + cu.fr1.toFixed(3) + ' · 全周期综合 <strong>FR,eff=' + cu.frEff.toFixed(3) + '</strong> · Rac,eff=' + fmtRes(cu.racEff));

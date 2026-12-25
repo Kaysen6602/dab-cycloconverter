@@ -451,7 +451,7 @@
     var lcuM = totalLenMm / 1000;
     var cuMassKg = (acuMm2 * 1e-6) * lcuM * 8960;
     var axPorosity = wireType === 'edgewise'
-      ? clamp((Math.min(N, turnsPerLayer) * (dimMm || 1.5)) / Math.max(bw, 1), 0.35, 0.96)
+      ? clamp((Math.min(N, turnsPerLayer) * (dimMm || 1.5) * par) / Math.max(bw, 1), 0.35, 0.96)
       : clamp((wireType === 'foil' || wireType === 'flat') ? 0.92 : (isLitz ? 0.72 : 0.80), 0.4, 0.98);
 
     return {
