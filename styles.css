@@ -1732,7 +1732,7 @@ html, body {
   background: var(--accent-soft);
 }
 
-.calc-drawer-row td {
+.calc-drawer-row > td {
   padding: 0 !important;
   white-space: normal !important;
   text-align: left !important;
@@ -2740,6 +2740,7 @@ tr.sweep-best-row {
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 7px 10px;
+  overflow-x: auto;
 }
 
 .mini-harm-title {
@@ -2753,11 +2754,14 @@ tr.sweep-best-row {
   width: 100%;
   border-collapse: collapse;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 10.8px;
 }
 
 .mini-harm-table th,
-.mini-harm-table td {
+.mini-harm-table td,
+.calc-drawer .mini-harm-table th,
+.calc-drawer .mini-harm-table td {
   padding: 4px 8px;
   border-bottom: 1px solid var(--border);
   text-align: right;
@@ -2765,7 +2769,9 @@ tr.sweep-best-row {
 }
 
 .mini-harm-table th:first-child,
-.mini-harm-table td:first-child {
+.mini-harm-table td:first-child,
+.calc-drawer .mini-harm-table th:first-child,
+.calc-drawer .mini-harm-table td:first-child {
   text-align: left;
 }
 
