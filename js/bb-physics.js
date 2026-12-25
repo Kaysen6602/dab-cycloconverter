@@ -1054,6 +1054,7 @@
       lcu: mag.lcu || 0.42,
       dim: mag.dim || 0.50,
       layers: mag.layers || 1.5,
+      edgeNpar: mag.edgeNpar || 1,
       edgeEta: (typeof mag.edgeEta === 'number') ? mag.edgeEta : 0.80,
       edgeFringe: (typeof mag.edgeFringe === 'number') ? mag.edgeFringe : 1.35,
       useDimForRound: true

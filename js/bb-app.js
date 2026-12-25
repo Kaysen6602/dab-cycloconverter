@@ -462,8 +462,10 @@
     if (typeof mag.flatWidth !== 'number') mag.flatWidth = 12.0;
     if (typeof mag.flatNpar !== 'number') mag.flatNpar = 2;
     if (typeof mag.flatLayers !== 'number') mag.flatLayers = mag.layers || 1.5;
-    if (typeof mag.edgeThick !== 'number') mag.edgeThick = 1.00;
+    if (typeof mag.edgeThick !== 'number') mag.edgeThick = 0.50;
     if (typeof mag.edgeWidth !== 'number') mag.edgeWidth = 12.0;
+    if (typeof mag.edgeNpar !== 'number') mag.edgeNpar = 2;
+    if (typeof mag.edgeLayers !== 'number') mag.edgeLayers = 1;
     if (typeof mag.edgeEta !== 'number') mag.edgeEta = 0.80;
     if (typeof mag.edgeFringe !== 'number') mag.edgeFringe = 1.35;
     if (typeof mag.litzD !== 'number') mag.litzD = 0.10;
@@ -490,11 +492,13 @@
     } else if (wt === 'edge') {
       var et = Math.max(mag.edgeThick, 0.05);
       var ew = Math.max(mag.edgeWidth, 0.5);
+      var enp = Math.max(Math.round(mag.edgeNpar || 1), 1);
+      var elay = Math.max(mag.edgeLayers || 1, 0.5);
       mag.edgeEta = Math.min(Math.max(mag.edgeEta || 0.80, 0.2), 1.0);
       mag.edgeFringe = Math.max(mag.edgeFringe || 1.0, 1.0);
-      mag.scu = et * ew;
+      mag.scu = et * ew * enp;
       mag.dim = ew;
-      mag.layers = 1;
+      mag.layers = elay;
     } else if (wt === 'litz') {
       var ds = Math.max(mag.litzD, 0.03);
       var ns = Math.max(Math.round(mag.litzStrands), 1);
@@ -532,6 +536,8 @@
     setV('bb-num-flat-layers', m.flatLayers);
     setV('bb-num-edge-t', m.edgeThick);
     setV('bb-num-edge-w', m.edgeWidth);
+    setV('bb-num-edge-np', m.edgeNpar);
+    setV('bb-num-edge-layers', m.edgeLayers);
     setV('bb-num-edge-eta', m.edgeEta);
     setV('bb-num-edge-k2d', m.edgeFringe);
     setV('bb-num-litz-d', m.litzD);
@@ -1449,6 +1455,8 @@
     bindWireField('bb-num-flat-layers', 'flatLayers', false);
     bindWireField('bb-num-edge-t', 'edgeThick', false);
     bindWireField('bb-num-edge-w', 'edgeWidth', false);
+    bindWireField('bb-num-edge-np', 'edgeNpar', true);
+    bindWireField('bb-num-edge-layers', 'edgeLayers', false);
     bindWireField('bb-num-edge-eta', 'edgeEta', false);
     bindWireField('bb-num-edge-k2d', 'edgeFringe', false);
     bindWireField('bb-num-litz-d', 'litzD', false);

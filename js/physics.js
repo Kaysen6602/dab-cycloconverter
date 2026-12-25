@@ -1254,12 +1254,12 @@
       nStrands = Math.max(1, Math.max(scuMm2, 0.05) / (Math.PI * Math.pow(dStrandMm * 0.5, 2)));
       m = Math.max(layers || 1, 1) * (1 + 0.12 * Math.log10(nStrands));
     } else if (wireType === 'edge') {
-      // Single-layer porous Dowell model for edge-wound flat copper wire + 2D radial fringing factor
+      // Porous Dowell model for edge-wound flat copper wire (supports multi-strand parallel & radial layers) + 2D radial fringing factor
       eta = clamp((typeof edgeEta === 'number' && isFinite(edgeEta)) ? edgeEta : 0.80, 0.2, 1.0);
       k2d = Math.max((typeof edgeFringe === 'number' && isFinite(edgeFringe)) ? edgeFringe : 1.0, 1.0);
       dBaseMm = Math.max(dimMm || 6.0, 0.2);
       dEff = dBaseMm * Math.sqrt(eta) * 1e-3;
-      m = 1;
+      m = Math.max(layers || 1, 0.5);
     } else {
       // flat copper or PCB trace
       dEff = dBaseMm * 1e-3;
@@ -1394,6 +1394,7 @@
       tcu: tcu,
       dim: cfg.dim || 0.1,
       layers: cfg.layers || 1,
+      edgeNpar: cfg.edgeNpar || 1,
       edgeEta: fr1Info.edgeEta,
       edgeFringe: fr1Info.edgeFringe,
       fr1d1: fr1Info.fr1d,
@@ -1742,10 +1743,12 @@
       if (wt === 'edge') {
         var et = m[prefix + 'EdgeThick'];
         var ew = m[prefix + 'EdgeWidth'];
+        var npE = m[prefix + 'EdgeNpar'];
+        var layE = m[prefix + 'EdgeLayers'];
         var etaE = m[prefix + 'EdgeEta'];
         var k2dE = m[prefix + 'EdgeFringe'];
         return (isFinite(et) && isFinite(ew))
-          ? (et.toFixed(2) + '×' + ew.toFixed(1) + 'mm · η=' + (isFinite(etaE) ? etaE : 0.80).toFixed(2) + ' · k2D=' + (isFinite(k2dE) ? k2dE : 1.00).toFixed(2))
+          ? (et.toFixed(2) + '×' + ew.toFixed(1) + 'mm ×' + Math.round(isFinite(npE) ? npE : 1) + '并 · m=' + (isFinite(layE) ? layE : 1) + ' · η=' + (isFinite(etaE) ? etaE : 0.80).toFixed(2) + ' · k2D=' + (isFinite(k2dE) ? k2dE : 1.00).toFixed(2))
           : '';
       }
       if (wt === 'litz') {
@@ -1783,6 +1786,7 @@
       tcu: isCoupled ? tTrTemp : (mag.trpTcu || 95),
       dim: mag.trpDim || 0.25,
       layers: mag.trpLayers || 2,
+      edgeNpar: mag.trpEdgeNpar || 1,
       edgeEta: (typeof mag.trpEdgeEta === 'number') ? mag.trpEdgeEta : 0.80,
       edgeFringe: (typeof mag.trpEdgeFringe === 'number') ? mag.trpEdgeFringe : 1.00,
       useDimForRound: true
@@ -1796,6 +1800,7 @@
       tcu: isCoupled ? tTrTemp : (mag.trsTcu || 95),
       dim: mag.trsDim || 0.10,
       layers: mag.trsLayers || 3,
+      edgeNpar: mag.trsEdgeNpar || 1,
       edgeEta: (typeof mag.trsEdgeEta === 'number') ? mag.trsEdgeEta : 0.80,
       edgeFringe: (typeof mag.trsEdgeFringe === 'number') ? mag.trsEdgeFringe : 1.00,
       useDimForRound: true
@@ -1814,6 +1819,7 @@
         tcu: isCoupled ? tTrTemp : (mag.tr2pTcu || 95),
         dim: mag.tr2pDim || 0.25,
         layers: mag.tr2pLayers || 2,
+        edgeNpar: mag.tr2pEdgeNpar || 1,
         edgeEta: (typeof mag.tr2pEdgeEta === 'number') ? mag.tr2pEdgeEta : 0.80,
         edgeFringe: (typeof mag.tr2pEdgeFringe === 'number') ? mag.tr2pEdgeFringe : 1.00,
         useDimForRound: true
@@ -1826,6 +1832,7 @@
         tcu: isCoupled ? tTrTemp : (mag.tr2sTcu || 95),
         dim: mag.tr2sDim || 0.10,
         layers: mag.tr2sLayers || 2,
+        edgeNpar: mag.tr2sEdgeNpar || 1,
         edgeEta: (typeof mag.tr2sEdgeEta === 'number') ? mag.tr2sEdgeEta : 0.80,
         edgeFringe: (typeof mag.tr2sEdgeFringe === 'number') ? mag.tr2sEdgeFringe : 1.00,
         useDimForRound: true
@@ -1955,6 +1962,7 @@
       tcu: isCoupled ? tLrTemp : (mag.lrTcu || 90),
       dim: mag.lrDim || 0.10,
       layers: mag.lrLayers || 2,
+      edgeNpar: mag.lrEdgeNpar || 1,
       edgeEta: (typeof mag.lrEdgeEta === 'number') ? mag.lrEdgeEta : 0.80,
       edgeFringe: (typeof mag.lrEdgeFringe === 'number') ? mag.lrEdgeFringe : 1.35,
       useDimForRound: true

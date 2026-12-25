@@ -396,8 +396,8 @@
         } else if (cu.wireType === 'edge') {
           var etaE = (typeof cu.edgeEta === 'number') ? cu.edgeEta : 0.80;
           var k2dE = (typeof cu.edgeFringe === 'number') ? cu.edgeFringe : 1.35;
-          wireConvLine = '立绕扁铜线: d_eff = w·√η = ' + dBase.toFixed(2) + '×√' + etaE.toFixed(2) + ' = ' + dEff.toFixed(3) + ' mm\n' +
-            '单层立绕 m_eff = 1.00 · 2D 气隙扩散系数 k2D = ' + k2dE.toFixed(2);
+          wireConvLine = '立绕扁铜线 (×' + Math.round(cu.edgeNpar || 1) + '并): d_eff = w·√η = ' + dBase.toFixed(2) + '×√' + etaE.toFixed(2) + ' = ' + dEff.toFixed(3) + ' mm\n' +
+            '径向层数 m_eff = ' + mEff.toFixed(2) + ' · 2D 气隙扩散系数 k2D = ' + k2dE.toFixed(2);
         } else if (cu.wireType === 'pcb') {
           wireConvLine = 'PCB 铜箔: d_eff = h_cu = ' + dEff.toFixed(3) + ' mm\n' +
             '等效层数 m_eff = ' + mEff.toFixed(2);

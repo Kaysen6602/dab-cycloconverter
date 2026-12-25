@@ -453,6 +453,8 @@
     if (typeof mag[w + 'FlatLayers'] !== 'number') mag[w + 'FlatLayers'] = defLay;
     if (typeof mag[w + 'EdgeThick'] !== 'number') mag[w + 'EdgeThick'] = defs[w + 'EdgeThick'] || 0.50;
     if (typeof mag[w + 'EdgeWidth'] !== 'number') mag[w + 'EdgeWidth'] = defs[w + 'EdgeWidth'] || 8.0;
+    if (typeof mag[w + 'EdgeNpar'] !== 'number') mag[w + 'EdgeNpar'] = defs[w + 'EdgeNpar'] || 1;
+    if (typeof mag[w + 'EdgeLayers'] !== 'number') mag[w + 'EdgeLayers'] = defs[w + 'EdgeLayers'] || 1;
     if (typeof mag[w + 'EdgeEta'] !== 'number') mag[w + 'EdgeEta'] = defs[w + 'EdgeEta'] || 0.80;
     if (typeof mag[w + 'EdgeFringe'] !== 'number') mag[w + 'EdgeFringe'] = defs[w + 'EdgeFringe'] || (w === 'lr' ? 1.35 : 1.00);
     if (typeof mag[w + 'LitzD'] !== 'number') mag[w + 'LitzD'] = defs[w + 'LitzD'] || 0.10;
@@ -479,11 +481,13 @@
     } else if (wt === 'edge') {
       var et = Math.max(mag[w + 'EdgeThick'], 0.05);
       var ew = Math.max(mag[w + 'EdgeWidth'], 0.5);
+      var enp = Math.max(Math.round(mag[w + 'EdgeNpar'] || 1), 1);
+      var elay = Math.max(mag[w + 'EdgeLayers'] || 1, 0.5);
       mag[w + 'EdgeEta'] = Math.min(Math.max(mag[w + 'EdgeEta'] || 0.80, 0.2), 1.0);
       mag[w + 'EdgeFringe'] = Math.max(mag[w + 'EdgeFringe'] || 1.0, 1.0);
-      mag[w + 'Scu'] = et * ew;
+      mag[w + 'Scu'] = et * ew * enp;
       mag[w + 'Dim'] = ew;
-      mag[w + 'Layers'] = 1;
+      mag[w + 'Layers'] = elay;
     } else if (wt === 'litz') {
       var ds = Math.max(mag[w + 'LitzD'], 0.03);
       var ns = Math.max(Math.round(mag[w + 'LitzStrands']), 1);
@@ -523,6 +527,8 @@
     setV('num-' + w + '-flat-layers', m[w + 'FlatLayers']);
     setV('num-' + w + '-edge-t', m[w + 'EdgeThick']);
     setV('num-' + w + '-edge-w', m[w + 'EdgeWidth']);
+    setV('num-' + w + '-edge-np', m[w + 'EdgeNpar']);
+    setV('num-' + w + '-edge-layers', m[w + 'EdgeLayers']);
     setV('num-' + w + '-edge-eta', m[w + 'EdgeEta']);
     setV('num-' + w + '-edge-k2d', m[w + 'EdgeFringe']);
     setV('num-' + w + '-litz-d', m[w + 'LitzD']);
@@ -2652,6 +2658,8 @@
       bindWf('num-' + w + '-flat-layers', w + 'FlatLayers', false);
       bindWf('num-' + w + '-edge-t', w + 'EdgeThick', false);
       bindWf('num-' + w + '-edge-w', w + 'EdgeWidth', false);
+      bindWf('num-' + w + '-edge-np', w + 'EdgeNpar', true);
+      bindWf('num-' + w + '-edge-layers', w + 'EdgeLayers', false);
       bindWf('num-' + w + '-edge-eta', w + 'EdgeEta', false);
       bindWf('num-' + w + '-edge-k2d', w + 'EdgeFringe', false);
       bindWf('num-' + w + '-litz-d', w + 'LitzD', false);
@@ -2739,7 +2747,7 @@
         m.steinK2 = m.steinK; m.steinAlpha2 = m.steinAlpha; m.steinBeta2 = m.steinBeta;
         var wireKeys = ['WireType', 'Scu', 'Tcu', 'Dim', 'Layers',
           'FlatThick', 'FlatWidth', 'FlatNpar', 'FlatLayers',
-          'EdgeThick', 'EdgeWidth', 'EdgeEta', 'EdgeFringe',
+          'EdgeThick', 'EdgeWidth', 'EdgeNpar', 'EdgeLayers', 'EdgeEta', 'EdgeFringe',
           'LitzD', 'LitzStrands', 'LitzLayers',
           'RoundD', 'RoundNpar', 'RoundLayers',
           'PcbOz', 'PcbWidth', 'PcbLayers'];
