@@ -282,13 +282,14 @@
   function buildCoreDrawerHtml(info, titlePrefix, isLineAvg, lossVal) {
     if (!info) return '';
     var avgNote = isLineAvg ? '<div class="calc-note">※ 工频周期平均模式：表内为全周期均值 ' + lossVal.toFixed(2) + ' W；下方为典型相角波形积分代入示例。</div>' : '';
+    var modelTag = info.coreModelName ? ('型号 <strong>' + info.coreModelName + '</strong> · ') : '';
     var matTag = info.matLabel ? ('材料 <strong>' + info.matLabel + '</strong> (Bsat=' + info.bsat.toFixed(2) + 'T) · ') : '';
     var warnTag = info.satWarn ? ' <span class="badge badge-hard">⚠ 接近饱和 (&gt;0.85·Bsat)</span>' : '';
     var veNote = (typeof info.veFull === 'number' && info.ve < info.veFull * 0.999)
       ? ('Ve=' + (info.ve * 1e6).toFixed(0) + 'mm³ (独立腿, 总Ve=' + (info.veFull * 1e6).toFixed(0) + 'mm³)')
       : ('Ve=' + (info.ve * 1e6).toFixed(0) + 'mm³');
     return avgNote + '<div class="calc-grid">' +
-      stepCard('1. 磁芯材料与有效体积', matTag + 'Ae=' + (info.ae * 1e6).toFixed(0) + 'mm², ' + veNote + ', Le=' + (info.le * 1000).toFixed(1) + 'mm, N=' + info.turns + 'T',
+      stepCard('1. 磁芯材料与有效体积', modelTag + matTag + 'Ae=' + (info.ae * 1e6).toFixed(0) + 'mm², ' + veNote + ', Le=' + (info.le * 1000).toFixed(1) + 'mm, N=' + info.turns + 'T',
         'Steinmetz: k=' + info.steinK.toFixed(1) + ', α=' + info.steinAlpha.toFixed(2) + ', β=' + info.steinBeta.toFixed(2)) +
       stepCard('2. 开关周期磁密摆幅', titlePrefix + ' 波形积分 → ΔB, Bpk = 0.5·ΔB' + warnTag,
         'ΔB = ' + (info.deltaB * 1000).toFixed(1) + ' mT · <strong>Bpk = ' + (info.bPk * 1000).toFixed(1) + ' mT</strong>') +
@@ -324,8 +325,9 @@
       var hm = cu.harmonics[i];
       hText += 'h' + hm.h + ': ' + hm.ihRms.toFixed(1) + 'A (FR=' + hm.fr.toFixed(2) + ', ' + hm.loss.toFixed(2) + 'W)  ';
     }
+    var specTag = cu.wireSpec ? (' (' + cu.wireSpec + ')') : '';
     return avgNote + '<div class="calc-grid">' +
-      stepCard('1. 铜线几何与温度电阻率', wireTypeLabel(cu.wireType) + ' · Scu=' + cu.scu.toFixed(2) + 'mm², Lcu=' + cu.lcu.toFixed(2) + 'm, Tcu=' + cu.tcu.toFixed(0) + '°C',
+      stepCard('1. 铜线几何与温度电阻率', wireTypeLabel(cu.wireType) + specTag + ' · Scu=' + cu.scu.toFixed(2) + 'mm², Lcu=' + cu.lcu.toFixed(2) + 'm, Tcu=' + cu.tcu.toFixed(0) + '°C',
         'ρ(Tcu) = ' + (cu.rho * 1e8).toFixed(3) + '×10⁻⁸ Ω·m → <strong>Rdc = ' + fmtRes(cu.rdc) + '</strong>') +
       stepCard('2. Dowell 高频趋肤/邻近系数', '基波趋肤深度 δ₁=' + cu.delta1Mm.toFixed(3) + 'mm, 等效层数 m_eff=' + cu.layers,
         'FR(1) = ' + cu.fr1.toFixed(3) + ' · 加权综合 <strong>FR,eff = ' + cu.frEff.toFixed(3) + '</strong> · Rac,eff = ' + fmtRes(cu.racEff)) +

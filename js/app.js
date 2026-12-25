@@ -237,6 +237,7 @@
       var el = $(id);
       if (el && val !== undefined && isFinite(val)) el.value = dec !== undefined ? val.toFixed(dec) : String(val);
     };
+    populateAllCoreModelSelects();
     setVal('num-ae-tr', m.aeTr * 1e6, 0);
     setVal('num-ve-tr', m.veTr * 1e6, 0);
     setVal('num-le-tr', m.leTr * 1e3, 1);
@@ -248,18 +249,12 @@
     syncCoreDropdowns('tr');
 
     if ($('sel-trp-wire')) $('sel-trp-wire').value = m.trpWireType || 'flat';
-    setVal('num-trp-scu', m.trpScu, 1);
     setVal('num-trp-lcu', m.trpLcu, 2);
     setVal('num-trp-tcu', m.trpTcu, 0);
-    setVal('num-trp-dim', m.trpDim, 2);
-    setVal('num-trp-lay', m.trpLayers, 1);
 
     if ($('sel-trs-wire')) $('sel-trs-wire').value = m.trsWireType || 'litz';
-    setVal('num-trs-scu', m.trsScu, 1);
     setVal('num-trs-lcu', m.trsLcu, 2);
     setVal('num-trs-tcu', m.trsTcu, 0);
-    setVal('num-trs-dim', m.trsDim, 2);
-    setVal('num-trs-lay', m.trsLayers, 1);
 
     setVal('num-ae-lr', m.aeLr * 1e6, 0);
     setVal('num-ve-lr', m.veLr * 1e6, 0);
@@ -272,11 +267,8 @@
     syncCoreDropdowns('lr');
 
     if ($('sel-lr-wire')) $('sel-lr-wire').value = m.lrWireType || 'litz';
-    setVal('num-lr-scu', m.lrScu, 1);
     setVal('num-lr-lcu', m.lrLcu, 2);
     setVal('num-lr-tcu', m.lrTcu, 0);
-    setVal('num-lr-dim', m.lrDim, 2);
-    setVal('num-lr-lay', m.lrLayers, 1);
 
     // IPOS Dual-Transformer (T2) & Shared Cores
     setVal('num-tr1-share', typeof m.tr1RatioShare === 'number' ? m.tr1RatioShare : 0.5, 2);
@@ -291,18 +283,14 @@
     syncCoreDropdowns('tr2');
 
     if ($('sel-tr2p-wire')) $('sel-tr2p-wire').value = m.tr2pWireType || 'flat';
-    setVal('num-tr2p-scu', m.tr2pScu || 14.0, 1);
     setVal('num-tr2p-lcu', m.tr2pLcu || 0.36, 2);
     setVal('num-tr2p-tcu', m.tr2pTcu || 95, 0);
-    setVal('num-tr2p-dim', m.tr2pDim || 0.25, 2);
-    setVal('num-tr2p-lay', m.tr2pLayers || 2, 1);
 
     if ($('sel-tr2s-wire')) $('sel-tr2s-wire').value = m.tr2sWireType || 'litz';
-    setVal('num-tr2s-scu', m.tr2sScu || 2.5, 1);
     setVal('num-tr2s-lcu', m.tr2sLcu || 1.25, 2);
     setVal('num-tr2s-tcu', m.tr2sTcu || 95, 0);
-    setVal('num-tr2s-dim', m.tr2sDim || 0.10, 2);
-    setVal('num-tr2s-lay', m.tr2sLayers || 2, 1);
+
+    syncAllWindingWireUI();
 
     if ($('chk-tr-shared-core')) $('chk-tr-shared-core').checked = !!m.trSharedCore;
     if ($('sel-tr-share-pol')) $('sel-tr-share-pol').value = m.trSharePol || 'subtractive';
@@ -351,6 +339,194 @@
     setVal('num-esr-cf2', (m.esrCf2 || 0.010) * 1e3, 1);
 
     updateControlStates();
+  }
+
+  var DAB_WINDING_PREFIXES = ['trp', 'trs', 'tr2p', 'tr2s', 'lr'];
+  var DAB_CORE_PREFIXES = ['tr', 'tr2', 'lr'];
+
+  function populateCoreModelSelect(prefix) {
+    var sel = $('sel-' + prefix + '-core-model');
+    if (!sel || !DABCyclo.MagCatalog) return;
+    var groups = {
+      PQ: { label: 'PQ 罐形圆芯', items: [] },
+      EE: { label: 'EE 矩形中柱', items: [] },
+      ETD: { label: 'ETD 圆形中柱', items: [] },
+      RM: { label: 'RM 紧凑屏蔽芯', items: [] },
+      PLANAR: { label: '扁平 Planar E', items: [] },
+      TOROID: { label: '环形磁芯 Toroid', items: [] },
+      CUSTOM: { label: '★ 自建保存型号', items: [] }
+    };
+    var all = DABCyclo.MagCatalog.getAllCores();
+    for (var i = 0; i < all.length; i++) {
+      var c = all[i];
+      var key = c.isCustom ? 'CUSTOM' : (groups[c.shape] ? c.shape : 'CUSTOM');
+      groups[key].items.push(c);
+    }
+    sel.innerHTML = Object.keys(groups).filter(function (k) {
+      return groups[k].items.length > 0;
+    }).map(function (k) {
+      return '<optgroup label="' + groups[k].label + '">' + groups[k].items.map(function (c) {
+        return '<option value="' + c.id + '">' + c.name + ' (Ae=' + c.ae + 'mm² / Ve=' + (c.ve / 1000).toFixed(1) + 'cm³)</option>';
+      }).join('') + '</optgroup>';
+    }).join('');
+    if (state.params && state.params.mag) {
+      var defId = prefix === 'lr' ? 'etd49' : 'ee5521';
+      var cid = state.params.mag[prefix + 'CoreId'] || defId;
+      sel.value = cid;
+      if (!sel.value && all.length) sel.value = all[0].id;
+      var delBtn = $('btn-del-' + prefix + '-core-model');
+      if (delBtn) delBtn.classList.toggle('hidden', !DABCyclo.MagCatalog.isCustomCore(sel.value));
+    }
+  }
+
+  function populateAllCoreModelSelects() {
+    DAB_CORE_PREFIXES.forEach(function (px) { populateCoreModelSelect(px); });
+  }
+
+  function applyCoreModelById(prefix, coreId, recompute) {
+    if (!DABCyclo.MagCatalog || !state.params || !state.params.mag) return;
+    var c = DABCyclo.MagCatalog.getCoreById(coreId);
+    if (!c) return;
+    var m = state.params.mag;
+    var mltMm = c.mlt || (prefix === 'lr' ? 94 : 116);
+    m[prefix + 'CoreId'] = c.id;
+    m[prefix + 'CoreModelName'] = c.name;
+    m[prefix + 'MltMm'] = mltMm;
+
+    var sel = $('sel-' + prefix + '-core-model');
+    if (sel) sel.value = c.id;
+    var delBtn = $('btn-del-' + prefix + '-core-model');
+    if (delBtn) delBtn.classList.toggle('hidden', !DABCyclo.MagCatalog.isCustomCore(c.id));
+
+    var isIpos = state.params.trConfig === 'ipos';
+    var w1 = typeof m.tr1RatioShare === 'number' ? m.tr1RatioShare : 0.5;
+    var nSafe = Math.max(state.params.n || (1 / 7), 0.05);
+
+    if (prefix === 'tr') {
+      m.aeTr = c.ae * 1e-6;
+      m.veTr = c.ve * 1e-9;
+      m.leTr = c.le * 1e-3;
+      var np1 = Math.max(m.np || 3, 1);
+      var ns1 = Math.max(Math.round((np1 / nSafe) * (isIpos ? w1 : 1)), 1);
+      m.trpLcu = Number(((np1 * mltMm) / 1000).toFixed(2));
+      m.trsLcu = Number(((ns1 * mltMm) / 1000).toFixed(2));
+      if ($('num-ae-tr')) $('num-ae-tr').value = c.ae.toFixed(0);
+      if ($('num-ve-tr')) $('num-ve-tr').value = Math.round(c.ve);
+      if ($('num-le-tr')) $('num-le-tr').value = c.le.toFixed(1);
+      if ($('num-trp-lcu')) $('num-trp-lcu').value = m.trpLcu.toFixed(2);
+      if ($('num-trs-lcu')) $('num-trs-lcu').value = m.trsLcu.toFixed(2);
+    } else if (prefix === 'tr2') {
+      m.aeTr2 = c.ae * 1e-6;
+      m.veTr2 = c.ve * 1e-9;
+      m.leTr2 = c.le * 1e-3;
+      var np2 = Math.max(m.np2 || 3, 1);
+      var ns2 = Math.max(Math.round((np2 / nSafe) * (1 - w1)), 1);
+      m.tr2pLcu = Number(((np2 * mltMm) / 1000).toFixed(2));
+      m.tr2sLcu = Number(((ns2 * mltMm) / 1000).toFixed(2));
+      if ($('num-ae-tr2')) $('num-ae-tr2').value = c.ae.toFixed(0);
+      if ($('num-ve-tr2')) $('num-ve-tr2').value = Math.round(c.ve);
+      if ($('num-le-tr2')) $('num-le-tr2').value = c.le.toFixed(1);
+      if ($('num-tr2p-lcu')) $('num-tr2p-lcu').value = m.tr2pLcu.toFixed(2);
+      if ($('num-tr2s-lcu')) $('num-tr2s-lcu').value = m.tr2sLcu.toFixed(2);
+    } else {
+      m.aeLr = c.ae * 1e-6;
+      m.veLr = c.ve * 1e-9;
+      m.leLr = c.le * 1e-3;
+      var nLr = Math.max(m.nLr || 12, 1);
+      m.lrLcu = Number(((nLr * mltMm) / 1000).toFixed(2));
+      if ($('num-ae-lr')) $('num-ae-lr').value = c.ae.toFixed(0);
+      if ($('num-ve-lr')) $('num-ve-lr').value = Math.round(c.ve);
+      if ($('num-le-lr')) $('num-le-lr').value = c.le.toFixed(1);
+      if ($('num-lr-lcu')) $('num-lr-lcu').value = m.lrLcu.toFixed(2);
+    }
+    if (recompute) recomputeAll();
+  }
+
+  function ensureWindingWireFields(mag, w) {
+    if (!mag) return;
+    var defs = (DABCyclo.Presets && DABCyclo.Presets.DEFAULT_MAGNETICS) || {};
+    var defLay = mag[w + 'Layers'] || defs[w + 'Layers'] || 2;
+    if (typeof mag[w + 'FlatThick'] !== 'number') mag[w + 'FlatThick'] = defs[w + 'FlatThick'] || 0.25;
+    if (typeof mag[w + 'FlatWidth'] !== 'number') mag[w + 'FlatWidth'] = defs[w + 'FlatWidth'] || 12.0;
+    if (typeof mag[w + 'FlatNpar'] !== 'number') mag[w + 'FlatNpar'] = defs[w + 'FlatNpar'] || 1;
+    if (typeof mag[w + 'FlatLayers'] !== 'number') mag[w + 'FlatLayers'] = defLay;
+    if (typeof mag[w + 'LitzD'] !== 'number') mag[w + 'LitzD'] = defs[w + 'LitzD'] || 0.10;
+    if (typeof mag[w + 'LitzStrands'] !== 'number') mag[w + 'LitzStrands'] = defs[w + 'LitzStrands'] || 318;
+    if (typeof mag[w + 'LitzLayers'] !== 'number') mag[w + 'LitzLayers'] = defLay;
+    if (typeof mag[w + 'RoundD'] !== 'number') mag[w + 'RoundD'] = defs[w + 'RoundD'] || 1.00;
+    if (typeof mag[w + 'RoundNpar'] !== 'number') mag[w + 'RoundNpar'] = defs[w + 'RoundNpar'] || 4;
+    if (typeof mag[w + 'RoundLayers'] !== 'number') mag[w + 'RoundLayers'] = defLay;
+    if (typeof mag[w + 'PcbOz'] !== 'number') mag[w + 'PcbOz'] = defs[w + 'PcbOz'] || 3;
+    if (typeof mag[w + 'PcbWidth'] !== 'number') mag[w + 'PcbWidth'] = defs[w + 'PcbWidth'] || 12.0;
+    if (typeof mag[w + 'PcbLayers'] !== 'number') mag[w + 'PcbLayers'] = defs[w + 'PcbLayers'] || 4;
+  }
+
+  function applyWindingWireFromType(mag, w, doRecompute) {
+    ensureWindingWireFields(mag, w);
+    var wt = mag[w + 'WireType'] || 'flat';
+    if (wt === 'flat') {
+      var h = Math.max(mag[w + 'FlatThick'], 0.05);
+      var wd = Math.max(mag[w + 'FlatWidth'], 0.5);
+      var np = Math.max(Math.round(mag[w + 'FlatNpar']), 1);
+      mag[w + 'Scu'] = h * wd * np;
+      mag[w + 'Dim'] = h;
+      mag[w + 'Layers'] = Math.max(mag[w + 'FlatLayers'] || 2, 0.5);
+    } else if (wt === 'litz') {
+      var ds = Math.max(mag[w + 'LitzD'], 0.03);
+      var ns = Math.max(Math.round(mag[w + 'LitzStrands']), 1);
+      mag[w + 'Scu'] = ns * Math.PI * ds * ds * 0.25;
+      mag[w + 'Dim'] = ds;
+      mag[w + 'Layers'] = Math.max(mag[w + 'LitzLayers'] || 2, 0.5);
+    } else if (wt === 'round') {
+      var dr = Math.max(mag[w + 'RoundD'], 0.1);
+      var nr = Math.max(Math.round(mag[w + 'RoundNpar']), 1);
+      mag[w + 'Scu'] = nr * Math.PI * dr * dr * 0.25;
+      mag[w + 'Dim'] = dr;
+      mag[w + 'Layers'] = Math.max(mag[w + 'RoundLayers'] || 2, 0.5);
+    } else if (wt === 'pcb') {
+      var oz = Math.max(mag[w + 'PcbOz'], 0.5);
+      var wp = Math.max(mag[w + 'PcbWidth'], 1.0);
+      var nlp = Math.max(Math.round(mag[w + 'PcbLayers']), 1);
+      var tMm = oz * 0.035;
+      mag[w + 'Scu'] = tMm * wp * nlp;
+      mag[w + 'Dim'] = tMm;
+      mag[w + 'Layers'] = nlp;
+    }
+    var ro = $(w + '-wire-scu-readout');
+    if (ro) ro.textContent = (mag[w + 'Scu'] || 0).toFixed(2) + ' mm²';
+    if (doRecompute) scheduleRecompute();
+  }
+
+  function syncWindingWireUI(w) {
+    var m = state.params && state.params.mag;
+    if (!m) return;
+    ensureWindingWireFields(m, w);
+    var wt = m[w + 'WireType'] || 'flat';
+    var setV = function (id, val) { var el = $(id); if (el) el.value = val; };
+    setV('sel-' + w + '-wire', wt);
+    setV('num-' + w + '-flat-h', m[w + 'FlatThick']);
+    setV('num-' + w + '-flat-w', m[w + 'FlatWidth']);
+    setV('num-' + w + '-flat-np', m[w + 'FlatNpar']);
+    setV('num-' + w + '-flat-layers', m[w + 'FlatLayers']);
+    setV('num-' + w + '-litz-d', m[w + 'LitzD']);
+    setV('num-' + w + '-litz-n', m[w + 'LitzStrands']);
+    setV('num-' + w + '-litz-layers', m[w + 'LitzLayers']);
+    setV('num-' + w + '-round-d', m[w + 'RoundD']);
+    setV('num-' + w + '-round-np', m[w + 'RoundNpar']);
+    setV('num-' + w + '-round-layers', m[w + 'RoundLayers']);
+    setV('num-' + w + '-pcb-oz', m[w + 'PcbOz']);
+    setV('num-' + w + '-pcb-w', m[w + 'PcbWidth']);
+    setV('num-' + w + '-pcb-layers', m[w + 'PcbLayers']);
+
+    ['flat', 'litz', 'round', 'pcb'].forEach(function (k) {
+      var pane = $(w + '-wire-pane-' + k);
+      if (pane) pane.classList.toggle('hidden', k !== wt);
+    });
+    applyWindingWireFromType(m, w, false);
+  }
+
+  function syncAllWindingWireUI() {
+    DAB_WINDING_PREFIXES.forEach(function (w) { syncWindingWireUI(w); });
   }
 
   function syncCoreDropdowns(prefix) {
@@ -1644,6 +1820,7 @@
     DABCyclo.DABApp = {
       openMosImportModal: openMosImportModal,
       openCoreMaterialModal: openCoreMaterialModal,
+      refreshCoreCatalog: populateAllCoreModelSelects,
       getParams: function () {
         return Presets.cloneObj(state.params);
       },
@@ -2364,6 +2541,96 @@
       });
     }
 
+    // Core Model Catalog Selectors & Custom Core Save/Delete (Tr/T1, T2, Lr)
+    function setupCoreModelSelector(prefix) {
+      var sel = $('sel-' + prefix + '-core-model');
+      if (sel) {
+        sel.addEventListener('change', function () {
+          applyCoreModelById(prefix, this.value, true);
+        });
+      }
+      var btnSave = $('btn-save-' + prefix + '-core-model');
+      if (btnSave) {
+        btnSave.addEventListener('click', function () {
+          var m = state.params.mag;
+          var defId = prefix === 'lr' ? 'etd49' : 'ee5521';
+          var cid = m[prefix + 'CoreId'] || defId;
+          var baseCore = DABCyclo.MagCatalog ? DABCyclo.MagCatalog.getCoreById(cid) : {};
+          var aeMm2 = prefix === 'tr' ? m.aeTr * 1e6 : (prefix === 'tr2' ? m.aeTr2 * 1e6 : m.aeLr * 1e6);
+          var leMm = prefix === 'tr' ? m.leTr * 1e3 : (prefix === 'tr2' ? m.leTr2 * 1e3 : m.leLr * 1e3);
+          var veMm3 = prefix === 'tr' ? m.veTr * 1e9 : (prefix === 'tr2' ? m.veTr2 * 1e9 : m.veLr * 1e9);
+          var defName = prefix === 'tr' ? '变压器 T1' : (prefix === 'tr2' ? '变压器 T2' : '谐振电感 Lr');
+          var prefill = {
+            _minimal: true,
+            name: (m[prefix + 'CoreModelName'] || baseCore.name || defName) + ' 自建',
+            shape: (baseCore.shape && baseCore.shape !== 'CUSTOM3D') ? baseCore.shape : 'OTHER',
+            ae: Math.round(aeMm2),
+            le: Number(leMm.toFixed(1)),
+            ve: Math.round(veMm3),
+            mlt: Math.round(m[prefix + 'MltMm'] || baseCore.mlt || (prefix === 'lr' ? 94 : 116))
+          };
+          if (DABCyclo.MagApp && DABCyclo.MagApp.openCustomCoreModal) {
+            DABCyclo.MagApp.openCustomCoreModal(prefill, function (saved) {
+              populateAllCoreModelSelects();
+              applyCoreModelById(prefix, saved.id, true);
+              if (DABCyclo.showToast) DABCyclo.showToast('已保存自建磁芯型号：' + saved.name);
+            });
+          }
+        });
+      }
+      var btnDel = $('btn-del-' + prefix + '-core-model');
+      if (btnDel) {
+        btnDel.addEventListener('click', function () {
+          var cid = state.params.mag[prefix + 'CoreId'];
+          if (DABCyclo.MagCatalog && DABCyclo.MagCatalog.deleteCustomCore(cid)) {
+            var defId = prefix === 'lr' ? 'etd49' : 'ee5521';
+            populateAllCoreModelSelects();
+            applyCoreModelById(prefix, defId, true);
+            if (DABCyclo.MagApp && DABCyclo.MagApp.refreshCoreCatalog) DABCyclo.MagApp.refreshCoreCatalog();
+            if (DABCyclo.BBApp && DABCyclo.BBApp.refreshCoreCatalog) DABCyclo.BBApp.refreshCoreCatalog();
+            if (DABCyclo.showToast) DABCyclo.showToast('已删除自建磁芯型号');
+          }
+        });
+      }
+    }
+    DAB_CORE_PREFIXES.forEach(setupCoreModelSelector);
+
+    // Dynamic Copper Wire Inputs (4 types x 5 windings)
+    function setupWindingWireInputs(w) {
+      var sel = $('sel-' + w + '-wire');
+      if (sel) {
+        sel.addEventListener('change', function () {
+          state.params.mag[w + 'WireType'] = this.value;
+          syncWindingWireUI(w);
+          recomputeAll();
+        });
+      }
+      function bindWf(id, key, isInt) {
+        var el = $(id);
+        if (!el) return;
+        el.addEventListener('input', function () {
+          var v = isInt ? parseInt(el.value, 10) : parseFloat(el.value);
+          if (!isFinite(v) || v <= 0) return;
+          state.params.mag[key] = v;
+          applyWindingWireFromType(state.params.mag, w, true);
+        });
+      }
+      bindWf('num-' + w + '-flat-h', w + 'FlatThick', false);
+      bindWf('num-' + w + '-flat-w', w + 'FlatWidth', false);
+      bindWf('num-' + w + '-flat-np', w + 'FlatNpar', true);
+      bindWf('num-' + w + '-flat-layers', w + 'FlatLayers', false);
+      bindWf('num-' + w + '-litz-d', w + 'LitzD', false);
+      bindWf('num-' + w + '-litz-n', w + 'LitzStrands', true);
+      bindWf('num-' + w + '-litz-layers', w + 'LitzLayers', false);
+      bindWf('num-' + w + '-round-d', w + 'RoundD', false);
+      bindWf('num-' + w + '-round-np', w + 'RoundNpar', true);
+      bindWf('num-' + w + '-round-layers', w + 'RoundLayers', false);
+      bindWf('num-' + w + '-pcb-oz', w + 'PcbOz', false);
+      bindWf('num-' + w + '-pcb-w', w + 'PcbWidth', false);
+      bindWf('num-' + w + '-pcb-layers', w + 'PcbLayers', true);
+    }
+    DAB_WINDING_PREFIXES.forEach(setupWindingWireInputs);
+
     // Magnetics Core & Winding Geometry Inputs
     bindDevInput('num-ae-tr', 'mag', 'aeTr', 1e-6);
     bindDevInput('num-ve-tr', 'mag', 'veTr', 1e-9);
@@ -2374,19 +2641,11 @@
     bindDevInput('num-stein-b', 'mag', 'steinBeta', 1);
     bindDevInput('num-tr-bsat', 'mag', 'trBsat', 1);
 
-    bindSelectInput('sel-trp-wire', 'mag', 'trpWireType');
-    bindDevInput('num-trp-scu', 'mag', 'trpScu', 1);
     bindDevInput('num-trp-lcu', 'mag', 'trpLcu', 1);
     bindDevInput('num-trp-tcu', 'mag', 'trpTcu', 1);
-    bindDevInput('num-trp-dim', 'mag', 'trpDim', 1);
-    bindDevInput('num-trp-lay', 'mag', 'trpLayers', 1);
 
-    bindSelectInput('sel-trs-wire', 'mag', 'trsWireType');
-    bindDevInput('num-trs-scu', 'mag', 'trsScu', 1);
     bindDevInput('num-trs-lcu', 'mag', 'trsLcu', 1);
     bindDevInput('num-trs-tcu', 'mag', 'trsTcu', 1);
-    bindDevInput('num-trs-dim', 'mag', 'trsDim', 1);
-    bindDevInput('num-trs-lay', 'mag', 'trsLayers', 1);
 
     bindDevInput('num-ae-lr', 'mag', 'aeLr', 1e-6);
     bindDevInput('num-ve-lr', 'mag', 'veLr', 1e-9);
@@ -2397,12 +2656,8 @@
     bindDevInput('num-lr-b', 'mag', 'lrSteinBeta', 1);
     bindDevInput('num-lr-bsat', 'mag', 'lrBsat', 1);
 
-    bindSelectInput('sel-lr-wire', 'mag', 'lrWireType');
-    bindDevInput('num-lr-scu', 'mag', 'lrScu', 1);
     bindDevInput('num-lr-lcu', 'mag', 'lrLcu', 1);
     bindDevInput('num-lr-tcu', 'mag', 'lrTcu', 1);
-    bindDevInput('num-lr-dim', 'mag', 'lrDim', 1);
-    bindDevInput('num-lr-lay', 'mag', 'lrLayers', 1);
 
     // IPOS Dual-Transformer Slider Toggle (synchronized between Port & Magnetics tabs)
     function setTrConfig(isIpos) {
@@ -2434,30 +2689,30 @@
     bindDevInput('num-stein2-b', 'mag', 'steinBeta2', 1);
     bindDevInput('num-tr2-bsat', 'mag', 'tr2Bsat', 1);
 
-    bindSelectInput('sel-tr2p-wire', 'mag', 'tr2pWireType');
-    bindDevInput('num-tr2p-scu', 'mag', 'tr2pScu', 1);
     bindDevInput('num-tr2p-lcu', 'mag', 'tr2pLcu', 1);
     bindDevInput('num-tr2p-tcu', 'mag', 'tr2pTcu', 1);
-    bindDevInput('num-tr2p-dim', 'mag', 'tr2pDim', 1);
-    bindDevInput('num-tr2p-lay', 'mag', 'tr2pLayers', 1);
 
-    bindSelectInput('sel-tr2s-wire', 'mag', 'tr2sWireType');
-    bindDevInput('num-tr2s-scu', 'mag', 'tr2sScu', 1);
     bindDevInput('num-tr2s-lcu', 'mag', 'tr2sLcu', 1);
     bindDevInput('num-tr2s-tcu', 'mag', 'tr2sTcu', 1);
-    bindDevInput('num-tr2s-dim', 'mag', 'tr2sDim', 1);
-    bindDevInput('num-tr2s-lay', 'mag', 'tr2sLayers', 1);
 
     if ($('btn-sync-t1-t2')) {
       $('btn-sync-t1-t2').addEventListener('click', function () {
         var m = state.params.mag;
+        m.tr2CoreId = m.trCoreId; m.tr2CoreModelName = m.trCoreModelName; m.tr2MltMm = m.trMltMm;
         m.tr2CoreCat = m.trCoreCat; m.tr2CoreVendor = m.trCoreVendor; m.tr2CoreGrade = m.trCoreGrade;
         m.tr2Bsat = m.trBsat; m.np2 = m.np; m.aeTr2 = m.aeTr; m.veTr2 = m.veTr; m.leTr2 = m.leTr;
         m.steinK2 = m.steinK; m.steinAlpha2 = m.steinAlpha; m.steinBeta2 = m.steinBeta;
-        m.tr2pWireType = m.trpWireType; m.tr2pScu = m.trpScu; m.tr2pLcu = m.trpLcu;
-        m.tr2pTcu = m.trpTcu; m.tr2pDim = m.trpDim; m.tr2pLayers = m.trpLayers;
-        m.tr2sWireType = m.trsWireType; m.tr2sScu = m.trsScu; m.tr2sLcu = +(m.trsLcu * 0.5).toFixed(2);
-        m.tr2sTcu = m.trsTcu; m.tr2sDim = m.trsDim; m.tr2sLayers = m.trsLayers;
+        var wireKeys = ['WireType', 'Scu', 'Tcu', 'Dim', 'Layers',
+          'FlatThick', 'FlatWidth', 'FlatNpar', 'FlatLayers',
+          'LitzD', 'LitzStrands', 'LitzLayers',
+          'RoundD', 'RoundNpar', 'RoundLayers',
+          'PcbOz', 'PcbWidth', 'PcbLayers'];
+        wireKeys.forEach(function (k) {
+          m['tr2p' + k] = m['trp' + k];
+          m['tr2s' + k] = m['trs' + k];
+        });
+        m.tr2pLcu = m.trpLcu;
+        m.tr2sLcu = +(m.trsLcu * 0.5).toFixed(2);
         syncInputsFromParams();
         recomputeAll();
       });

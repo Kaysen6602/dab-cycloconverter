@@ -583,6 +583,15 @@
           <div class="param-group-title" id="title-tr1-group">高频变压器 Tr (磁芯与绕组)</div>
           <div class="mag-subbox">
             <div class="mag-sub-title">磁芯材料与几何 (Ae / Ve / Le / Steinmetz)</div>
+            <div style="margin-bottom:6px;">
+              <label class="mag-cell"><span>磁芯型号 (内置标准库 / 自建保存型号)</span>
+                <select class="param-select" id="sel-tr-core-model"></select>
+              </label>
+              <div class="core-actions-row" style="margin-top:5px;">
+                <button type="button" class="btn-mini" id="btn-save-tr-core-model">+ 保存自建型号</button>
+                <button type="button" class="btn-mini hidden" id="btn-del-tr-core-model">删除自建型号</button>
+              </div>
+            </div>
             <div class="core-select-grid">
               <label class="mag-cell"><span>材料类型</span><select class="param-select" id="sel-tr-core-cat"></select></label>
               <label class="mag-cell"><span>生产厂家</span><select class="param-select" id="sel-tr-core-vendor"></select></label>
@@ -618,10 +627,29 @@
                 </select>
               </label>
               <label class="mag-cell"><span>温度 Tcu (°C)</span><input class="param-num" id="num-trp-tcu" type="number" min="20" max="180" step="5" value="95"></label>
-              <label class="mag-cell"><span>截面积 Scu (mm²)</span><input class="param-num" id="num-trp-scu" type="number" min="0.1" max="200" step="0.1" value="14.0"></label>
-              <label class="mag-cell"><span>长度 Lcu (m)</span><input class="param-num" id="num-trp-lcu" type="number" min="0.05" max="50" step="0.05" value="0.36"></label>
-              <label class="mag-cell"><span>厚/股径 (mm)</span><input class="param-num" id="num-trp-dim" type="number" min="0.02" max="5" step="0.02" value="0.25"></label>
-              <label class="mag-cell"><span>等效层数 m</span><input class="param-num" id="num-trp-lay" type="number" min="0.5" max="20" step="0.5" value="2"></label>
+              <label class="mag-cell"><span>总长度 Lcu (m)</span><input class="param-num" id="num-trp-lcu" type="number" min="0.05" max="50" step="0.02" value="0.36"></label>
+              <div class="mag-cell"><span>等效截面积 Scu</span><div class="param-num" id="trp-wire-scu-readout" style="display:flex;align-items:center;justify-content:flex-end;opacity:0.9;">14.00 mm²</div></div>
+            </div>
+            <div class="mag-grid-2" id="trp-wire-pane-flat" style="margin-top:6px;">
+              <label class="mag-cell"><span>扁线厚度 h (mm)</span><input class="param-num" id="num-trp-flat-h" type="number" min="0.05" max="5" step="0.05" value="0.25"></label>
+              <label class="mag-cell"><span>扁线宽度 w (mm)</span><input class="param-num" id="num-trp-flat-w" type="number" min="0.5" max="60" step="0.5" value="28.0"></label>
+              <label class="mag-cell"><span>并绕根数 Np</span><input class="param-num" id="num-trp-flat-np" type="number" min="1" max="16" step="1" value="2"></label>
+              <label class="mag-cell"><span>绕组层数 m</span><input class="param-num" id="num-trp-flat-layers" type="number" min="0.5" max="20" step="0.5" value="2"></label>
+            </div>
+            <div class="mag-grid-2 hidden" id="trp-wire-pane-litz" style="margin-top:6px;">
+              <label class="mag-cell"><span>单股线径 ds (mm)</span><input class="param-num" id="num-trp-litz-d" type="number" min="0.03" max="0.6" step="0.01" value="0.10"></label>
+              <label class="mag-cell"><span>总股数 Ns</span><input class="param-num" id="num-trp-litz-n" type="number" min="10" max="10000" step="10" value="1800"></label>
+              <label class="mag-cell" style="grid-column:span 2;"><span>绕组层数 m</span><input class="param-num" id="num-trp-litz-layers" type="number" min="0.5" max="20" step="0.5" value="2"></label>
+            </div>
+            <div class="mag-grid-2 hidden" id="trp-wire-pane-round" style="margin-top:6px;">
+              <label class="mag-cell"><span>单根线径 d (mm)</span><input class="param-num" id="num-trp-round-d" type="number" min="0.1" max="6" step="0.05" value="1.50"></label>
+              <label class="mag-cell"><span>并绕根数 Np</span><input class="param-num" id="num-trp-round-np" type="number" min="1" max="40" step="1" value="8"></label>
+              <label class="mag-cell" style="grid-column:span 2;"><span>绕组层数 m</span><input class="param-num" id="num-trp-round-layers" type="number" min="0.5" max="20" step="0.5" value="2"></label>
+            </div>
+            <div class="mag-grid-2 hidden" id="trp-wire-pane-pcb" style="margin-top:6px;">
+              <label class="mag-cell"><span>单层铜厚 (oz)</span><input class="param-num" id="num-trp-pcb-oz" type="number" min="0.5" max="12" step="0.5" value="4"></label>
+              <label class="mag-cell"><span>铜箔宽度 w (mm)</span><input class="param-num" id="num-trp-pcb-w" type="number" min="1" max="60" step="0.5" value="25.0"></label>
+              <label class="mag-cell" style="grid-column:span 2;"><span>并联层数 Np</span><input class="param-num" id="num-trp-pcb-layers" type="number" min="1" max="24" step="1" value="4"></label>
             </div>
           </div>
 
@@ -637,10 +665,29 @@
                 </select>
               </label>
               <label class="mag-cell"><span>温度 Tcu (°C)</span><input class="param-num" id="num-trs-tcu" type="number" min="20" max="180" step="5" value="95"></label>
-              <label class="mag-cell"><span>截面积 Scu (mm²)</span><input class="param-num" id="num-trs-scu" type="number" min="0.1" max="200" step="0.1" value="2.5"></label>
-              <label class="mag-cell"><span>长度 Lcu (m)</span><input class="param-num" id="num-trs-lcu" type="number" min="0.05" max="50" step="0.05" value="2.40"></label>
-              <label class="mag-cell"><span>厚/股径 (mm)</span><input class="param-num" id="num-trs-dim" type="number" min="0.02" max="5" step="0.02" value="0.10"></label>
-              <label class="mag-cell"><span>等效层数 m</span><input class="param-num" id="num-trs-lay" type="number" min="0.5" max="20" step="0.5" value="3"></label>
+              <label class="mag-cell"><span>总长度 Lcu (m)</span><input class="param-num" id="num-trs-lcu" type="number" min="0.05" max="50" step="0.05" value="2.40"></label>
+              <div class="mag-cell"><span>等效截面积 Scu</span><div class="param-num" id="trs-wire-scu-readout" style="display:flex;align-items:center;justify-content:flex-end;opacity:0.9;">2.50 mm²</div></div>
+            </div>
+            <div class="mag-grid-2 hidden" id="trs-wire-pane-flat" style="margin-top:6px;">
+              <label class="mag-cell"><span>扁线厚度 h (mm)</span><input class="param-num" id="num-trs-flat-h" type="number" min="0.05" max="5" step="0.05" value="0.20"></label>
+              <label class="mag-cell"><span>扁线宽度 w (mm)</span><input class="param-num" id="num-trs-flat-w" type="number" min="0.5" max="60" step="0.5" value="12.5"></label>
+              <label class="mag-cell"><span>并绕根数 Np</span><input class="param-num" id="num-trs-flat-np" type="number" min="1" max="16" step="1" value="1"></label>
+              <label class="mag-cell"><span>绕组层数 m</span><input class="param-num" id="num-trs-flat-layers" type="number" min="0.5" max="20" step="0.5" value="3"></label>
+            </div>
+            <div class="mag-grid-2" id="trs-wire-pane-litz" style="margin-top:6px;">
+              <label class="mag-cell"><span>单股线径 ds (mm)</span><input class="param-num" id="num-trs-litz-d" type="number" min="0.03" max="0.6" step="0.01" value="0.10"></label>
+              <label class="mag-cell"><span>总股数 Ns</span><input class="param-num" id="num-trs-litz-n" type="number" min="10" max="10000" step="10" value="318"></label>
+              <label class="mag-cell" style="grid-column:span 2;"><span>绕组层数 m</span><input class="param-num" id="num-trs-litz-layers" type="number" min="0.5" max="20" step="0.5" value="3"></label>
+            </div>
+            <div class="mag-grid-2 hidden" id="trs-wire-pane-round" style="margin-top:6px;">
+              <label class="mag-cell"><span>单根线径 d (mm)</span><input class="param-num" id="num-trs-round-d" type="number" min="0.1" max="6" step="0.05" value="0.90"></label>
+              <label class="mag-cell"><span>并绕根数 Np</span><input class="param-num" id="num-trs-round-np" type="number" min="1" max="40" step="1" value="4"></label>
+              <label class="mag-cell" style="grid-column:span 2;"><span>绕组层数 m</span><input class="param-num" id="num-trs-round-layers" type="number" min="0.5" max="20" step="0.5" value="3"></label>
+            </div>
+            <div class="mag-grid-2 hidden" id="trs-wire-pane-pcb" style="margin-top:6px;">
+              <label class="mag-cell"><span>单层铜厚 (oz)</span><input class="param-num" id="num-trs-pcb-oz" type="number" min="0.5" max="12" step="0.5" value="2"></label>
+              <label class="mag-cell"><span>铜箔宽度 w (mm)</span><input class="param-num" id="num-trs-pcb-w" type="number" min="1" max="60" step="0.5" value="9.0"></label>
+              <label class="mag-cell" style="grid-column:span 2;"><span>并联层数 Np</span><input class="param-num" id="num-trs-pcb-layers" type="number" min="1" max="24" step="1" value="4"></label>
             </div>
           </div>
         </div>
@@ -664,6 +711,15 @@
           </div>
           <div class="mag-subbox">
             <div class="mag-sub-title">T2 磁芯材料与几何 (Ae / Ve / Le / Steinmetz)</div>
+            <div style="margin-bottom:6px;">
+              <label class="mag-cell"><span>磁芯型号 (内置标准库 / 自建保存型号)</span>
+                <select class="param-select" id="sel-tr2-core-model"></select>
+              </label>
+              <div class="core-actions-row" style="margin-top:5px;">
+                <button type="button" class="btn-mini" id="btn-save-tr2-core-model">+ 保存自建型号</button>
+                <button type="button" class="btn-mini hidden" id="btn-del-tr2-core-model">删除自建型号</button>
+              </div>
+            </div>
             <div class="core-select-grid">
               <label class="mag-cell"><span>材料类型</span><select class="param-select" id="sel-tr2-core-cat"></select></label>
               <label class="mag-cell"><span>生产厂家</span><select class="param-select" id="sel-tr2-core-vendor"></select></label>
@@ -699,10 +755,29 @@
                 </select>
               </label>
               <label class="mag-cell"><span>温度 Tcu (°C)</span><input class="param-num" id="num-tr2p-tcu" type="number" min="20" max="180" step="5" value="95"></label>
-              <label class="mag-cell"><span>截面积 Scu (mm²)</span><input class="param-num" id="num-tr2p-scu" type="number" min="0.1" max="200" step="0.1" value="14.0"></label>
-              <label class="mag-cell"><span>长度 Lcu (m)</span><input class="param-num" id="num-tr2p-lcu" type="number" min="0.05" max="50" step="0.05" value="0.36"></label>
-              <label class="mag-cell"><span>厚/股径 (mm)</span><input class="param-num" id="num-tr2p-dim" type="number" min="0.02" max="5" step="0.02" value="0.25"></label>
-              <label class="mag-cell"><span>等效层数 m</span><input class="param-num" id="num-tr2p-lay" type="number" min="0.5" max="20" step="0.5" value="2"></label>
+              <label class="mag-cell"><span>总长度 Lcu (m)</span><input class="param-num" id="num-tr2p-lcu" type="number" min="0.05" max="50" step="0.02" value="0.36"></label>
+              <div class="mag-cell"><span>等效截面积 Scu</span><div class="param-num" id="tr2p-wire-scu-readout" style="display:flex;align-items:center;justify-content:flex-end;opacity:0.9;">14.00 mm²</div></div>
+            </div>
+            <div class="mag-grid-2" id="tr2p-wire-pane-flat" style="margin-top:6px;">
+              <label class="mag-cell"><span>扁线厚度 h (mm)</span><input class="param-num" id="num-tr2p-flat-h" type="number" min="0.05" max="5" step="0.05" value="0.25"></label>
+              <label class="mag-cell"><span>扁线宽度 w (mm)</span><input class="param-num" id="num-tr2p-flat-w" type="number" min="0.5" max="60" step="0.5" value="28.0"></label>
+              <label class="mag-cell"><span>并绕根数 Np</span><input class="param-num" id="num-tr2p-flat-np" type="number" min="1" max="16" step="1" value="2"></label>
+              <label class="mag-cell"><span>绕组层数 m</span><input class="param-num" id="num-tr2p-flat-layers" type="number" min="0.5" max="20" step="0.5" value="2"></label>
+            </div>
+            <div class="mag-grid-2 hidden" id="tr2p-wire-pane-litz" style="margin-top:6px;">
+              <label class="mag-cell"><span>单股线径 ds (mm)</span><input class="param-num" id="num-tr2p-litz-d" type="number" min="0.03" max="0.6" step="0.01" value="0.10"></label>
+              <label class="mag-cell"><span>总股数 Ns</span><input class="param-num" id="num-tr2p-litz-n" type="number" min="10" max="10000" step="10" value="1800"></label>
+              <label class="mag-cell" style="grid-column:span 2;"><span>绕组层数 m</span><input class="param-num" id="num-tr2p-litz-layers" type="number" min="0.5" max="20" step="0.5" value="2"></label>
+            </div>
+            <div class="mag-grid-2 hidden" id="tr2p-wire-pane-round" style="margin-top:6px;">
+              <label class="mag-cell"><span>单根线径 d (mm)</span><input class="param-num" id="num-tr2p-round-d" type="number" min="0.1" max="6" step="0.05" value="1.50"></label>
+              <label class="mag-cell"><span>并绕根数 Np</span><input class="param-num" id="num-tr2p-round-np" type="number" min="1" max="40" step="1" value="8"></label>
+              <label class="mag-cell" style="grid-column:span 2;"><span>绕组层数 m</span><input class="param-num" id="num-tr2p-round-layers" type="number" min="0.5" max="20" step="0.5" value="2"></label>
+            </div>
+            <div class="mag-grid-2 hidden" id="tr2p-wire-pane-pcb" style="margin-top:6px;">
+              <label class="mag-cell"><span>单层铜厚 (oz)</span><input class="param-num" id="num-tr2p-pcb-oz" type="number" min="0.5" max="12" step="0.5" value="4"></label>
+              <label class="mag-cell"><span>铜箔宽度 w (mm)</span><input class="param-num" id="num-tr2p-pcb-w" type="number" min="1" max="60" step="0.5" value="25.0"></label>
+              <label class="mag-cell" style="grid-column:span 2;"><span>并联层数 Np</span><input class="param-num" id="num-tr2p-pcb-layers" type="number" min="1" max="24" step="1" value="4"></label>
             </div>
           </div>
 
@@ -718,10 +793,29 @@
                 </select>
               </label>
               <label class="mag-cell"><span>温度 Tcu (°C)</span><input class="param-num" id="num-tr2s-tcu" type="number" min="20" max="180" step="5" value="95"></label>
-              <label class="mag-cell"><span>截面积 Scu (mm²)</span><input class="param-num" id="num-tr2s-scu" type="number" min="0.1" max="200" step="0.1" value="2.5"></label>
-              <label class="mag-cell"><span>长度 Lcu (m)</span><input class="param-num" id="num-tr2s-lcu" type="number" min="0.05" max="50" step="0.05" value="1.25"></label>
-              <label class="mag-cell"><span>厚/股径 (mm)</span><input class="param-num" id="num-tr2s-dim" type="number" min="0.02" max="5" step="0.02" value="0.10"></label>
-              <label class="mag-cell"><span>等效层数 m</span><input class="param-num" id="num-tr2s-lay" type="number" min="0.5" max="20" step="0.5" value="2"></label>
+              <label class="mag-cell"><span>总长度 Lcu (m)</span><input class="param-num" id="num-tr2s-lcu" type="number" min="0.05" max="50" step="0.05" value="1.25"></label>
+              <div class="mag-cell"><span>等效截面积 Scu</span><div class="param-num" id="tr2s-wire-scu-readout" style="display:flex;align-items:center;justify-content:flex-end;opacity:0.9;">2.50 mm²</div></div>
+            </div>
+            <div class="mag-grid-2 hidden" id="tr2s-wire-pane-flat" style="margin-top:6px;">
+              <label class="mag-cell"><span>扁线厚度 h (mm)</span><input class="param-num" id="num-tr2s-flat-h" type="number" min="0.05" max="5" step="0.05" value="0.20"></label>
+              <label class="mag-cell"><span>扁线宽度 w (mm)</span><input class="param-num" id="num-tr2s-flat-w" type="number" min="0.5" max="60" step="0.5" value="12.5"></label>
+              <label class="mag-cell"><span>并绕根数 Np</span><input class="param-num" id="num-tr2s-flat-np" type="number" min="1" max="16" step="1" value="1"></label>
+              <label class="mag-cell"><span>绕组层数 m</span><input class="param-num" id="num-tr2s-flat-layers" type="number" min="0.5" max="20" step="0.5" value="2"></label>
+            </div>
+            <div class="mag-grid-2" id="tr2s-wire-pane-litz" style="margin-top:6px;">
+              <label class="mag-cell"><span>单股线径 ds (mm)</span><input class="param-num" id="num-tr2s-litz-d" type="number" min="0.03" max="0.6" step="0.01" value="0.10"></label>
+              <label class="mag-cell"><span>总股数 Ns</span><input class="param-num" id="num-tr2s-litz-n" type="number" min="10" max="10000" step="10" value="318"></label>
+              <label class="mag-cell" style="grid-column:span 2;"><span>绕组层数 m</span><input class="param-num" id="num-tr2s-litz-layers" type="number" min="0.5" max="20" step="0.5" value="2"></label>
+            </div>
+            <div class="mag-grid-2 hidden" id="tr2s-wire-pane-round" style="margin-top:6px;">
+              <label class="mag-cell"><span>单根线径 d (mm)</span><input class="param-num" id="num-tr2s-round-d" type="number" min="0.1" max="6" step="0.05" value="0.90"></label>
+              <label class="mag-cell"><span>并绕根数 Np</span><input class="param-num" id="num-tr2s-round-np" type="number" min="1" max="40" step="1" value="4"></label>
+              <label class="mag-cell" style="grid-column:span 2;"><span>绕组层数 m</span><input class="param-num" id="num-tr2s-round-layers" type="number" min="0.5" max="20" step="0.5" value="2"></label>
+            </div>
+            <div class="mag-grid-2 hidden" id="tr2s-wire-pane-pcb" style="margin-top:6px;">
+              <label class="mag-cell"><span>单层铜厚 (oz)</span><input class="param-num" id="num-tr2s-pcb-oz" type="number" min="0.5" max="12" step="0.5" value="2"></label>
+              <label class="mag-cell"><span>铜箔宽度 w (mm)</span><input class="param-num" id="num-tr2s-pcb-w" type="number" min="1" max="60" step="0.5" value="9.0"></label>
+              <label class="mag-cell" style="grid-column:span 2;"><span>并联层数 Np</span><input class="param-num" id="num-tr2s-pcb-layers" type="number" min="1" max="24" step="1" value="4"></label>
             </div>
           </div>
         </div>
@@ -730,6 +824,15 @@
           <div class="param-group-title">副边谐振电感 Lr (磁芯与绕组)</div>
           <div class="mag-subbox">
             <div class="mag-sub-title">磁芯材料与几何 <span class="mag-live-badge" id="badge-lr-live">Rdc=8mΩ · FR=1.0</span></div>
+            <div style="margin-bottom:6px;">
+              <label class="mag-cell"><span>磁芯型号 (内置标准库 / 自建保存型号)</span>
+                <select class="param-select" id="sel-lr-core-model"></select>
+              </label>
+              <div class="core-actions-row" style="margin-top:5px;">
+                <button type="button" class="btn-mini" id="btn-save-lr-core-model">+ 保存自建型号</button>
+                <button type="button" class="btn-mini hidden" id="btn-del-lr-core-model">删除自建型号</button>
+              </div>
+            </div>
             <div class="core-select-grid">
               <label class="mag-cell"><span>材料类型</span><select class="param-select" id="sel-lr-core-cat"></select></label>
               <label class="mag-cell"><span>生产厂家</span><select class="param-select" id="sel-lr-core-vendor"></select></label>
@@ -764,10 +867,29 @@
                 </select>
               </label>
               <label class="mag-cell"><span>温度 Tcu (°C)</span><input class="param-num" id="num-lr-tcu" type="number" min="20" max="180" step="5" value="90"></label>
-              <label class="mag-cell"><span>截面积 Scu (mm²)</span><input class="param-num" id="num-lr-scu" type="number" min="0.1" max="200" step="0.1" value="3.0"></label>
-              <label class="mag-cell"><span>长度 Lcu (m)</span><input class="param-num" id="num-lr-lcu" type="number" min="0.05" max="50" step="0.05" value="1.10"></label>
-              <label class="mag-cell"><span>厚/股径 (mm)</span><input class="param-num" id="num-lr-dim" type="number" min="0.02" max="5" step="0.02" value="0.10"></label>
-              <label class="mag-cell"><span>等效层数 m</span><input class="param-num" id="num-lr-lay" type="number" min="0.5" max="20" step="0.5" value="2"></label>
+              <label class="mag-cell"><span>总长度 Lcu (m)</span><input class="param-num" id="num-lr-lcu" type="number" min="0.05" max="50" step="0.02" value="1.10"></label>
+              <div class="mag-cell"><span>等效截面积 Scu</span><div class="param-num" id="lr-wire-scu-readout" style="display:flex;align-items:center;justify-content:flex-end;opacity:0.9;">3.00 mm²</div></div>
+            </div>
+            <div class="mag-grid-2 hidden" id="lr-wire-pane-flat" style="margin-top:6px;">
+              <label class="mag-cell"><span>扁线厚度 h (mm)</span><input class="param-num" id="num-lr-flat-h" type="number" min="0.05" max="5" step="0.05" value="0.30"></label>
+              <label class="mag-cell"><span>扁线宽度 w (mm)</span><input class="param-num" id="num-lr-flat-w" type="number" min="0.5" max="60" step="0.5" value="10.0"></label>
+              <label class="mag-cell"><span>并绕根数 Np</span><input class="param-num" id="num-lr-flat-np" type="number" min="1" max="16" step="1" value="1"></label>
+              <label class="mag-cell"><span>绕组层数 m</span><input class="param-num" id="num-lr-flat-layers" type="number" min="0.5" max="20" step="0.5" value="2"></label>
+            </div>
+            <div class="mag-grid-2" id="lr-wire-pane-litz" style="margin-top:6px;">
+              <label class="mag-cell"><span>单股线径 ds (mm)</span><input class="param-num" id="num-lr-litz-d" type="number" min="0.03" max="0.6" step="0.01" value="0.10"></label>
+              <label class="mag-cell"><span>总股数 Ns</span><input class="param-num" id="num-lr-litz-n" type="number" min="10" max="10000" step="10" value="382"></label>
+              <label class="mag-cell" style="grid-column:span 2;"><span>绕组层数 m</span><input class="param-num" id="num-lr-litz-layers" type="number" min="0.5" max="20" step="0.5" value="2"></label>
+            </div>
+            <div class="mag-grid-2 hidden" id="lr-wire-pane-round" style="margin-top:6px;">
+              <label class="mag-cell"><span>单根线径 d (mm)</span><input class="param-num" id="num-lr-round-d" type="number" min="0.1" max="6" step="0.05" value="1.00"></label>
+              <label class="mag-cell"><span>并绕根数 Np</span><input class="param-num" id="num-lr-round-np" type="number" min="1" max="40" step="1" value="4"></label>
+              <label class="mag-cell" style="grid-column:span 2;"><span>绕组层数 m</span><input class="param-num" id="num-lr-round-layers" type="number" min="0.5" max="20" step="0.5" value="2"></label>
+            </div>
+            <div class="mag-grid-2 hidden" id="lr-wire-pane-pcb" style="margin-top:6px;">
+              <label class="mag-cell"><span>单层铜厚 (oz)</span><input class="param-num" id="num-lr-pcb-oz" type="number" min="0.5" max="12" step="0.5" value="3"></label>
+              <label class="mag-cell"><span>铜箔宽度 w (mm)</span><input class="param-num" id="num-lr-pcb-w" type="number" min="1" max="60" step="0.5" value="10.0"></label>
+              <label class="mag-cell" style="grid-column:span 2;"><span>并联层数 Np</span><input class="param-num" id="num-lr-pcb-layers" type="number" min="1" max="24" step="1" value="3"></label>
             </div>
           </div>
         </div>

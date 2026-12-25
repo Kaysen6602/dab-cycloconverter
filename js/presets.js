@@ -451,6 +451,9 @@
 
   var DEFAULT_MAGNETICS = {
     // Transformer Tr (Default: Ferrite 东磁 DMR95)
+    trCoreId: 'ee5521',
+    trCoreModelName: 'EE55/28/21',
+    trMltMm: 116,
     trCoreCat: 'ferrite',
     trCoreVendor: '东磁',
     trCoreGrade: 'DMR95',
@@ -467,8 +470,12 @@
     trpScu: 14.0,     // mm^2 copper cross-section
     trpLcu: 0.36,     // m total copper length
     trpTcu: 95,       // degC copper temperature
-    trpDim: 0.25,     // mm foil thickness (flat/pcb) or strand dia (litz)
+    trpDim: 0.25,     // mm foil thickness (flat/pcb) or strand dia (litz/round)
     trpLayers: 2,     // Dowell effective layers
+    trpFlatThick: 0.25, trpFlatWidth: 28.0, trpFlatNpar: 2, trpFlatLayers: 2,
+    trpLitzD: 0.10, trpLitzStrands: 1800, trpLitzLayers: 2,
+    trpRoundD: 1.50, trpRoundNpar: 8, trpRoundLayers: 2,
+    trpPcbOz: 4, trpPcbWidth: 25.0, trpPcbLayers: 4,
     rTrp: 0.0008,     // fallback / computed Ohm
     // Tr Secondary Winding
     trsWireType: 'litz',
@@ -477,9 +484,16 @@
     trsTcu: 95,       // degC
     trsDim: 0.10,     // mm strand dia
     trsLayers: 3,
+    trsFlatThick: 0.20, trsFlatWidth: 12.5, trsFlatNpar: 1, trsFlatLayers: 3,
+    trsLitzD: 0.10, trsLitzStrands: 318, trsLitzLayers: 3,
+    trsRoundD: 0.90, trsRoundNpar: 4, trsRoundLayers: 3,
+    trsPcbOz: 2, trsPcbWidth: 9.0, trsPcbLayers: 4,
     rTrs: 0.018,
     // IPOS Dual-Transformer Config (T1+T2) & Shared Magnetic Cores
     tr1RatioShare: 0.50,     // T1 share of total turns ratio 1/n (0.2..0.8)
+    tr2CoreId: 'ee5521',
+    tr2CoreModelName: 'EE55/28/21',
+    tr2MltMm: 116,
     tr2CoreCat: 'ferrite',
     tr2CoreVendor: '东磁',
     tr2CoreGrade: 'DMR95',
@@ -497,6 +511,10 @@
     tr2pTcu: 95,
     tr2pDim: 0.25,
     tr2pLayers: 2,
+    tr2pFlatThick: 0.25, tr2pFlatWidth: 28.0, tr2pFlatNpar: 2, tr2pFlatLayers: 2,
+    tr2pLitzD: 0.10, tr2pLitzStrands: 1800, tr2pLitzLayers: 2,
+    tr2pRoundD: 1.50, tr2pRoundNpar: 8, tr2pRoundLayers: 2,
+    tr2pPcbOz: 4, tr2pPcbWidth: 25.0, tr2pPcbLayers: 4,
     rTrp2: 0.0008,
     tr2sWireType: 'litz',
     tr2sScu: 2.5,
@@ -504,6 +522,10 @@
     tr2sTcu: 95,
     tr2sDim: 0.10,
     tr2sLayers: 2,
+    tr2sFlatThick: 0.20, tr2sFlatWidth: 12.5, tr2sFlatNpar: 1, tr2sFlatLayers: 2,
+    tr2sLitzD: 0.10, tr2sLitzStrands: 318, tr2sLitzLayers: 2,
+    tr2sRoundD: 0.90, tr2sRoundNpar: 4, tr2sRoundLayers: 2,
+    tr2sPcbOz: 2, tr2sPcbWidth: 9.0, tr2sPcbLayers: 4,
     rTrs2: 0.010,
     // Shared Core ①: T1 & T2 magnetic integration
     trSharedCore: false,
@@ -516,6 +538,9 @@
     lrTrShareAe: 3.0e-4,         // m^2
     lrTrShareVe: 1.4e-5,         // m^3
     // Secondary Resonant Inductor Lr (Default: Powder Core 铂科 NPV)
+    lrCoreId: 'etd49',
+    lrCoreModelName: 'ETD49/25/16',
+    lrMltMm: 94,
     lrCoreCat: 'powder',
     lrCoreVendor: '铂科',
     lrCoreGrade: 'NPV',
@@ -533,6 +558,10 @@
     lrTcu: 90,        // degC
     lrDim: 0.10,      // mm
     lrLayers: 2,
+    lrFlatThick: 0.30, lrFlatWidth: 10.0, lrFlatNpar: 1, lrFlatLayers: 2,
+    lrLitzD: 0.10, lrLitzStrands: 382, lrLitzLayers: 2,
+    lrRoundD: 1.00, lrRoundNpar: 4, lrRoundLayers: 2,
+    lrPcbOz: 3, lrPcbWidth: 10.0, lrPcbLayers: 3,
     rLr: 0.020,
     esrCr: 0.012,     // Ohm film capacitor ESR
     vCrRated: 630,    // V resonant capacitor rated peak voltage

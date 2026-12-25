@@ -1339,6 +1339,7 @@
           populateCoreModelSelect();
           applyCoreModelById('pq4040', true);
           if (DABCyclo.MagApp && DABCyclo.MagApp.refreshCoreCatalog) DABCyclo.MagApp.refreshCoreCatalog();
+          if (DABCyclo.DABApp && DABCyclo.DABApp.refreshCoreCatalog) DABCyclo.DABApp.refreshCoreCatalog();
           if (DABCyclo.showToast) DABCyclo.showToast('已删除自建磁芯型号');
         }
       });

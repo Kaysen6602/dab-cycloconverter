@@ -812,6 +812,7 @@
           syncInputsFromParams();
           recomputeAll();
           if (DABCyclo.BBApp && DABCyclo.BBApp.refreshCoreCatalog) DABCyclo.BBApp.refreshCoreCatalog();
+          if (DABCyclo.DABApp && DABCyclo.DABApp.refreshCoreCatalog) DABCyclo.DABApp.refreshCoreCatalog();
         }
       });
     }
@@ -886,6 +887,7 @@
             runOptimization();
           }
           if (DABCyclo.BBApp && DABCyclo.BBApp.refreshCoreCatalog) DABCyclo.BBApp.refreshCoreCatalog();
+          if (DABCyclo.DABApp && DABCyclo.DABApp.refreshCoreCatalog) DABCyclo.DABApp.refreshCoreCatalog();
         }
         if ($('mag-custom-core-modal')) $('mag-custom-core-modal').classList.add('hidden');
       });

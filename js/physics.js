@@ -1702,6 +1702,42 @@
     var useTrShared = isIpos && !!mag.trSharedCore;
     var useLrTrShared = !!mag.lrTrSharedCore;
 
+    // Helper for concise copper specification label
+    function buildWireSpec(m, prefix) {
+      var wt = m[prefix + 'WireType'] || 'flat';
+      if (wt === 'flat') {
+        var h = m[prefix + 'FlatThick'];
+        var w = m[prefix + 'FlatWidth'];
+        var np = m[prefix + 'FlatNpar'];
+        return (isFinite(h) && isFinite(w) && isFinite(np))
+          ? (h.toFixed(2) + '×' + w.toFixed(1) + 'mm ×' + Math.round(np) + '并')
+          : '';
+      }
+      if (wt === 'litz') {
+        var ds = m[prefix + 'LitzD'];
+        var ns = m[prefix + 'LitzStrands'];
+        return (isFinite(ds) && isFinite(ns))
+          ? ('Ø' + ds.toFixed(2) + 'mm ×' + Math.round(ns) + '股')
+          : '';
+      }
+      if (wt === 'round') {
+        var dr = m[prefix + 'RoundD'];
+        var nr = m[prefix + 'RoundNpar'];
+        return (isFinite(dr) && isFinite(nr))
+          ? ('Ø' + dr.toFixed(2) + 'mm ×' + Math.round(nr) + '并')
+          : '';
+      }
+      if (wt === 'pcb') {
+        var oz = m[prefix + 'PcbOz'];
+        var wp = m[prefix + 'PcbWidth'];
+        var nlp = m[prefix + 'PcbLayers'];
+        return (isFinite(oz) && isFinite(wp) && isFinite(nlp))
+          ? (oz + 'oz ×' + wp.toFixed(1) + 'mm ×' + Math.round(nlp) + '层')
+          : '';
+      }
+      return '';
+    }
+
     // 1. Transformer T1 (or single Tr) winding copper & flux-rate waveform
     var itrp1Wave = (isIpos && cycle.itrp1) ? cycle.itrp1 : cycle.itrp;
     var itrs1Wave = (isIpos && cycle.itrs1) ? cycle.itrs1 : cycle.itrs;
@@ -1711,8 +1747,10 @@
       lcu: mag.trpLcu || 0.36,
       tcu: isCoupled ? tTrTemp : (mag.trpTcu || 95),
       dim: mag.trpDim || 0.25,
-      layers: mag.trpLayers || 2
+      layers: mag.trpLayers || 2,
+      useDimForRound: true
     }, fs, dftH);
+    trpCu.wireSpec = buildWireSpec(mag, 'trp');
 
     var trsCu = computeWindingCopper(itrs1Wave, {
       wireType: mag.trsWireType || 'litz',
@@ -1720,8 +1758,10 @@
       lcu: mag.trsLcu || 2.40,
       tcu: isCoupled ? tTrTemp : (mag.trsTcu || 95),
       dim: mag.trsDim || 0.10,
-      layers: mag.trsLayers || 3
+      layers: mag.trsLayers || 3,
+      useDimForRound: true
     }, fs, dftH);
+    trsCu.wireSpec = buildWireSpec(mag, 'trs');
 
     // Optional T2 winding copper in IPOS mode
     var tr2pCu = null, tr2sCu = null;
@@ -1734,16 +1774,20 @@
         lcu: mag.tr2pLcu || 0.36,
         tcu: isCoupled ? tTrTemp : (mag.tr2pTcu || 95),
         dim: mag.tr2pDim || 0.25,
-        layers: mag.tr2pLayers || 2
+        layers: mag.tr2pLayers || 2,
+        useDimForRound: true
       }, fs, dftH);
+      tr2pCu.wireSpec = buildWireSpec(mag, 'tr2p');
       tr2sCu = computeWindingCopper(itrs2Wave, {
         wireType: mag.tr2sWireType || 'litz',
         scu: mag.tr2sScu || 2.5,
         lcu: mag.tr2sLcu || 1.25,
         tcu: isCoupled ? tTrTemp : (mag.tr2sTcu || 95),
         dim: mag.tr2sDim || 0.10,
-        layers: mag.tr2sLayers || 2
+        layers: mag.tr2sLayers || 2,
+        useDimForRound: true
       }, fs, dftH);
+      tr2sCu.wireSpec = buildWireSpec(mag, 'tr2s');
     }
 
     // Core geometry & non-overlapping volume allocation (independent legs vs shared legs)
@@ -1811,6 +1855,7 @@
       fTrT = clamp(1 + 0.00012 * Math.pow(tTrTemp - 90, 2), 0.90, 1.35);
       trCoreInfo.pCore *= fTrT;
     }
+    trCoreInfo.coreModelName = mag.trCoreModelName || '';
     trCoreInfo.veFull = veTr1Full;
     trCoreInfo.veInd = ve1Ind;
     trCoreInfo.phiPk = 0.5 * dPhi1PkPk;
@@ -1824,6 +1869,7 @@
         var fTr2T = clamp(1 + 0.00012 * Math.pow(tTrTemp - 90, 2), 0.90, 1.35);
         tr2CoreInfo.pCore *= fTr2T;
       }
+      tr2CoreInfo.coreModelName = mag.tr2CoreModelName || '';
       tr2CoreInfo.veFull = veTr2Full;
       tr2CoreInfo.veInd = ve2Ind;
       tr2CoreInfo.phiPk = 0.5 * dPhi2PkPk;
@@ -1865,8 +1911,10 @@
       lcu: mag.lrLcu || 1.10,
       tcu: isCoupled ? tLrTemp : (mag.lrTcu || 90),
       dim: mag.lrDim || 0.10,
-      layers: mag.lrLayers || 2
+      layers: mag.lrLayers || 2,
+      useDimForRound: true
     }, fs, dftH);
+    lrCu.wireSpec = buildWireSpec(mag, 'lr');
 
     var irMin = 1e9, irMax = -1e9;
     var dPhiLr = new Float64Array(N);
@@ -1887,6 +1935,7 @@
     var deltaBLr = Math.max(dPhiLrPkPk / aeLr, 1e-6);
     var lrMatLabel = ((mag.lrCoreVendor || '铂科') + ' ' + (mag.lrCoreGrade || 'NPV')).trim();
     var lrCoreInfo = computeIgseCoreLoss(dBdtLr, deltaBLr, aeLr, veLrInd, leLr, nLr, mag.lrSteinK || 64.0, mag.lrSteinAlpha || 1.42, mag.lrSteinBeta || 2.15, fs, mag.lrBsat || 1.25, lrMatLabel);
+    lrCoreInfo.coreModelName = mag.lrCoreModelName || '';
     lrCoreInfo.veFull = veLrFull;
     lrCoreInfo.veInd = veLrInd;
     lrCoreInfo.phiPk = 0.5 * dPhiLrPkPk;
