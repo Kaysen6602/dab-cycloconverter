@@ -1095,6 +1095,16 @@
                 <canvas id="canvas-hf-scope" class="canvas-hf"></canvas>
               </div>
               <div id="hf-scope-tooltip" class="scope-tooltip hidden"></div>
+              <div class="hf-line-pos-wrap" id="hf-line-pos-pane">
+                <div class="wave-split-title line-pos-head">
+                  <span>当前开关周期在完整工频周期中的位置 (0°–360° · 点击/拖动可跳转相角)</span>
+                  <span class="mag-live-badge" id="lbl-line-pos-pill">θg=90.0° · 5.00 / 20.0ms</span>
+                </div>
+                <div class="canvas-box">
+                  <canvas id="canvas-hf-line-pos" class="canvas-hf-line-pos"></canvas>
+                </div>
+                <div id="hf-line-pos-tooltip" class="scope-tooltip hidden"></div>
+              </div>
             </div>
             <div class="wave-split-pane">
               <div class="wave-split-title">12 管 PWM 驱动信号与状态时序 (2Ts)</div>
@@ -1134,12 +1144,9 @@
       <!-- Losses Breakdown & ZVS Table -->
       <section class="card">
         <div class="card-header">
-          <h2 class="card-title">器件损耗分解与软开关 (ZVS) 边界定量计算</h2>
+          <h2 class="card-title">完整工频周期损耗分解与软开关 (ZVS) 定量计算 (0°–360°)</h2>
           <div class="card-controls">
-            <div class="seg-control">
-              <button class="seg-btn" id="loss-mode-avg" type="button">工频周期平均 (50/60Hz Avg)</button>
-              <button class="seg-btn active" id="loss-mode-inst" type="button">当前定格瞬时 (Instant)</button>
-            </div>
+            <span class="loss-cycle-badge" id="loss-cycle-badge">完整工频周期积分均值 (0°–360° · 36 相角)</span>
           </div>
         </div>
 
@@ -1181,7 +1188,7 @@
         <div class="diag-stress-strip" id="diag-stress-strip"></div>
 
         <div class="loss-section-head">
-          <h3 class="sub-section-title" style="margin:0;">① MOSFET 器件损耗明细 (12 只管 · 点击任一行展开 5 步物理公式计算过程)</h3>
+          <h3 class="sub-section-title" style="margin:0;">① MOSFET 器件全工频周期损耗明细 (12 只管 · 点击展开完整计算过程与 12 相角表)</h3>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <button class="btn-outline" id="btn-jump-mag" type="button">跳转修改磁件 / 滤波参数</button>
             <button class="btn-outline" id="btn-toggle-all-exp" type="button">展开全部计算过程</button>
@@ -1192,21 +1199,21 @@
             <thead>
               <tr>
                 <th>开关器件</th>
-                <th>沟道导通 (W)</th>
-                <th>开通损耗 (W)</th>
-                <th>关断损耗 (W)</th>
+                <th>全周期导通 (W)</th>
+                <th>全周期开通 (W)</th>
+                <th>全周期关断 (W)</th>
                 <th>体二极管 (W)</th>
                 <th>门极驱动 (W)</th>
                 <th>合计 (W)</th>
                 <th>整机占比</th>
-                <th>开关状态</th>
+                <th>全周期 ZVS</th>
               </tr>
             </thead>
             <tbody id="loss-mos-body"></tbody>
           </table>
         </div>
 
-        <h3 class="sub-section-title">② 高频磁件损耗分解 — Tr 与 Lr 磁芯铁损 (iGSE) 与绕组铜损 (点击展开公式)</h3>
+        <h3 class="sub-section-title">② 高频磁件全工频周期损耗分解 — Tr / T2 / 共用柱与 Lr 铁损 (iGSE) 及铜损 (点击展开完整计算过程)</h3>
         <div class="table-scroll">
           <table class="data-table">
             <thead>
@@ -1214,9 +1221,9 @@
                 <th>磁件子项</th>
                 <th>磁芯 / 铜线参数</th>
                 <th>频率 / Rdc</th>
-                <th>开关周期应力 (ΔB / Irms)</th>
-                <th>ki / 交流系数 FR</th>
-                <th>损耗 (W)</th>
+                <th>全周期应力 (ΔB_avg / Irms,line)</th>
+                <th>ki / 全周期 FR,eff</th>
+                <th>全周期损耗 (W)</th>
                 <th>整机占比</th>
               </tr>
             </thead>
@@ -1224,7 +1231,7 @@
           </table>
         </div>
 
-        <h3 class="sub-section-title">③ 储能与支撑电容损耗 — Cdc / Cr / Cac (点击展开 Irms²·ESR 过程)</h3>
+        <h3 class="sub-section-title">③ 储能与支撑电容全工频周期损耗 — Cdc / Cr / Cac / Rbus (点击展开完整计算过程)</h3>
         <div class="table-scroll">
           <table class="data-table">
             <thead>
@@ -1232,8 +1239,8 @@
                 <th>电容器件</th>
                 <th>容值</th>
                 <th>串联 ESR</th>
-                <th>电流有效值 Irms</th>
-                <th>损耗 (W)</th>
+                <th>全周期等效 Irms,line</th>
+                <th>全周期损耗 (W)</th>
                 <th>整机占比</th>
               </tr>
             </thead>
@@ -1241,7 +1248,7 @@
           </table>
         </div>
 
-        <h3 class="sub-section-title">④ 两级输出 LC 滤波损耗 — Lf1 / Cf1 / Lf2 / Cf2 (点击展开高频衰减与损耗过程)</h3>
+        <h3 class="sub-section-title">④ 两级输出 LC 滤波全工频周期损耗 — Lf1 / Cf1 / Lf2 / Cf2 (点击展开完整计算过程)</h3>
         <div class="table-scroll">
           <table class="data-table">
             <thead>
@@ -1249,9 +1256,9 @@
                 <th>滤波器件</th>
                 <th>电感 / 容值</th>
                 <th>ESR / DCR</th>
-                <th>工频 / 高频电流 (Ilf / Ihf)</th>
-                <th>总有效值 Irms</th>
-                <th>损耗 (W)</th>
+                <th>全周期 Ilf / Ihf</th>
+                <th>全周期 Irms,line</th>
+                <th>全周期损耗 (W)</th>
                 <th>整机占比</th>
               </tr>
             </thead>
@@ -1259,20 +1266,20 @@
           </table>
         </div>
 
-        <h3 class="sub-section-title">当前工频相角 θg 下 12 只 MOSFET 开关瞬态与 ZVS 判据</h3>
+        <h3 class="sub-section-title">完整工频周期 (0°–360°) 12 只 MOSFET 应力与软开关 (ZVS) 统计</h3>
         <div class="table-scroll">
           <table class="data-table">
             <thead>
               <tr>
                 <th>器件</th>
-                <th>阻断电压 Vsw</th>
-                <th>电流有效值 Irms</th>
-                <th>峰值电流 Ipk</th>
-                <th>开通瞬间电流 Ion</th>
-                <th>关断瞬间电流 Ioff</th>
-                <th>开通残压 Vds(ton)</th>
-                <th>双判据 Qdel / Qreq</th>
-                <th>开通状态</th>
+                <th>峰值阻断 Vsw,pk</th>
+                <th>全周期 Irms</th>
+                <th>全周期峰值 Ipk</th>
+                <th>平均开通 Ion</th>
+                <th>平均关断 Ioff</th>
+                <th>残压 Vds(均/峰)</th>
+                <th>平均 Qdel / Qreq</th>
+                <th>全周期 ZVS 占比</th>
               </tr>
             </thead>
             <tbody id="zvs-table-body"></tbody>

@@ -530,23 +530,29 @@
     var idx = lastTooltipData.sampleIdx;
     var losses = lastTooltipData.losses;
     var d = cycle.dev[sw];
+    var zSum = losses && losses.zvsSummary ? losses.zvsSummary[sw] : null;
     var z = cycle.zvsInfo[sw];
     var l = losses ? losses.devices[sw] : null;
     var st = d.state[idx];
     var stMeta = STATE_COLORS[st] || STATE_COLORS[0];
 
-    var zvsText = z.status === 'ZVS' ? 'ZVS 软开通' :
-      (z.status === 'PARTIAL_ZVS' ? '准 ZVS' :
-        (z.status === 'LINE_ON' ? '工频常通' :
-          (z.status === 'OFF_IDLE' ? '常断' : '硬开通')));
+    var zvsText = zSum
+      ? (zSum.lineOnPct > 80 ? ('工频常通 ' + zSum.lineOnPct.toFixed(0) + '%')
+        : (zSum.status === 'ZVS' ? ('ZVS ' + zSum.zvsPct.toFixed(0) + '%')
+          : ('硬开 ' + zSum.hardPct.toFixed(0) + '% (ZVS ' + zSum.zvsPct.toFixed(0) + '%)')))
+      : (z.status === 'ZVS' ? 'ZVS 软开通'
+        : (z.status === 'PARTIAL_ZVS' ? '准 ZVS'
+          : (z.status === 'LINE_ON' ? '工频常通'
+            : (z.status === 'OFF_IDLE' ? '常断' : '硬开通'))));
+    var iRmsDisp = zSum ? zSum.iRms : z.iRms;
+    var iPkDisp = zSum ? zSum.iPk : z.iPk;
 
     tip.innerHTML =
       '<div class="tip-title">' + sw + ' · <span style="color:' + stMeta.color + '">' + stMeta.label + '</span></div>' +
-      '<div class="tip-row"><span>瞬时门极 / 开关:</span><strong>g=' + d.gate[idx] + ' (' + zvsText + ')</strong></div>' +
-      '<div class="tip-row"><span>瞬时电压 Vds:</span><strong>' + d.vds[idx].toFixed(1) + ' V</strong></div>' +
-      '<div class="tip-row"><span>瞬时电流 Id:</span><strong>' + d.iDrain[idx].toFixed(2) + ' A</strong></div>' +
-      '<div class="tip-row"><span>周期有效值 Irms:</span><strong>' + z.iRms.toFixed(2) + ' A</strong></div>' +
-      (l ? '<div class="tip-row"><span>单管总损耗:</span><strong>' + l.total.toFixed(2) + ' W</strong></div>' : '') +
+      '<div class="tip-row"><span>当前时刻 g / Vds / Id:</span><strong>' + d.gate[idx] + ' / ' + d.vds[idx].toFixed(1) + 'V / ' + d.iDrain[idx].toFixed(1) + 'A</strong></div>' +
+      '<div class="tip-row"><span>全周期 ZVS 特性:</span><strong>' + zvsText + '</strong></div>' +
+      '<div class="tip-row"><span>全周期 Irms / Ipk:</span><strong>' + iRmsDisp.toFixed(2) + ' / ' + iPkDisp.toFixed(1) + ' A</strong></div>' +
+      (l ? '<div class="tip-row"><span>单管全周期总损耗:</span><strong>' + l.total.toFixed(2) + ' W</strong></div>' : '') +
       '<div class="tip-hint">点击在“单管详析”中查看波形</div>';
     tip.classList.remove('hidden');
     moveTooltip(evt);

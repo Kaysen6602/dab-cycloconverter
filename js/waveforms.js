@@ -947,6 +947,197 @@
     return html;
   }
 
+  // 5. Compact Full Line-Cycle Position Strip (0..360 deg) directly below HF oscilloscope
+  function renderLinePositionStrip(canvas, lineResult, cycle, params, hoverDeg) {
+    var setup = setupCanvas(canvas);
+    if (!setup || !lineResult || !lineResult.profile) return;
+    var ctx = setup.ctx, W = setup.w, H = setup.h;
+    var C = getThemeColors();
+    var prof = lineResult.profile;
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = C.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    var pad = { left: HF_PAD.left, right: HF_PAD.right, top: 24, bottom: 22 };
+    var plotX = pad.left;
+    var plotW = W - pad.left - pad.right;
+    var plotY = pad.top;
+    var plotH = Math.max(H - pad.top - pad.bottom, 60);
+
+    var fg = Math.max((params && params.fg) || 50, 1);
+    var tgMs = 1000 / fg;
+    var vPkSine = Math.SQRT2 * Math.max((params && params.vacRms) || 230, 1);
+    var iacMax = 1;
+    for (var i = 0; i < prof.iac.length; i++) {
+      if (Math.abs(prof.iac[i]) > iacMax) iacMax = Math.abs(prof.iac[i]);
+    }
+    var vLim = [-vPkSine * 1.22, vPkSine * 1.22];
+    var iLim = [-iacMax * 1.28, iacMax * 1.28];
+
+    // Background half-cycle shading
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.045)';
+    ctx.fillRect(plotX, plotY, plotW * 0.5, plotH);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.045)';
+    ctx.fillRect(plotX + plotW * 0.5, plotY, plotW * 0.5, plotH);
+
+    // Horizontal grid & ticks (left=vac, right=iac)
+    ctx.strokeStyle = C.grid;
+    ctx.lineWidth = 1;
+    for (var g = 0; g <= 4; g++) {
+      var gy = plotY + (plotH * g) / 4;
+      ctx.beginPath();
+      ctx.moveTo(plotX, gy);
+      ctx.lineTo(plotX + plotW, gy);
+      ctx.stroke();
+
+      var vTick = vLim[1] - ((vLim[1] - vLim[0]) * g) / 4;
+      ctx.fillStyle = C.vac;
+      ctx.font = '10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(fmtAxisVal(vTick), plotX - 6, gy);
+
+      var iTick = iLim[1] - ((iLim[1] - iLim[0]) * g) / 4;
+      ctx.fillStyle = C.iac;
+      ctx.textAlign = 'left';
+      ctx.fillText(fmtAxisVal(iTick), plotX + plotW + 6, gy);
+    }
+
+    // Vertical grid every 45 deg
+    for (var d = 0; d <= 360; d += 45) {
+      var gx = plotX + (d / 360) * plotW;
+      ctx.strokeStyle = (d === 180) ? C.axis : C.grid;
+      ctx.beginPath();
+      ctx.moveTo(gx, plotY);
+      ctx.lineTo(gx, plotY + plotH);
+      ctx.stroke();
+    }
+
+    // Zero line
+    var zeroY = plotY + plotH * 0.5;
+    ctx.strokeStyle = C.axis;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(plotX, zeroY);
+    ctx.lineTo(plotX + plotW, zeroY);
+    ctx.stroke();
+
+    // Smooth 180-point vac sine & interpolated iac curve
+    var M = 180;
+    var vacSmooth = new Float64Array(M);
+    var iacSmooth = new Float64Array(M);
+    for (var m = 0; m < M; m++) {
+      var fr = (m + 0.5) / M;
+      vacSmooth[m] = vPkSine * Math.sin(fr * Math.PI * 2);
+      iacSmooth[m] = sampleLinear(prof.iac, fr);
+    }
+    plotSeries(ctx, plotX, plotY, plotW, plotH, vacSmooth, vLim[0], vLim[1], C.vac, 2.0, false);
+    plotSeries(ctx, plotX, plotY, plotW, plotH, iacSmooth, iLim[0], iLim[1], C.iac, 1.8, false);
+
+    // Current switching-cycle position band & marker
+    var rawDeg = (params && params.useFrozenPoint && cycle && cycle.mod)
+      ? cycle.mod.thetaDeg
+      : ((params && typeof params.thetaDeg === 'number') ? params.thetaDeg : 90);
+    var curDeg = ((rawDeg % 360) + 360) % 360;
+    var curFrac = curDeg / 360;
+    var cx = plotX + curFrac * plotW;
+    var bandW = Math.max((5 / 360) * plotW, 6);
+
+    ctx.fillStyle = 'rgba(244, 63, 94, 0.22)';
+    ctx.fillRect(Math.max(plotX, cx - bandW * 0.5), plotY, Math.min(bandW, plotX + plotW - Math.max(plotX, cx - bandW * 0.5)), plotH);
+
+    ctx.save();
+    ctx.strokeStyle = C.cursor;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(cx, plotY);
+    ctx.lineTo(cx, plotY + plotH);
+    ctx.stroke();
+    ctx.restore();
+
+    var vacCur = vPkSine * Math.sin(curFrac * Math.PI * 2);
+    var iacCur = sampleLinear(prof.iac, curFrac);
+    var drawDot = function (px, val, lim, col) {
+      var py = plotY + plotH * (1 - (val - lim[0]) / (lim[1] - lim[0]));
+      ctx.beginPath();
+      ctx.arc(px, py, 4.0, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = C.bg;
+      ctx.stroke();
+    };
+    drawDot(cx, vacCur, vLim, C.vac);
+    drawDot(cx, iacCur, iLim, C.iac);
+
+    // Callout badge near cursor
+    var tag = '▶ 当前开关周期 ' + curDeg.toFixed(1) + '°';
+    ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    var tw = ctx.measureText(tag).width + 10;
+    var bx = cx + 6;
+    if (bx + tw > plotX + plotW - 2) bx = cx - tw - 6;
+    ctx.fillStyle = C.cursor;
+    ctx.fillRect(bx, plotY + 4, tw, 15);
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(tag, bx + 5, plotY + 11.5);
+
+    // Optional hover crosshair
+    var hasHover = typeof hoverDeg === 'number' && isFinite(hoverDeg);
+    if (hasHover) {
+      var hDeg = ((hoverDeg % 360) + 360) % 360;
+      var hFrac = hDeg / 360;
+      var hx = plotX + hFrac * plotW;
+      drawHoverCrosshair(ctx, hx, plotY, plotY, plotH, C);
+      drawHoverDot(ctx, hx, plotY, plotH, vPkSine * Math.sin(hFrac * Math.PI * 2), vLim, C.vac, C.bg);
+      drawHoverDot(ctx, hx, plotY, plotH, sampleLinear(prof.iac, hFrac), iLim, C.iac, C.bg);
+    }
+
+    // Half-cycle watermark labels
+    ctx.font = '600 9.5px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.55)';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText('正半周 (vac ≥ 0)', plotX + 6, plotY + plotH - 3);
+    ctx.fillText('负半周 (vac < 0)', plotX + plotW * 0.5 + 6, plotY + plotH - 3);
+
+    // Outer frame
+    ctx.strokeStyle = C.axis;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(plotX, plotY, plotW, plotH);
+
+    // Outside-top legend & live values
+    var dispDeg = hasHover ? (((hoverDeg % 360) + 360) % 360) : curDeg;
+    var dispFrac = dispDeg / 360;
+    var dispVac = vPkSine * Math.sin(dispFrac * Math.PI * 2);
+    var dispIac = sampleLinear(prof.iac, dispFrac);
+    var dispMs = dispFrac * tgMs;
+    ctx.font = '600 10.5px system-ui, -apple-system, sans-serif';
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = C.textStrong;
+    ctx.fillText('完整工频周期 (' + fg.toFixed(0) + 'Hz · Tg=' + tgMs.toFixed(1) + 'ms) — 左轴 vac(V) / 右轴 iac(A)', plotX, 6);
+    ctx.font = '600 10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    drawRightSegments(ctx, plotX + plotW, 6, [
+      { text: 'θg=' + dispDeg.toFixed(1) + '° (' + dispMs.toFixed(2) + 'ms)', color: C.cursor },
+      { text: 'vac=' + (dispVac >= 0 ? '+' : '') + dispVac.toFixed(1) + 'V', color: C.vac },
+      { text: 'iac=' + (dispIac >= 0 ? '+' : '') + dispIac.toFixed(1) + 'A', color: C.iac }
+    ]);
+
+    // X-axis labels
+    ctx.fillStyle = C.text;
+    ctx.font = '10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    [0, 90, 180, 270, 360].forEach(function (dg) {
+      var lx = plotX + (dg / 360) * plotW;
+      var txtLbl = dg === 0 ? '0° (0ms)' : (dg === 360 ? ('360° (' + tgMs.toFixed(1) + 'ms)') : (dg + '°'));
+      ctx.fillText(txtLbl, lx, plotY + plotH + 5);
+    });
+  }
+
   DABCyclo.Waveforms = {
     PLOT_PAD: PLOT_PAD,
     HF_PAD: HF_PAD,
@@ -957,6 +1148,7 @@
     renderStateMatrix: renderStateMatrix,
     renderDeviceInspector: renderDeviceInspector,
     renderLineCycle: renderLineCycle,
+    renderLinePositionStrip: renderLinePositionStrip,
     attachScrubber: attachScrubber
   };
 })(window);

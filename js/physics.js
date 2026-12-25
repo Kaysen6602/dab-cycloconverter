@@ -2343,6 +2343,10 @@
   function solveLineCycle(params) {
     var numSteps = 36;
     var fastN = 200;
+    var SAMPLE_IDX = [0, 3, 6, 8, 11, 14, 18, 21, 24, 26, 29, 32];
+    var SAMPLE_MAP = {};
+    for (var si = 0; si < SAMPLE_IDX.length; si++) SAMPLE_MAP[SAMPLE_IDX[si]] = true;
+
     var angles = new Float64Array(numSteps);
     var vacArr = new Float64Array(numSteps);
     var iacArr = new Float64Array(numSteps);
@@ -2359,12 +2363,23 @@
     var irRmsArr = new Float64Array(numSteps);
 
     var avgDevices = {};
+    var devAcc = {};
     for (var sIdx = 0; sIdx < ALL_SWITCH_NAMES.length; sIdx++) {
       var nm = ALL_SWITCH_NAMES[sIdx];
       avgDevices[nm] = {
         name: nm, isPri: nm.charAt(0) === 'S',
+        nPar: nm.charAt(0) === 'S' ? Math.max(Math.round(params.priNpar || 1), 1) : Math.max(Math.round(params.secNpar || 1), 1),
         cond: 0, on: 0, off: 0, diode: 0, gate: 0, total: 0,
         zvsFrac: 0, hardFrac: 0, lineOnFrac: 0
+      };
+      devAcc[nm] = {
+        iChRmsSq: 0, iRmsSq: 0, iPkMax: 0, vSwMax: 0,
+        iDiodeAvg: 0, iDiodeRmsSq: 0,
+        zvsCnt: 0, pZvsCnt: 0, hardCnt: 0, lineOnCnt: 0, offIdleCnt: 0, hfCnt: 0, reboundCnt: 0,
+        iOnSum: 0, iOffSum: 0, vdsOnSum: 0, vdsOnMax: 0,
+        qDelSum: 0, qReqSum: 0, eIndSum: 0, eReqSum: 0, fSwSum: 0,
+        eSnubSum: 0, eLinearSum: 0,
+        samples: []
       };
     }
 
@@ -2384,6 +2399,81 @@
       coreLoss: 0, copperLoss: 0, busLoss: 0, capEsr: 0, filterLoss: 0, gateLoss: 0
     };
 
+    // Accumulators for full line-cycle magnetics / capacitor / filter details
+    function makeCuAcc() {
+      return {
+        iRmsSq: 0, iRmsMax: 0, pCu: 0, pDc: 0, i0Sq: 0,
+        hMap: { 1: { sq: 0, loss: 0, frSum: 0 }, 3: { sq: 0, loss: 0, frSum: 0 }, 5: { sq: 0, loss: 0, frSum: 0 }, 7: { sq: 0, loss: 0, frSum: 0 } },
+        samples: []
+      };
+    }
+    function makeCoreAcc() {
+      return {
+        deltaB: 0, deltaBMax: 0, bPkMax: 0, pCore: 0, pGse: 0, kiSum: 0, kiCnt: 0,
+        phi1PkMax: 0, phi2PkMax: 0, phiShPkMax: 0, cancelPctSum: 0, cancelCnt: 0,
+        samples: []
+      };
+    }
+    function makeCfAcc() {
+      return { iRmsSq: 0, iLfSq: 0, iHfSq: 0, loss: 0, samples: [] };
+    }
+
+    var cuAccs = { trPriCu: makeCuAcc(), trSecCu: makeCuAcc(), tr2PriCu: makeCuAcc(), tr2SecCu: makeCuAcc(), lrCu: makeCuAcc() };
+    var coreAccs = { trCore: makeCoreAcc(), tr2Core: makeCoreAcc(), lrCore: makeCoreAcc(), trSharedCore: makeCoreAcc(), lrTrSharedCore: makeCoreAcc() };
+    var capAccs = { cdc: makeCfAcc(), cr: makeCfAcc(), cac: makeCfAcc(), busPri: makeCfAcc() };
+    var fltAccs = { lf1: makeCfAcc(), cf1: makeCfAcc(), lf2: makeCfAcc(), cf2: makeCfAcc() };
+    var iRip0SqSum = 0;
+
+    function accCu(acc, cu, bd, theta, vac, takeSample) {
+      if (!cu) return;
+      acc.iRmsSq += cu.iRms * cu.iRms * bd;
+      if (cu.iRms > acc.iRmsMax) acc.iRmsMax = cu.iRms;
+      acc.pCu += cu.pCu;
+      acc.pDc += cu.pDc * bd;
+      acc.i0Sq += (cu.i0 || 0) * (cu.i0 || 0) * bd;
+      if (cu.harmonics) {
+        for (var hi = 0; hi < cu.harmonics.length; hi++) {
+          var hm = cu.harmonics[hi];
+          if (acc.hMap[hm.h]) {
+            acc.hMap[hm.h].sq += hm.ihRms * hm.ihRms * bd;
+            acc.hMap[hm.h].loss += hm.loss * bd;
+            acc.hMap[hm.h].frSum += hm.fr;
+          }
+        }
+      }
+      if (takeSample) {
+        acc.samples.push({ theta: theta, vac: vac, iRms: cu.iRms, frEff: cu.frEff, pDc: cu.pDc * bd, pCu: cu.pCu });
+      }
+    }
+
+    function accCore(acc, info, bd, theta, vac, takeSample) {
+      if (!info) return;
+      acc.deltaB += info.deltaB;
+      if (info.deltaB > acc.deltaBMax) acc.deltaBMax = info.deltaB;
+      if (info.bPk > acc.bPkMax) acc.bPkMax = info.bPk;
+      acc.pCore += info.pCore;
+      acc.pGse += info.pGse * bd;
+      if (info.ki > 0) { acc.kiSum += info.ki; acc.kiCnt++; }
+      if (typeof info.phi1Pk === 'number' && info.phi1Pk > acc.phi1PkMax) acc.phi1PkMax = info.phi1Pk;
+      if (typeof info.phi2Pk === 'number' && info.phi2Pk > acc.phi2PkMax) acc.phi2PkMax = info.phi2Pk;
+      if (typeof info.phiShPk === 'number' && info.phiShPk > acc.phiShPkMax) acc.phiShPkMax = info.phiShPk;
+      if (typeof info.cancelPct === 'number' && isFinite(info.cancelPct)) { acc.cancelPctSum += info.cancelPct; acc.cancelCnt++; }
+      if (takeSample) {
+        acc.samples.push({ theta: theta, vac: vac, deltaB: info.deltaB, bPk: info.bPk, pCore: info.pCore });
+      }
+    }
+
+    function accCf(acc, item, bd, theta, vac, takeSample) {
+      if (!item) return;
+      acc.iRmsSq += item.iRms * item.iRms * bd;
+      acc.iLfSq += (item.iLf || 0) * (item.iLf || 0) * bd;
+      acc.iHfSq += (item.iHf || 0) * (item.iHf || 0) * bd;
+      acc.loss += item.loss;
+      if (takeSample) {
+        acc.samples.push({ theta: theta, vac: vac, iLf: item.iLf || 0, iHf: item.iHf || 0, iRms: item.iRms, loss: item.loss });
+      }
+    }
+
     var sumP = 0, sumLoss = 0, sumIpSq = 0, sumIrSq = 0, sumIdc = 0;
     var sumZvsPri = 0, sumZvsSec = 0, sumBackflowPri = 0, sumBackflowSec = 0;
     var maxIpPk = 0, maxIrPk = 0, maxVcrPk = 0;
@@ -2396,10 +2486,13 @@
 
     for (var i = 0; i < numSteps; i++) {
       var theta = 5 + i * 10;
+      var takeSample = !!SAMPLE_MAP[i];
       var modRef = halfMods[i < 18 ? i : (i - 18)];
       var cyc = solveSwitchingCycle(params, theta, fastN, modRef);
       var loss = computeCycleLosses(cyc, params, true);
       if (i === 8) repLoss = computeCycleLosses(cyc, params, false);
+
+      var bd = (cyc.mod && typeof cyc.mod.burstDuty === 'number') ? clamp(cyc.mod.burstDuty, 0.05, 1.0) : 1.0;
 
       angles[i] = theta;
       vacArr[i] = cyc.mod.vac;
@@ -2410,7 +2503,7 @@
       d1Arr[i] = cyc.mod.d1;
       d2Arr[i] = cyc.mod.d2;
       fsArr[i] = cyc.fsUsed;
-      burstDutyArr[i] = typeof cyc.mod.burstDuty === 'number' ? cyc.mod.burstDuty : 1.0;
+      burstDutyArr[i] = bd;
       pLossArr[i] = loss.totalLoss;
       zvsPriArr[i] = cyc.metrics.priZvsRatio * 100;
       zvsSecArr[i] = cyc.metrics.secZvsRatio * 100;
@@ -2434,11 +2527,77 @@
 
       for (sIdx = 0; sIdx < ALL_SWITCH_NAMES.length; sIdx++) {
         nm = ALL_SWITCH_NAMES[sIdx];
-        var dL = loss.devices[nm], aD = avgDevices[nm];
+        var dL = loss.devices[nm], aD = avgDevices[nm], da = devAcc[nm];
+        var det = dL.detail || {};
+        var z = cyc.zvsInfo[nm];
+
         aD.cond += dL.cond; aD.on += dL.on; aD.off += dL.off; aD.diode += dL.diode; aD.gate += dL.gate; aD.total += dL.total;
-        if (dL.status === 'ZVS') aD.zvsFrac += 1;
-        else if (dL.status === 'HARD' || dL.status === 'PARTIAL_ZVS') aD.hardFrac += 1;
-        else if (dL.status === 'LINE_ON') aD.lineOnFrac += 1;
+        da.iChRmsSq += (det.iChRms || 0) * (det.iChRms || 0) * bd;
+        da.iRmsSq += (z.iRms || 0) * (z.iRms || 0) * bd;
+        if ((z.iPk || 0) > da.iPkMax) da.iPkMax = z.iPk || 0;
+        if ((z.vSw || 0) > da.vSwMax) da.vSwMax = z.vSw || 0;
+        da.iDiodeAvg += (det.iDiodeAvg || 0) * bd;
+        da.iDiodeRmsSq += (det.iDiodeRms || 0) * (det.iDiodeRms || 0) * bd;
+        da.fSwSum += (det.fSwUsed || 0) * (dL.status === 'LINE_ON' ? 1 : bd);
+
+        if (dL.status === 'ZVS') { aD.zvsFrac += 1; da.zvsCnt++; }
+        else if (dL.status === 'PARTIAL_ZVS') { aD.hardFrac += 1; da.pZvsCnt++; }
+        else if (dL.status === 'HARD') { aD.hardFrac += 1; da.hardCnt++; }
+        else if (dL.status === 'LINE_ON') { aD.lineOnFrac += 1; da.lineOnCnt++; }
+        else if (dL.status === 'OFF_IDLE') { da.offIdleCnt++; }
+
+        if (dL.status !== 'LINE_ON' && dL.status !== 'OFF_IDLE') {
+          da.hfCnt++;
+          da.iOnSum += (z.iOn || 0);
+          da.iOffSum += (z.iOff || 0);
+          da.vdsOnSum += (z.vdsAtOn || 0);
+          if ((z.vdsAtOn || 0) > da.vdsOnMax) da.vdsOnMax = z.vdsAtOn || 0;
+          da.qDelSum += (z.qDel || 0);
+          da.qReqSum += (z.qReq || 0);
+          da.eIndSum += (z.eInd || 0);
+          da.eReqSum += (z.eReq || 0);
+          da.eSnubSum += (det.eSnub || 0);
+          da.eLinearSum += (det.eLinear || 0);
+          if (z.rebound) da.reboundCnt++;
+        }
+
+        if (takeSample) {
+          da.samples.push({
+            theta: theta, vac: cyc.mod.vac, vSw: z.vSw || 0,
+            iRms: z.iRms || 0, iOn: z.iOn || 0, iOff: z.iOff || 0,
+            status: dL.status, cond: dL.cond, on: dL.on, off: dL.off,
+            diode: dL.diode, gate: dL.gate, total: dL.total
+          });
+        }
+      }
+
+      if (loss.magDetails) {
+        accCu(cuAccs.trPriCu, loss.magDetails.trPriCu, bd, theta, cyc.mod.vac, takeSample);
+        accCu(cuAccs.trSecCu, loss.magDetails.trSecCu, bd, theta, cyc.mod.vac, takeSample);
+        accCu(cuAccs.tr2PriCu, loss.magDetails.tr2PriCu, bd, theta, cyc.mod.vac, takeSample);
+        accCu(cuAccs.tr2SecCu, loss.magDetails.tr2SecCu, bd, theta, cyc.mod.vac, takeSample);
+        accCu(cuAccs.lrCu, loss.magDetails.lrCu, bd, theta, cyc.mod.vac, takeSample);
+
+        accCore(coreAccs.trCore, loss.magDetails.trCore, bd, theta, cyc.mod.vac, takeSample);
+        accCore(coreAccs.tr2Core, loss.magDetails.tr2Core, bd, theta, cyc.mod.vac, takeSample);
+        accCore(coreAccs.lrCore, loss.magDetails.lrCore, bd, theta, cyc.mod.vac, takeSample);
+        accCore(coreAccs.trSharedCore, loss.magDetails.trSharedCore, bd, theta, cyc.mod.vac, takeSample);
+        accCore(coreAccs.lrTrSharedCore, loss.magDetails.lrTrSharedCore, bd, theta, cyc.mod.vac, takeSample);
+      }
+
+      if (loss.capDetails) {
+        accCf(capAccs.cdc, loss.capDetails.cdc, bd, theta, cyc.mod.vac, takeSample);
+        accCf(capAccs.cr, loss.capDetails.cr, bd, theta, cyc.mod.vac, takeSample);
+        accCf(capAccs.cac, loss.capDetails.cac, bd, theta, cyc.mod.vac, takeSample);
+        accCf(capAccs.busPri, loss.capDetails.busPri, bd, theta, cyc.mod.vac, takeSample);
+      }
+
+      if (loss.filterDetails) {
+        iRip0SqSum += (loss.filterDetails.iRip0 || 0) * (loss.filterDetails.iRip0 || 0) * bd;
+        accCf(fltAccs.lf1, loss.filterDetails.lf1, bd, theta, cyc.mod.vac, takeSample);
+        accCf(fltAccs.cf1, loss.filterDetails.cf1, bd, theta, cyc.mod.vac, takeSample);
+        accCf(fltAccs.lf2, loss.filterDetails.lf2, bd, theta, cyc.mod.vac, takeSample);
+        accCf(fltAccs.cf2, loss.filterDetails.cf2, bd, theta, cyc.mod.vac, takeSample);
       }
 
       var k;
@@ -2459,18 +2618,213 @@
     }
 
     var inv = 1 / numSteps;
+    var zvsSummary = {};
     for (sIdx = 0; sIdx < ALL_SWITCH_NAMES.length; sIdx++) {
       nm = ALL_SWITCH_NAMES[sIdx];
       var devA = avgDevices[nm];
+      var daF = devAcc[nm];
       devA.cond *= inv; devA.on *= inv; devA.off *= inv; devA.diode *= inv; devA.gate *= inv; devA.total *= inv;
       devA.zvsFrac *= inv; devA.hardFrac *= inv; devA.lineOnFrac *= inv;
-      devA.status = devA.lineOnFrac > 0.8 ? 'LINE_ON' : (devA.zvsFrac >= 0.7 ? 'ZVS' : (devA.zvsFrac >= 0.3 ? 'PARTIAL_ZVS' : 'HARD'));
-      if (repLoss && repLoss.devices[nm] && repLoss.devices[nm].detail) {
-        var detCopy = JSON.parse(JSON.stringify(repLoss.devices[nm].detail));
-        detCopy.isLineAvg = true;
-        devA.detail = detCopy;
-      }
+      devA.singleDieLoss = devA.total / (devA.nPar || 1);
+
+      var zvsPct = daF.zvsCnt * inv * 100;
+      var pZvsPct = daF.pZvsCnt * inv * 100;
+      var hardPct = daF.hardCnt * inv * 100;
+      var lineOnPct = daF.lineOnCnt * inv * 100;
+      var offIdlePct = daF.offIdleCnt * inv * 100;
+      devA.status = lineOnPct > 80 ? 'LINE_ON'
+        : (offIdlePct > 80 ? 'OFF_IDLE'
+          : ((daF.hfCnt > 0 ? daF.zvsCnt / daF.hfCnt : 1) >= 0.7 ? 'ZVS'
+            : ((daF.hfCnt > 0 ? (daF.zvsCnt + daF.pZvsCnt) / daF.hfCnt : 1) >= 0.35 ? 'PARTIAL_ZVS' : 'HARD')));
+
+      var iChRmsLine = Math.sqrt(daF.iChRmsSq * inv);
+      var iRmsLine = Math.sqrt(daF.iRmsSq * inv);
+      var iDiodeAvgLine = daF.iDiodeAvg * inv;
+      var iDiodeRmsLine = Math.sqrt(daF.iDiodeRmsSq * inv);
+      var hfDen = Math.max(daF.hfCnt, 1);
+      var iOnAvg = daF.hfCnt > 0 ? daF.iOnSum / hfDen : 0;
+      var iOffAvg = daF.hfCnt > 0 ? daF.iOffSum / hfDen : 0;
+      var vdsOnAvg = daF.hfCnt > 0 ? daF.vdsOnSum / hfDen : 0;
+      var qDelAvg = daF.hfCnt > 0 ? daF.qDelSum / hfDen : 0;
+      var qReqAvg = daF.hfCnt > 0 ? daF.qReqSum / hfDen : 0;
+      var eIndAvg = daF.hfCnt > 0 ? daF.eIndSum / hfDen : 0;
+      var eReqAvg = daF.hfCnt > 0 ? daF.eReqSum / hfDen : 0;
+      var eSnubAvg = daF.hfCnt > 0 ? daF.eSnubSum / hfDen : 0;
+      var eLinearAvg = daF.hfCnt > 0 ? daF.eLinearSum / hfDen : 0;
+      var fSwAvg = daF.fSwSum * inv;
+
+      var baseDet = (repLoss && repLoss.devices[nm] && repLoss.devices[nm].detail)
+        ? JSON.parse(JSON.stringify(repLoss.devices[nm].detail))
+        : {};
+      baseDet.isLineAvg = true;
+      baseDet.numSteps = numSteps;
+      baseDet.nPar = devA.nPar;
+      baseDet.iChRms = iChRmsLine;
+      baseDet.iDieRms = iChRmsLine / (devA.nPar || 1);
+      baseDet.iRmsLine = iRmsLine;
+      baseDet.iPkMax = daF.iPkMax;
+      baseDet.vSw = daF.vSwMax;
+      baseDet.vSwMax = daF.vSwMax;
+      baseDet.iDiodeAvg = iDiodeAvgLine;
+      baseDet.iDiodeRms = iDiodeRmsLine;
+      baseDet.iOn = iOnAvg;
+      baseDet.iOnAvg = iOnAvg;
+      baseDet.iOff = iOffAvg;
+      baseDet.iOffAvg = iOffAvg;
+      baseDet.vdsAtOn = vdsOnAvg;
+      baseDet.vdsAtOnAvg = vdsOnAvg;
+      baseDet.vdsAtOnMax = daF.vdsOnMax;
+      baseDet.qDel = qDelAvg;
+      baseDet.qDelAvg = qDelAvg;
+      baseDet.qReq = qReqAvg;
+      baseDet.qReqAvg = qReqAvg;
+      baseDet.eInd = eIndAvg;
+      baseDet.eIndAvg = eIndAvg;
+      baseDet.eReq = eReqAvg;
+      baseDet.eReqAvg = eReqAvg;
+      baseDet.eSnub = eSnubAvg;
+      baseDet.eLinear = eLinearAvg;
+      baseDet.fSwUsed = fSwAvg;
+      baseDet.zvsPct = zvsPct;
+      baseDet.pZvsPct = pZvsPct;
+      baseDet.hardPct = hardPct;
+      baseDet.lineOnPct = lineOnPct;
+      baseDet.offIdlePct = offIdlePct;
+      baseDet.hfCount = daF.hfCnt;
+      baseDet.reboundCount = daF.reboundCnt;
+      baseDet.rebound = daF.reboundCnt > 0;
+      baseDet.angleSamples = daF.samples;
+      devA.detail = baseDet;
+
+      zvsSummary[nm] = {
+        name: nm,
+        isPri: devA.isPri,
+        nPar: devA.nPar,
+        status: devA.status,
+        vSwMax: daF.vSwMax,
+        iRms: iRmsLine,
+        iPk: daF.iPkMax,
+        iOnAvg: iOnAvg,
+        iOffAvg: iOffAvg,
+        vdsAtOnAvg: vdsOnAvg,
+        vdsAtOnMax: daF.vdsOnMax,
+        qDelAvg: qDelAvg,
+        qReqAvg: qReqAvg,
+        eIndAvg: eIndAvg,
+        eReqAvg: eReqAvg,
+        zvsPct: zvsPct,
+        pZvsPct: pZvsPct,
+        hardPct: hardPct,
+        lineOnPct: lineOnPct,
+        offIdlePct: offIdlePct,
+        hfCount: daF.hfCnt,
+        reboundCount: daF.reboundCnt,
+        rebound: daF.reboundCnt > 0
+      };
     }
+
+    function finalizeCu(repCu, acc) {
+      if (!repCu) return null;
+      var out = JSON.parse(JSON.stringify(repCu));
+      var iRmsLine = Math.sqrt(acc.iRmsSq * inv);
+      var pCuLine = acc.pCu * inv;
+      var pDcLine = iRmsLine * iRmsLine * out.rdc;
+      var frEffLine = pDcLine > 1e-12 ? (pCuLine / pDcLine) : out.frEff;
+      out.isLineAvg = true;
+      out.numSteps = numSteps;
+      out.iRms = iRmsLine;
+      out.iRmsMax = acc.iRmsMax;
+      out.i0 = Math.sqrt(acc.i0Sq * inv);
+      out.pDc = pDcLine;
+      out.pCu = pCuLine;
+      out.frEff = frEffLine;
+      out.racEff = out.rdc * frEffLine;
+      out.harmonics = [1, 3, 5, 7].map(function (h) {
+        var hObj = acc.hMap[h];
+        return {
+          h: h,
+          ihRms: Math.sqrt(hObj.sq * inv),
+          fr: hObj.frSum * inv,
+          loss: hObj.loss * inv
+        };
+      });
+      out.angleSamples = acc.samples;
+      return out;
+    }
+
+    function finalizeCore(repCore, acc) {
+      if (!repCore) return null;
+      var out = JSON.parse(JSON.stringify(repCore));
+      var dBAvg = acc.deltaB * inv;
+      var bPkAvg = 0.5 * dBAvg;
+      out.isLineAvg = true;
+      out.numSteps = numSteps;
+      out.deltaB = dBAvg;
+      out.deltaBMax = acc.deltaBMax;
+      out.bPk = bPkAvg;
+      out.bPkMax = acc.bPkMax;
+      out.satWarn = acc.bPkMax > 0.85 * (out.bsat || 0.40);
+      out.ki = acc.kiCnt > 0 ? (acc.kiSum / acc.kiCnt) : 0;
+      out.pCore = acc.pCore * inv;
+      out.pGse = acc.pGse * inv;
+      if (acc.cancelCnt > 0) {
+        out.phi1PkMax = acc.phi1PkMax;
+        out.phi2PkMax = acc.phi2PkMax;
+        out.phiShPkMax = acc.phiShPkMax;
+        out.cancelPct = acc.cancelPctSum / acc.cancelCnt;
+      }
+      out.angleSamples = acc.samples;
+      return out;
+    }
+
+    function finalizeCf(repItem, acc) {
+      if (!repItem) return null;
+      var out = JSON.parse(JSON.stringify(repItem));
+      out.isLineAvg = true;
+      out.numSteps = numSteps;
+      out.iRms = Math.sqrt(acc.iRmsSq * inv);
+      if (typeof out.iLf === 'number') out.iLf = Math.sqrt(acc.iLfSq * inv);
+      if (typeof out.iHf === 'number') out.iHf = Math.sqrt(acc.iHfSq * inv);
+      out.loss = acc.loss * inv;
+      out.angleSamples = acc.samples;
+      return out;
+    }
+
+    var avgMagDetails = repLoss && repLoss.magDetails ? {
+      isIpos: repLoss.magDetails.isIpos,
+      trSharedActive: repLoss.magDetails.trSharedActive,
+      lrTrSharedActive: repLoss.magDetails.lrTrSharedActive,
+      trCore: finalizeCore(repLoss.magDetails.trCore, coreAccs.trCore),
+      trPriCu: finalizeCu(repLoss.magDetails.trPriCu, cuAccs.trPriCu),
+      trSecCu: finalizeCu(repLoss.magDetails.trSecCu, cuAccs.trSecCu),
+      tr2Core: finalizeCore(repLoss.magDetails.tr2Core, coreAccs.tr2Core),
+      tr2PriCu: finalizeCu(repLoss.magDetails.tr2PriCu, cuAccs.tr2PriCu),
+      tr2SecCu: finalizeCu(repLoss.magDetails.tr2SecCu, cuAccs.tr2SecCu),
+      trSharedCore: finalizeCore(repLoss.magDetails.trSharedCore, coreAccs.trSharedCore),
+      lrCore: finalizeCore(repLoss.magDetails.lrCore, coreAccs.lrCore),
+      lrCu: finalizeCu(repLoss.magDetails.lrCu, cuAccs.lrCu),
+      lrTrSharedCore: finalizeCore(repLoss.magDetails.lrTrSharedCore, coreAccs.lrTrSharedCore)
+    } : null;
+
+    var avgCapDetails = repLoss && repLoss.capDetails ? {
+      cdc: finalizeCf(repLoss.capDetails.cdc, capAccs.cdc),
+      cr: finalizeCf(repLoss.capDetails.cr, capAccs.cr),
+      cac: finalizeCf(repLoss.capDetails.cac, capAccs.cac),
+      busPri: finalizeCf(repLoss.capDetails.busPri, capAccs.busPri)
+    } : null;
+
+    var avgFilterDetails = repLoss && repLoss.filterDetails ? {
+      kHf1: repLoss.filterDetails.kHf1,
+      kHf2: repLoss.filterDetails.kHf2,
+      kGrid: repLoss.filterDetails.kGrid,
+      iRip0: Math.sqrt(iRip0SqSum * inv),
+      fRip: repLoss.filterDetails.fRip,
+      lf1: finalizeCf(repLoss.filterDetails.lf1, fltAccs.lf1),
+      cf1: finalizeCf(repLoss.filterDetails.cf1, fltAccs.cf1),
+      lf2: finalizeCf(repLoss.filterDetails.lf2, fltAccs.lf2),
+      cf2: finalizeCf(repLoss.filterDetails.cf2, fltAccs.cf2)
+    } : null;
+
     for (k in avgPriSum) avgPriSum[k] *= inv;
     for (k in avgSecSum) avgSecSum[k] *= inv;
     for (k in avgPassives) avgPassives[k] *= inv;
@@ -2515,6 +2869,7 @@
         zcActiveAnglesCount: zcActiveAnglesCount,
         anyPowerLimited: anyPowerLimited
       },
+      zvsSummary: zvsSummary,
       avgLoss: {
         devices: avgDevices,
         priSum: avgPriSum,
@@ -2524,12 +2879,14 @@
         lrTrSharedActive: !!(params.mag && params.mag.lrTrSharedCore),
         passives: avgPassives,
         mechanisms: avgMechs,
-        magDetails: repLoss ? repLoss.magDetails : null,
-        capDetails: repLoss ? repLoss.capDetails : null,
-        filterDetails: repLoss ? repLoss.filterDetails : null,
+        magDetails: avgMagDetails,
+        capDetails: avgCapDetails,
+        filterDetails: avgFilterDetails,
+        zvsSummary: zvsSummary,
         totalLoss: avgLoss,
         efficiency: avgEta,
-        isLineAvg: true
+        isLineAvg: true,
+        numSteps: numSteps
       }
     };
   }

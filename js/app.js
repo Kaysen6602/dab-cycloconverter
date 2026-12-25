@@ -37,12 +37,13 @@
     selectedSwitch: 'S1',
     activeWaveTab: 'hf',   // hf | device | line
     activeAnaTab: 'load',  // load | sweep | bode
-    lossMode: 'inst',      // avg | inst
+    lossMode: 'avg',       // always full 360-deg line-cycle integrated average
     playingHf: false,
     playingLf: false,
     lastFrameTs: 0,
     topoHeight: 380,
     hfHoverTau: null,
+    hfLineHoverDeg: null,
     devHoverTau: null,
     lineHoverDeg: null,
     loadHoverIdx: null,
@@ -815,7 +816,8 @@
     $('kpi-eff-sub').textContent = 'P = ' + (lr.avgPower / 1000).toFixed(2) + ' kW · 瞬时 ' + (Math.abs(cyc.metrics.pAvgCycle) / 1000).toFixed(2) + ' kW';
 
     $('kpi-loss').textContent = lr.avgLoss.toFixed(1) + ' W';
-    $('kpi-loss-sub').textContent = '当前瞬时损耗 ' + state.instLoss.totalLoss.toFixed(1) + ' W';
+    var apKpi = line.avgLoss.passives;
+    $('kpi-loss-sub').textContent = 'MOS ' + (line.avgLoss.priSum.total + line.avgLoss.secSum.total).toFixed(1) + 'W · 磁件 ' + apKpi.magTotal.toFixed(1) + 'W · 容滤 ' + (apKpi.capTotal + (apKpi.busPriLoss || 0) + apKpi.filterTotal).toFixed(1) + 'W';
 
     $('kpi-il').textContent = lr.irRms.toFixed(1) + ' A';
     $('kpi-il-sub').textContent = '峰值 ' + lr.irPk.toFixed(1) + ' A · 原边 ip=' + lr.ipRms.toFixed(1) + ' A';
@@ -878,8 +880,8 @@
     $('lbl-tau-readout').textContent = state.tauCursor.toFixed(3) + ' Ts (' + tUs + ' µs)';
     $('rng-tau').value = state.tauCursor;
 
-    // Topology SVG
-    var activeLossData = state.lossMode === 'avg' ? line.avgLoss : state.instLoss;
+    // Topology SVG & Loss data (always full 0..360 line-cycle values)
+    var activeLossData = line.avgLoss;
     Topology.update(cyc, sampleIdx, p, activeLossData, !!animateTick);
 
     // Mode chips
@@ -901,8 +903,8 @@
       if (state.activeAnaTab === 'bode') renderAnaTab();
     }
 
-    // Live copper Rdc & Dowell FR badges in Magnetics sidebar
-    var md = state.instLoss && state.instLoss.magDetails;
+    // Live copper Rdc & Dowell FR badges in Magnetics sidebar (full line-cycle)
+    var md = line.avgLoss && line.avgLoss.magDetails;
     if (md) {
       var fmtB = function (cu) {
         var rM = cu.rdc * 1000;
@@ -1267,6 +1269,14 @@
 
     if (state.activeWaveTab === 'hf') {
       Waveforms.renderHfOscilloscope($('canvas-hf-scope'), cyc, p, state.tauCursor, getHfScopeOptions());
+      Waveforms.renderLinePositionStrip($('canvas-hf-line-pos'), state.lineResult, cyc, p, state.hfLineHoverDeg);
+      if ($('lbl-line-pos-pill')) {
+        var fgP = Math.max(p.fg || 50, 1);
+        var tgMsP = 1000 / fgP;
+        var degP = ((p.useFrozenPoint ? cyc.mod.thetaDeg : p.thetaDeg) % 360 + 360) % 360;
+        var tMsP = (degP / 360) * tgMsP;
+        $('lbl-line-pos-pill').textContent = 'θg=' + degP.toFixed(1) + '° · ' + tMsP.toFixed(2) + '/' + tgMsP.toFixed(1) + 'ms (' + (cyc.mod.vac >= 0 ? '正半周' : '负半周') + ')';
+      }
       Waveforms.renderStateMatrix($('canvas-mos-states'), cyc, state.tauCursor, null);
     } else if (state.activeWaveTab === 'device') {
       Waveforms.renderDeviceInspector($('canvas-dev-inspector'), cyc, p, state.selectedSwitch, state.tauCursor % 1, state.devHoverTau);
@@ -1278,20 +1288,25 @@
 
   function renderInspectorSummary() {
     var box = $('inspector-summary');
-    if (!box || !state.cycle) return;
+    if (!box || !state.cycle || !state.lineResult) return;
     var sw = state.selectedSwitch;
-    var z = state.cycle.zvsInfo[sw];
-    var l = state.instLoss.devices[sw];
-    var zLabel = z.status === 'ZVS' ? 'ZVS 软开通' :
-      (z.status === 'PARTIAL_ZVS' ? '准 ZVS' :
-        (z.status === 'LINE_ON' ? '工频常通' : '硬开通'));
+    var zs = state.lineResult.zvsSummary && state.lineResult.zvsSummary[sw];
+    var z = zs || state.cycle.zvsInfo[sw];
+    var l = state.lineResult.avgLoss.devices[sw];
+    var zLabel = zs
+      ? (zs.lineOnPct > 80 ? ('工频常通 ' + zs.lineOnPct.toFixed(0) + '%')
+        : (zs.status === 'ZVS' ? ('ZVS ' + zs.zvsPct.toFixed(0) + '%')
+          : ('硬开 ' + zs.hardPct.toFixed(0) + '% (ZVS ' + zs.zvsPct.toFixed(0) + '%)')))
+      : (z.status === 'ZVS' ? 'ZVS 软开通' : (z.status === 'PARTIAL_ZVS' ? '准 ZVS' : (z.status === 'LINE_ON' ? '工频常通' : '硬开通')));
+    var iOnTxt = zs ? zs.iOnAvg.toFixed(1) : z.iOn.toFixed(1);
+    var iOffTxt = zs ? zs.iOffAvg.toFixed(1) : z.iOff.toFixed(1);
     box.innerHTML =
       '<div class="mini-stat"><span>当前选中器件</span><strong>' + sw + ' (' + (z.isPri ? '原边' : '副边') + ')</strong></div>' +
-      '<div class="mini-stat"><span>开通特性</span><strong>' + zLabel + '</strong></div>' +
-      '<div class="mini-stat"><span>电流有效值 / 峰值</span><strong>' + z.iRms.toFixed(2) + ' / ' + z.iPk.toFixed(2) + ' A</strong></div>' +
-      '<div class="mini-stat"><span>开通 / 关断电流</span><strong>' + z.iOn.toFixed(1) + ' / ' + z.iOff.toFixed(1) + ' A</strong></div>' +
-      '<div class="mini-stat"><span>体二极管损耗</span><strong>' + l.diode.toFixed(2) + ' W</strong></div>' +
-      '<div class="mini-stat"><span>瞬时总损耗 (θg)</span><strong>' + l.total.toFixed(2) + ' W</strong></div>';
+      '<div class="mini-stat"><span>全周期软开关特性</span><strong>' + zLabel + '</strong></div>' +
+      '<div class="mini-stat"><span>全周期 Irms / 峰值 Ipk</span><strong>' + z.iRms.toFixed(2) + ' / ' + z.iPk.toFixed(2) + ' A</strong></div>' +
+      '<div class="mini-stat"><span>全周期平均 Ion / Ioff</span><strong>' + iOnTxt + ' / ' + iOffTxt + ' A</strong></div>' +
+      '<div class="mini-stat"><span>全周期体二极管损耗</span><strong>' + l.diode.toFixed(2) + ' W</strong></div>' +
+      '<div class="mini-stat"><span>全周期单管总损耗</span><strong>' + l.total.toFixed(2) + ' W</strong></div>';
   }
 
   function selectSwitch(sw) {
@@ -2774,6 +2789,59 @@
       renderAll(false);
     }, Waveforms.HF_PAD);
 
+    // Full Line-Cycle Position Strip directly below HF oscilloscope (scrub & hover)
+    if ($('canvas-hf-line-pos')) {
+      Waveforms.attachScrubber($('canvas-hf-line-pos'), function (frac) {
+        if (state.playingLf) togglePlayLf();
+        var nextDeg = Math.min(Math.max(frac * 360, 0), 359.9);
+        state.params.useFrozenPoint = false;
+        state.params.opPointPreset = 'custom';
+        state.params.thetaDeg = nextDeg;
+        if ($('num-theta')) $('num-theta').value = nextDeg.toFixed(1);
+        if ($('rng-theta')) $('rng-theta').value = nextDeg.toFixed(1);
+        recomputeAngleOnly();
+      }, Waveforms.HF_PAD);
+      (function () {
+        var lpCanvas = $('canvas-hf-line-pos');
+        var lpPane = $('hf-line-pos-pane');
+        var lpTip = $('hf-line-pos-tooltip');
+        if (!lpCanvas || !lpPane || !lpTip) return;
+        function hideLpHover() {
+          lpTip.classList.add('hidden');
+          if (state.hfLineHoverDeg !== null) {
+            state.hfLineHoverDeg = null;
+            if (state.activeWaveTab === 'hf' && state.lineResult) {
+              Waveforms.renderLinePositionStrip(lpCanvas, state.lineResult, state.cycle, state.params, null);
+            }
+          }
+        }
+        lpCanvas.addEventListener('mousemove', function (e) {
+          if (!state.lineResult || state.activeWaveTab !== 'hf') return;
+          var rect = lpCanvas.getBoundingClientRect();
+          var pad = Waveforms.HF_PAD;
+          var plotW = rect.width - pad.left - pad.right;
+          var localX = e.clientX - rect.left;
+          if (plotW <= 10 || localX < pad.left || localX > rect.width - pad.right) {
+            hideLpHover();
+            return;
+          }
+          var hDeg = ((localX - pad.left) / plotW) * 360;
+          state.hfLineHoverDeg = hDeg;
+          Waveforms.renderLinePositionStrip(lpCanvas, state.lineResult, state.cycle, state.params, hDeg);
+          lpTip.innerHTML = Waveforms.formatLineTooltipHtml(state.lineResult, hDeg);
+          lpTip.classList.remove('hidden');
+          var paneRect = lpPane.getBoundingClientRect();
+          var tx = e.clientX - paneRect.left + 14;
+          var ty = e.clientY - paneRect.top - 10;
+          if (tx + 215 > paneRect.width) tx = tx - 230;
+          if (ty + 170 > paneRect.height) ty = paneRect.height - 175;
+          lpTip.style.left = Math.max(8, tx) + 'px';
+          lpTip.style.top = Math.max(4, ty) + 'px';
+        });
+        lpCanvas.addEventListener('mouseleave', hideLpHover);
+      })();
+    }
+
     // Mouse hover crosshair & floating real-time tooltip on HF oscilloscope
     (function () {
       var hfCanvas = $('canvas-hf-scope');
@@ -2949,19 +3017,8 @@
     $('chk-show-im').addEventListener('change', function () { renderWaveTab(); });
     $('chk-show-idc').addEventListener('change', function () { renderWaveTab(); });
 
-    // Loss mode toggle
-    $('loss-mode-avg').addEventListener('click', function () {
-      state.lossMode = 'avg';
-      $('loss-mode-avg').classList.add('active');
-      $('loss-mode-inst').classList.remove('active');
-      renderAll(false);
-    });
-    $('loss-mode-inst').addEventListener('click', function () {
-      state.lossMode = 'inst';
-      $('loss-mode-inst').classList.add('active');
-      $('loss-mode-avg').classList.remove('active');
-      renderAll(false);
-    });
+    // Full line-cycle loss mode is always active (0..360 deg integrated average)
+    state.lossMode = 'avg';
 
     // Separated Expandable Loss Tables & Jump Controls
     function bindLossTableExpand(tbodyId) {
