@@ -173,8 +173,13 @@
     var mag = params.mag || {};
     var priEff = getEffectiveDevice(params.priDev, params.priNpar);
     var secEff = getEffectiveDevice(params.secDev, params.secNpar);
+    var isIpos = params.trConfig === 'ipos';
+    var rTrp1 = mag.rTrp || 0.022;
+    var rTrp2 = mag.rTrp2 || rTrp1;
+    var rTrpEq = isIpos ? (rTrp1 * rTrp2) / Math.max(rTrp1 + rTrp2, 1e-6) : rTrp1;
+    var rTrsEq = isIpos ? ((mag.rTrs || 0.015) + (mag.rTrs2 || 0.010)) : (mag.rTrs || 0.015);
     var rMosRef = (2 * priEff.rds25Eff + (mag.rBusPri || 0.0005)) / (n * n) + 4 * secEff.rds25Eff;
-    var rEq = (mag.rLr || 0.02) + (mag.esrCr || 0.012) + (mag.rTrs || 0.015) + (mag.rTrp || 0.022) / (n * n) + rMosRef * 0.5;
+    var rEq = (mag.rLr || 0.02) + (mag.esrCr || 0.012) + rTrsEq + rTrpEq / (n * n) + rMosRef * 0.5;
     var rDamp = Math.max(rEq, 0.04); // guarantee invertible (I - Phi) even right at fr
     var w0 = 1 / Math.sqrt(lr * cr);
     var fr = w0 / (2 * Math.PI);
@@ -610,10 +615,18 @@
     var ipArr = new Float64Array(N);   // Primary bridge current = ir/n + imp
     var impArr = new Float64Array(N);  // Primary-referred magnetizing current
     var imsArr = new Float64Array(N);  // Secondary-referred magnetizing current = n * imp
-    var itrpArr = new Float64Array(N); // Transformer primary winding current
-    var itrsArr = new Float64Array(N); // Transformer secondary winding current
+    var itrpArr = new Float64Array(N);  // Transformer total primary winding current
+    var itrsArr = new Float64Array(N);  // Transformer secondary winding current
+    var itrp1Arr = new Float64Array(N); // T1 primary winding current (IPOS parallel share)
+    var itrp2Arr = new Float64Array(N); // T2 primary winding current (IPOS parallel share)
+    var itrs1Arr = new Float64Array(N); // T1 secondary winding current
+    var itrs2Arr = new Float64Array(N); // T2 secondary winding current
     var idcArr = new Float64Array(N);
     var icycArr = new Float64Array(N);
+    var isIpos = params.trConfig === 'ipos';
+    var magCfg = params.mag || {};
+    var w1 = isIpos ? clamp(typeof magCfg.tr1RatioShare === 'number' ? magCfg.tr1RatioShare : 0.5, 0.2, 0.8) : 1.0;
+    var w2 = isIpos ? (1 - w1) : 0.0;
 
     var segs = new Array(N);
     for (j = 0; j < N; j++) segs[j] = { dt: dt, u: 0 };
@@ -738,6 +751,10 @@
           itrpArr[j] = ipArr[j];
           itrsArr[j] = irArr[j] + imsArr[j];
         }
+        itrp1Arr[j] = itrpArr[j] * w1;
+        itrp2Arr[j] = itrpArr[j] * w2;
+        itrs1Arr[j] = itrsArr[j];
+        itrs2Arr[j] = isIpos ? itrsArr[j] : 0;
       }
     }
 
@@ -1077,6 +1094,8 @@
       tank: tc,
       lmPri: lmPri,
       lmSec: lmSec,
+      isIpos: isIpos,
+      tr1RatioShare: w1,
       mod: mod,
       tau: tauArr,
       va: vaArr,
@@ -1092,6 +1111,10 @@
       ims: imsArr,
       itrp: itrpArr,
       itrs: itrsArr,
+      itrp1: itrp1Arr,
+      itrp2: itrp2Arr,
+      itrs1: itrs1Arr,
+      itrs2: itrs2Arr,
       // Aliases for compatibility
       il: ipArr,
       is: irArr,
@@ -1379,6 +1402,27 @@
 
   // Exact iGSE core loss from switching-cycle flux density waveform
   function computeIgseCoreLoss(dBdtArr, deltaB, ae, ve, le, turns, kStein, alpha, beta, fs, bsat, matLabel) {
+    var bsatUsed = Math.max(bsat || 0.40, 0.1);
+    if (!isFinite(deltaB) || deltaB <= 1e-7 || ve <= 1e-12) {
+      return {
+        ae: ae,
+        ve: Math.max(ve, 0),
+        le: le,
+        turns: turns,
+        steinK: kStein,
+        steinAlpha: alpha,
+        steinBeta: beta,
+        bsat: bsatUsed,
+        matLabel: matLabel || '',
+        ki: 0,
+        deltaB: 0,
+        bPk: 0,
+        pvWm3: 0,
+        pCore: 0,
+        pGse: 0,
+        satWarn: false
+      };
+    }
     var N = dBdtArr.length;
     // 64-point quadrature for I_alpha = (1/2pi) * integral |cos(theta)|^alpha dtheta
     var I_alpha = 0;
@@ -1403,7 +1447,6 @@
     var bPk = 0.5 * deltaB;
     var fKhz = fs / 1000;
     var pGse = ve * 1000 * kStein * Math.pow(fKhz, alpha) * Math.pow(Math.max(bPk, 1e-5), beta);
-    var bsatUsed = Math.max(bsat || 0.40, 0.1);
 
     return {
       ae: ae,
@@ -1655,9 +1698,14 @@
     var dftH = fastMode ? 5 : 15;
     var tTrTemp = (isCoupled && typeof params.tTr === 'number') ? params.tTr : (mag.trpTcu || 95);
     var tLrTemp = (isCoupled && typeof params.tLr === 'number') ? params.tLr : (mag.lrTcu || 90);
+    var isIpos = !!cycle.isIpos || params.trConfig === 'ipos';
+    var useTrShared = isIpos && !!mag.trSharedCore;
+    var useLrTrShared = !!mag.lrTrSharedCore;
 
-    // 1. Transformer Tr winding copper (waveform DFT + Dowell AC factor) & core loss (waveform iGSE)
-    var trpCu = computeWindingCopper(cycle.itrp, {
+    // 1. Transformer T1 (or single Tr) winding copper & flux-rate waveform
+    var itrp1Wave = (isIpos && cycle.itrp1) ? cycle.itrp1 : cycle.itrp;
+    var itrs1Wave = (isIpos && cycle.itrs1) ? cycle.itrs1 : cycle.itrs;
+    var trpCu = computeWindingCopper(itrp1Wave, {
       wireType: mag.trpWireType || 'flat',
       scu: mag.trpScu || 14.0,
       lcu: mag.trpLcu || 0.36,
@@ -1666,7 +1714,7 @@
       layers: mag.trpLayers || 2
     }, fs, dftH);
 
-    var trsCu = computeWindingCopper(cycle.itrs, {
+    var trsCu = computeWindingCopper(itrs1Wave, {
       wireType: mag.trsWireType || 'litz',
       scu: mag.trsScu || 2.5,
       lcu: mag.trsLcu || 2.40,
@@ -1675,29 +1723,139 @@
       layers: mag.trsLayers || 3
     }, fs, dftH);
 
+    // Optional T2 winding copper in IPOS mode
+    var tr2pCu = null, tr2sCu = null;
+    if (isIpos) {
+      var itrp2Wave = cycle.itrp2 || cycle.itrp;
+      var itrs2Wave = cycle.itrs2 || cycle.itrs;
+      tr2pCu = computeWindingCopper(itrp2Wave, {
+        wireType: mag.tr2pWireType || 'flat',
+        scu: mag.tr2pScu || 14.0,
+        lcu: mag.tr2pLcu || 0.36,
+        tcu: isCoupled ? tTrTemp : (mag.tr2pTcu || 95),
+        dim: mag.tr2pDim || 0.25,
+        layers: mag.tr2pLayers || 2
+      }, fs, dftH);
+      tr2sCu = computeWindingCopper(itrs2Wave, {
+        wireType: mag.tr2sWireType || 'litz',
+        scu: mag.tr2sScu || 2.5,
+        lcu: mag.tr2sLcu || 1.25,
+        tcu: isCoupled ? tTrTemp : (mag.tr2sTcu || 95),
+        dim: mag.tr2sDim || 0.10,
+        layers: mag.tr2sLayers || 2
+      }, fs, dftH);
+    }
+
+    // Core geometry & non-overlapping volume allocation (independent legs vs shared legs)
     var npTr = Math.max(mag.np || 3, 1);
     var aeTr = Math.max(mag.aeTr || 3.5e-4, 1e-8);
-    var veTr = Math.max(mag.veTr || 4.2e-5, 1e-9);
+    var veTr1Full = Math.max(mag.veTr || 4.2e-5, 1e-9);
     var leTr = Math.max(mag.leTr || 0.120, 1e-4);
+
+    var npTr2 = Math.max(mag.np2 || 3, 1);
+    var aeTr2 = Math.max(mag.aeTr2 || 3.5e-4, 1e-8);
+    var veTr2Full = Math.max(mag.veTr2 || 4.2e-5, 1e-9);
+    var leTr2 = Math.max(mag.leTr2 || 0.120, 1e-4);
+
+    var nLr = Math.max(mag.nLr || 12, 1);
+    var aeLr = Math.max(mag.aeLr || 2.2e-4, 1e-8);
+    var veLrFull = Math.max(mag.veLr || 2.4e-5, 1e-9);
+    var leLr = Math.max(mag.leLr || 0.109, 1e-4);
+
+    var veTrShReq = useTrShared ? Math.max(mag.trShareVe || 1.6e-5, 1e-9) : 0;
+    var veLrTrShReq = useLrTrShared ? Math.max(mag.lrTrShareVe || 1.4e-5, 1e-9) : 0;
+
+    var veTrSh1 = useTrShared ? Math.min(0.5 * veTrShReq, 0.85 * veTr1Full) : 0;
+    var veTrSh2 = useTrShared ? Math.min(0.5 * veTrShReq, 0.85 * veTr2Full) : 0;
+    var veTrSh = veTrSh1 + veTrSh2;
+    var ve1After = Math.max(veTr1Full - veTrSh1, 0);
+    var ve2Ind = isIpos ? Math.max(veTr2Full - veTrSh2, 0) : 0;
+
+    var veLrShA = useLrTrShared ? Math.min(0.5 * veLrTrShReq, 0.85 * ve1After) : 0;
+    var veLrShB = useLrTrShared ? Math.min(0.5 * veLrTrShReq, 0.85 * veLrFull) : 0;
+    var veLrTrSh = veLrShA + veLrShB;
+    var ve1Ind = Math.max(ve1After - veLrShA, 0);
+    var veLrInd = Math.max(veLrFull - veLrShB, 0);
 
     var vabAvg = 0;
     for (j = 0; j < N; j++) vabAvg += cycle.vab[j];
     vabAvg /= N;
+    var dPhi1 = new Float64Array(N);
+    var dPhi2 = new Float64Array(N);
     var dBdtTr = new Float64Array(N);
-    var bTr = 0, bTrMin = 0, bTrMax = 0;
+    var dBdtTr2 = new Float64Array(N);
+    var phi1 = 0, phi1Min = 0, phi1Max = 0;
+    var phi2 = 0, phi2Min = 0, phi2Max = 0;
     for (j = 0; j < N; j++) {
-      var rateTr = (cycle.vab[j] - vabAvg) / (npTr * aeTr);
-      dBdtTr[j] = rateTr;
-      bTr += rateTr * cycle.dt;
-      if (bTr < bTrMin) bTrMin = bTr;
-      if (bTr > bTrMax) bTrMax = bTr;
+      var vNet = cycle.vab[j] - vabAvg;
+      var dp1 = vNet / npTr;
+      var dp2 = vNet / npTr2;
+      dPhi1[j] = dp1;
+      dPhi2[j] = dp2;
+      dBdtTr[j] = dp1 / aeTr;
+      dBdtTr2[j] = dp2 / aeTr2;
+      phi1 += dp1 * cycle.dt;
+      phi2 += dp2 * cycle.dt;
+      if (phi1 < phi1Min) phi1Min = phi1;
+      if (phi1 > phi1Max) phi1Max = phi1;
+      if (phi2 < phi2Min) phi2Min = phi2;
+      if (phi2 > phi2Max) phi2Max = phi2;
     }
-    var deltaBTr = Math.max(bTrMax - bTrMin, 1e-6);
+    var dPhi1PkPk = Math.max(phi1Max - phi1Min, 0);
+    var dPhi2PkPk = Math.max(phi2Max - phi2Min, 0);
+    var deltaBTr = Math.max(dPhi1PkPk / aeTr, 1e-6);
     var trMatLabel = ((mag.trCoreVendor || '东磁') + ' ' + (mag.trCoreGrade || 'DMR95')).trim();
-    var trCoreInfo = computeIgseCoreLoss(dBdtTr, deltaBTr, aeTr, veTr, leTr, npTr, mag.steinK || 24.5, mag.steinAlpha || 1.42, mag.steinBeta || 2.68, fs, mag.trBsat || 0.41, trMatLabel);
+    var trCoreInfo = computeIgseCoreLoss(dBdtTr, deltaBTr, aeTr, ve1Ind, leTr, npTr, mag.steinK || 24.5, mag.steinAlpha || 1.42, mag.steinBeta || 2.68, fs, mag.trBsat || 0.41, trMatLabel);
+    var fTrT = 1.0;
     if (isCoupled && (mag.trCoreCat || 'ferrite') === 'ferrite') {
-      var fTrT = clamp(1 + 0.00012 * Math.pow(tTrTemp - 90, 2), 0.90, 1.35);
+      fTrT = clamp(1 + 0.00012 * Math.pow(tTrTemp - 90, 2), 0.90, 1.35);
       trCoreInfo.pCore *= fTrT;
+    }
+    trCoreInfo.veFull = veTr1Full;
+    trCoreInfo.veInd = ve1Ind;
+    trCoreInfo.phiPk = 0.5 * dPhi1PkPk;
+
+    var tr2CoreInfo = null;
+    if (isIpos) {
+      var deltaBTr2 = Math.max(dPhi2PkPk / aeTr2, 1e-6);
+      var tr2MatLabel = ((mag.tr2CoreVendor || '东磁') + ' ' + (mag.tr2CoreGrade || 'DMR95')).trim();
+      tr2CoreInfo = computeIgseCoreLoss(dBdtTr2, deltaBTr2, aeTr2, ve2Ind, leTr2, npTr2, mag.steinK2 || 24.5, mag.steinAlpha2 || 1.42, mag.steinBeta2 || 2.68, fs, mag.tr2Bsat || 0.41, tr2MatLabel);
+      if (isCoupled && (mag.tr2CoreCat || 'ferrite') === 'ferrite') {
+        var fTr2T = clamp(1 + 0.00012 * Math.pow(tTrTemp - 90, 2), 0.90, 1.35);
+        tr2CoreInfo.pCore *= fTr2T;
+      }
+      tr2CoreInfo.veFull = veTr2Full;
+      tr2CoreInfo.veInd = ve2Ind;
+      tr2CoreInfo.phiPk = 0.5 * dPhi2PkPk;
+    }
+
+    // Shared Core ①: T1 + T2 flux superposition
+    var trSharedCoreInfo = null;
+    if (useTrShared) {
+      var aeTrSh = Math.max(mag.trShareAe || 3.5e-4, 1e-8);
+      var polTrStr = mag.trSharePol === 'additive' ? 'additive' : 'subtractive';
+      var polTr = polTrStr === 'additive' ? 1 : -1;
+      var dBdtShTr = new Float64Array(N);
+      var bShTr = 0, bShTrMin = 0, bShTrMax = 0;
+      for (j = 0; j < N; j++) {
+        var rateShTr = (dPhi1[j] + polTr * dPhi2[j]) / aeTrSh;
+        dBdtShTr[j] = rateShTr;
+        bShTr += rateShTr * cycle.dt;
+        if (bShTr < bShTrMin) bShTrMin = bShTr;
+        if (bShTr > bShTrMax) bShTrMax = bShTr;
+      }
+      var deltaBShTr = Math.max(bShTrMax - bShTrMin, 0);
+      var dPhiShTrPkPk = deltaBShTr * aeTrSh;
+      trSharedCoreInfo = computeIgseCoreLoss(dBdtShTr, deltaBShTr, aeTrSh, veTrSh, leTr, npTr, mag.steinK || 24.5, mag.steinAlpha || 1.42, mag.steinBeta || 2.68, fs, mag.trBsat || 0.41, trMatLabel + ' (共用)');
+      trSharedCoreInfo.pCore *= fTrT;
+      trSharedCoreInfo.pol = polTrStr;
+      trSharedCoreInfo.phi1Pk = 0.5 * dPhi1PkPk;
+      trSharedCoreInfo.phi2Pk = 0.5 * dPhi2PkPk;
+      trSharedCoreInfo.phiShPk = 0.5 * dPhiShTrPkPk;
+      trSharedCoreInfo.cancelPct = (1 - dPhiShTrPkPk / Math.max(dPhi1PkPk + dPhi2PkPk, 1e-12)) * 100;
+      trSharedCoreInfo.veFromA = veTrSh1;
+      trSharedCoreInfo.veFromB = veTrSh2;
+      trSharedCoreInfo.veReq = veTrShReq;
     }
 
     // 2. Resonant Inductor Lr winding copper & iGSE core loss from ir(t)
@@ -1710,12 +1868,8 @@
       layers: mag.lrLayers || 2
     }, fs, dftH);
 
-    var nLr = Math.max(mag.nLr || 12, 1);
-    var aeLr = Math.max(mag.aeLr || 2.2e-4, 1e-8);
-    var veLr = Math.max(mag.veLr || 2.4e-5, 1e-9);
-    var leLr = Math.max(mag.leLr || 0.109, 1e-4);
-
     var irMin = 1e9, irMax = -1e9;
+    var dPhiLr = new Float64Array(N);
     var dBdtLr = new Float64Array(N);
     var twoDt = 2 * cycle.dt;
     for (j = 0; j < N; j++) {
@@ -1725,11 +1879,46 @@
       var irNext = cycle.ir[(j + 1) % N];
       var irPrev = cycle.ir[(j - 1 + N) % N];
       var diDt = (irNext - irPrev) / twoDt;
-      dBdtLr[j] = (params.lr * diDt) / (nLr * aeLr);
+      var dpLr = (params.lr * diDt) / nLr;
+      dPhiLr[j] = dpLr;
+      dBdtLr[j] = dpLr / aeLr;
     }
-    var deltaBLr = Math.max((params.lr * (irMax - irMin)) / (nLr * aeLr), 1e-6);
+    var dPhiLrPkPk = Math.max((params.lr * (irMax - irMin)) / nLr, 0);
+    var deltaBLr = Math.max(dPhiLrPkPk / aeLr, 1e-6);
     var lrMatLabel = ((mag.lrCoreVendor || '铂科') + ' ' + (mag.lrCoreGrade || 'NPV')).trim();
-    var lrCoreInfo = computeIgseCoreLoss(dBdtLr, deltaBLr, aeLr, veLr, leLr, nLr, mag.lrSteinK || 64.0, mag.lrSteinAlpha || 1.42, mag.lrSteinBeta || 2.15, fs, mag.lrBsat || 1.25, lrMatLabel);
+    var lrCoreInfo = computeIgseCoreLoss(dBdtLr, deltaBLr, aeLr, veLrInd, leLr, nLr, mag.lrSteinK || 64.0, mag.lrSteinAlpha || 1.42, mag.lrSteinBeta || 2.15, fs, mag.lrBsat || 1.25, lrMatLabel);
+    lrCoreInfo.veFull = veLrFull;
+    lrCoreInfo.veInd = veLrInd;
+    lrCoreInfo.phiPk = 0.5 * dPhiLrPkPk;
+
+    // Shared Core ②: Lr + Tr(T1) flux superposition
+    var lrTrSharedCoreInfo = null;
+    if (useLrTrShared) {
+      var aeLrTrSh = Math.max(mag.lrTrShareAe || 3.0e-4, 1e-8);
+      var polLrStr = mag.lrTrSharePol === 'additive' ? 'additive' : 'subtractive';
+      var polLr = polLrStr === 'additive' ? 1 : -1;
+      var dBdtShLr = new Float64Array(N);
+      var bShLr = 0, bShLrMin = 0, bShLrMax = 0;
+      for (j = 0; j < N; j++) {
+        var rateShLr = (dPhi1[j] + polLr * dPhiLr[j]) / aeLrTrSh;
+        dBdtShLr[j] = rateShLr;
+        bShLr += rateShLr * cycle.dt;
+        if (bShLr < bShLrMin) bShLrMin = bShLr;
+        if (bShLr > bShLrMax) bShLrMax = bShLr;
+      }
+      var deltaBShLr = Math.max(bShLrMax - bShLrMin, 0);
+      var dPhiShLrPkPk = deltaBShLr * aeLrTrSh;
+      lrTrSharedCoreInfo = computeIgseCoreLoss(dBdtShLr, deltaBShLr, aeLrTrSh, veLrTrSh, leTr, npTr, mag.steinK || 24.5, mag.steinAlpha || 1.42, mag.steinBeta || 2.68, fs, mag.trBsat || 0.41, trMatLabel + ' (集成)');
+      lrTrSharedCoreInfo.pCore *= fTrT;
+      lrTrSharedCoreInfo.pol = polLrStr;
+      lrTrSharedCoreInfo.phi1Pk = 0.5 * dPhi1PkPk;
+      lrTrSharedCoreInfo.phi2Pk = 0.5 * dPhiLrPkPk;
+      lrTrSharedCoreInfo.phiShPk = 0.5 * dPhiShLrPkPk;
+      lrTrSharedCoreInfo.cancelPct = (1 - dPhiShLrPkPk / Math.max(dPhi1PkPk + dPhiLrPkPk, 1e-12)) * 100;
+      lrTrSharedCoreInfo.veFromA = veLrShA;
+      lrTrSharedCoreInfo.veFromB = veLrShB;
+      lrTrSharedCoreInfo.veReq = veLrTrShReq;
+    }
 
     // 3. Capacitors (Cdc, Cr, Cac), 40V Bus Stray Resistance (Rbus) & 2-Stage Output LC Filter (Lf1, Cf1, Lf2, Cf2)
     var cfData = computeCapacitorAndFilterLosses(cycle, params);
@@ -1754,6 +1943,11 @@
       trpCu.pCu *= burstDuty;
       trsCu.pCu *= burstDuty;
       trCoreInfo.pCore *= burstDuty;
+      if (tr2pCu) tr2pCu.pCu *= burstDuty;
+      if (tr2sCu) tr2sCu.pCu *= burstDuty;
+      if (tr2CoreInfo) tr2CoreInfo.pCore *= burstDuty;
+      if (trSharedCoreInfo) trSharedCoreInfo.pCore *= burstDuty;
+      if (lrTrSharedCoreInfo) lrTrSharedCoreInfo.pCore *= burstDuty;
       lrCu.pCu *= burstDuty;
       lrCoreInfo.pCore *= burstDuty;
       cfData.cdc.loss *= burstDuty;
@@ -1766,8 +1960,21 @@
       cfData.cf2.loss *= burstDuty;
     }
 
-    var trCopper = trpCu.pCu + trsCu.pCu;
-    var trCore = trCoreInfo.pCore;
+    var tr1CopperPri = trpCu.pCu;
+    var tr1CopperSec = trsCu.pCu;
+    var tr1Copper = tr1CopperPri + tr1CopperSec;
+    var tr1Core = trCoreInfo.pCore;
+    var tr2CopperPri = tr2pCu ? tr2pCu.pCu : 0;
+    var tr2CopperSec = tr2sCu ? tr2sCu.pCu : 0;
+    var tr2Copper = tr2CopperPri + tr2CopperSec;
+    var tr2Core = tr2CoreInfo ? tr2CoreInfo.pCore : 0;
+    var trSharedCore = trSharedCoreInfo ? trSharedCoreInfo.pCore : 0;
+    var lrTrSharedCore = lrTrSharedCoreInfo ? lrTrSharedCoreInfo.pCore : 0;
+
+    var trCopperPri = tr1CopperPri + tr2CopperPri;
+    var trCopperSec = tr1CopperSec + tr2CopperSec;
+    var trCopper = tr1Copper + tr2Copper;
+    var trCore = tr1Core + tr2Core + trSharedCore + lrTrSharedCore;
     var trTotal = trCopper + trCore;
     var lrCopper = lrCu.pCu;
     var lrCore = lrCoreInfo.pCore;
@@ -1786,9 +1993,22 @@
       devices: devices,
       priSum: priSum,
       secSum: secSum,
+      isIpos: isIpos,
+      trSharedActive: useTrShared,
+      lrTrSharedActive: useLrTrShared,
       passives: {
-        trCopperPri: trpCu.pCu,
-        trCopperSec: trsCu.pCu,
+        tr1CopperPri: tr1CopperPri,
+        tr1CopperSec: tr1CopperSec,
+        tr1Copper: tr1Copper,
+        tr1Core: tr1Core,
+        tr2CopperPri: tr2CopperPri,
+        tr2CopperSec: tr2CopperSec,
+        tr2Copper: tr2Copper,
+        tr2Core: tr2Core,
+        trSharedCore: trSharedCore,
+        lrTrSharedCore: lrTrSharedCore,
+        trCopperPri: trCopperPri,
+        trCopperSec: trCopperSec,
         trCopper: trCopper,
         trCore: trCore,
         trTotal: trTotal,
@@ -1821,11 +2041,19 @@
         gateLoss: priSum.gate + secSum.gate
       },
       magDetails: {
+        isIpos: isIpos,
+        trSharedActive: useTrShared,
+        lrTrSharedActive: useLrTrShared,
         trCore: trCoreInfo,
         trPriCu: trpCu,
         trSecCu: trsCu,
+        tr2Core: tr2CoreInfo,
+        tr2PriCu: tr2pCu,
+        tr2SecCu: tr2sCu,
+        trSharedCore: trSharedCoreInfo,
         lrCore: lrCoreInfo,
-        lrCu: lrCu
+        lrCu: lrCu,
+        lrTrSharedCore: lrTrSharedCoreInfo
       },
       capDetails: {
         cdc: cfData.cdc,
@@ -2094,6 +2322,9 @@
     var avgPriSum = { cond: 0, on: 0, off: 0, diode: 0, gate: 0, total: 0 };
     var avgSecSum = { cond: 0, on: 0, off: 0, diode: 0, gate: 0, total: 0 };
     var avgPassives = {
+      tr1CopperPri: 0, tr1CopperSec: 0, tr1Copper: 0, tr1Core: 0,
+      tr2CopperPri: 0, tr2CopperSec: 0, tr2Copper: 0, tr2Core: 0,
+      trSharedCore: 0, lrTrSharedCore: 0,
       trCopperPri: 0, trCopperSec: 0, trCopper: 0, trCore: 0, trTotal: 0,
       lrCopper: 0, lrCore: 0, lrTotal: 0, magTotal: 0,
       cdcEsr: 0, crEsr: 0, cacEsr: 0, busPriLoss: 0, capTotal: 0,
@@ -2239,6 +2470,9 @@
         devices: avgDevices,
         priSum: avgPriSum,
         secSum: avgSecSum,
+        isIpos: params.trConfig === 'ipos',
+        trSharedActive: params.trConfig === 'ipos' && !!(params.mag && params.mag.trSharedCore),
+        lrTrSharedActive: !!(params.mag && params.mag.lrTrSharedCore),
         passives: avgPassives,
         mechanisms: avgMechs,
         magDetails: repLoss ? repLoss.magDetails : null,

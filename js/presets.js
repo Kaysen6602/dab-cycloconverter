@@ -478,6 +478,43 @@
     trsDim: 0.10,     // mm strand dia
     trsLayers: 3,
     rTrs: 0.018,
+    // IPOS Dual-Transformer Config (T1+T2) & Shared Magnetic Cores
+    tr1RatioShare: 0.50,     // T1 share of total turns ratio 1/n (0.2..0.8)
+    tr2CoreCat: 'ferrite',
+    tr2CoreVendor: '东磁',
+    tr2CoreGrade: 'DMR95',
+    tr2Bsat: 0.41,
+    np2: 3,
+    aeTr2: 3.5e-4,           // m^2 (350 mm^2)
+    veTr2: 4.2e-5,           // m^3 (42000 mm^3)
+    leTr2: 0.120,            // m (120 mm)
+    steinK2: 24.5,
+    steinAlpha2: 1.42,
+    steinBeta2: 2.68,
+    tr2pWireType: 'flat',
+    tr2pScu: 14.0,
+    tr2pLcu: 0.36,
+    tr2pTcu: 95,
+    tr2pDim: 0.25,
+    tr2pLayers: 2,
+    rTrp2: 0.0008,
+    tr2sWireType: 'litz',
+    tr2sScu: 2.5,
+    tr2sLcu: 1.25,
+    tr2sTcu: 95,
+    tr2sDim: 0.10,
+    tr2sLayers: 2,
+    rTrs2: 0.010,
+    // Shared Core ①: T1 & T2 magnetic integration
+    trSharedCore: false,
+    trSharePol: 'subtractive', // subtractive | additive
+    trShareAe: 3.5e-4,         // m^2
+    trShareVe: 1.6e-5,         // m^3
+    // Shared Core ②: Lr & Tr magnetic integration
+    lrTrSharedCore: false,
+    lrTrSharePol: 'subtractive', // subtractive | additive
+    lrTrShareAe: 3.0e-4,         // m^2
+    lrTrShareVe: 1.4e-5,         // m^3
     // Secondary Resonant Inductor Lr (Default: Powder Core 铂科 NPV)
     lrCoreCat: 'powder',
     lrCoreVendor: '铂科',
@@ -530,6 +567,7 @@
     opPointPreset: 'pos_rated', // pos_rated | neg_rated | light_load | custom
     phiDeg: 0,               // deg power factor angle
     fs: 100e3,               // Hz
+    trConfig: 'single',      // single | ipos (Primary Parallel / Secondary Series)
     n: 1 / 7,                // Np / Ns = 1 : 7
     lr: 30e-6,               // H (secondary-side resonant inductor)
     cr: 1 / (Math.pow(2 * Math.PI * 80e3, 2) * 30e-6), // 131.93 nF -> fr = 80.0 kHz
@@ -582,7 +620,7 @@
         dir: 1, vdc: 40, vacRms: 230, fg: 50, pOut: 3680,
         useFrozenPoint: true, vacInst: 230 * Math.SQRT2, pInst: 3680, opPointPreset: 'pos_rated',
         phiDeg: 0,
-        fs: 100e3, fsMin: 82e3, fsMax: 300e3, n: 1 / 7,
+        fs: 100e3, fsMin: 82e3, fsMax: 300e3, trConfig: 'single', n: 1 / 7,
         lr: 30e-6, cr: 1 / (Math.pow(2 * Math.PI * 80e3, 2) * 30e-6),
         lm: 1e-3 / 49, td: 150e-9,
         modMode: 'SPS', optMode: 'sps_track', allowVarFs: false, ctrlMode: 'auto', autoOptInner: true,

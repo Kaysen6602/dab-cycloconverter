@@ -139,6 +139,20 @@
           </div>
 
           <div class="param-row">
+            <div class="ipos-slider-box">
+              <div class="ipos-slider-head">
+                <span class="param-label">变压器结构 (滑动切换)</span>
+                <span class="mag-live-badge" id="lbl-tr-config-state">单变压器</span>
+              </div>
+              <div class="ipos-slider-track-row">
+                <span class="ipos-end-lbl active" id="lbl-tr-cfg-single">单变压器 Tr</span>
+                <input class="param-slider ipos-range" id="rng-tr-config" type="range" min="0" max="1" step="1" value="0">
+                <span class="ipos-end-lbl" id="lbl-tr-cfg-ipos">原并副串 IPOS (T1+T2)</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="param-row">
             <div class="param-label-line">
               <span class="param-label">变压器变比 n (Np/Ns) <span class="deg-badge" id="lbl-n-ratio">(1:7.00)</span></span>
               <div class="param-input-wrap">
@@ -512,7 +526,61 @@
       <!-- Tab 3: Magnetics (Core & Copper) + Output Cac & 2-Stage LC Filter -->
       <div class="sidebar-scroll hidden" id="side-pane-magnetics">
         <div class="param-group">
-          <div class="param-group-title">高频变压器 Tr (磁芯与绕组)</div>
+          <div class="param-group-title">变压器结构与磁集成配置</div>
+          <div class="ipos-slider-box">
+            <div class="ipos-slider-head">
+              <span class="param-label">原边并联 / 副边串联 (IPOS)</span>
+              <span class="mag-live-badge" id="lbl-tr-config-state-mag">单变压器</span>
+            </div>
+            <div class="ipos-slider-track-row">
+              <span class="ipos-end-lbl active" id="lbl-tr-cfg-single-mag">单 Tr</span>
+              <input class="param-slider ipos-range" id="rng-tr-config-mag" type="range" min="0" max="1" step="1" value="0">
+              <span class="ipos-end-lbl" id="lbl-tr-cfg-ipos-mag">原并副串 T1+T2</span>
+            </div>
+          </div>
+          <div class="mag-int-box">
+            <div class="mag-sub-title">磁芯共用 / 磁集成选项 (共用柱按磁通矢量叠加计算)</div>
+            <div id="wrap-tr-shared-opt" class="hidden">
+              <label class="checkbox-line">
+                <input type="checkbox" id="chk-tr-shared-core">
+                <span>T1 与 T2 共用部分磁芯 (共用磁柱)</span>
+              </label>
+              <div id="row-tr-shared-params" class="hidden">
+                <div class="mag-grid-3" style="margin-top:5px;">
+                  <label class="mag-cell"><span>磁通极性</span>
+                    <select class="param-select" id="sel-tr-share-pol">
+                      <option value="subtractive">反向消磁 (−)</option>
+                      <option value="additive">同向叠磁 (+)</option>
+                    </select>
+                  </label>
+                  <label class="mag-cell"><span>共用 Ae (mm²)</span><input class="param-num" id="num-tr-share-ae" type="number" min="20" max="3000" step="5" value="350"></label>
+                  <label class="mag-cell"><span>共用 Ve (mm³)</span><input class="param-num" id="num-tr-share-ve" type="number" min="500" max="200000" step="500" value="16000"></label>
+                </div>
+              </div>
+            </div>
+            <div>
+              <label class="checkbox-line">
+                <input type="checkbox" id="chk-lr-tr-shared">
+                <span>谐振电感 Lr 与变压器 Tr/T1 共用部分磁芯</span>
+              </label>
+              <div id="row-lr-tr-shared-params" class="hidden">
+                <div class="mag-grid-3" style="margin-top:5px;">
+                  <label class="mag-cell"><span>磁通极性</span>
+                    <select class="param-select" id="sel-lr-tr-share-pol">
+                      <option value="subtractive">反向消磁 (−)</option>
+                      <option value="additive">同向叠磁 (+)</option>
+                    </select>
+                  </label>
+                  <label class="mag-cell"><span>共用 Ae (mm²)</span><input class="param-num" id="num-lr-tr-share-ae" type="number" min="20" max="3000" step="5" value="300"></label>
+                  <label class="mag-cell"><span>共用 Ve (mm³)</span><input class="param-num" id="num-lr-tr-share-ve" type="number" min="500" max="200000" step="500" value="14000"></label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="param-group">
+          <div class="param-group-title" id="title-tr1-group">高频变压器 Tr (磁芯与绕组)</div>
           <div class="mag-subbox">
             <div class="mag-sub-title">磁芯材料与几何 (Ae / Ve / Le / Steinmetz)</div>
             <div class="core-select-grid">
@@ -573,6 +641,87 @@
               <label class="mag-cell"><span>长度 Lcu (m)</span><input class="param-num" id="num-trs-lcu" type="number" min="0.05" max="50" step="0.05" value="2.40"></label>
               <label class="mag-cell"><span>厚/股径 (mm)</span><input class="param-num" id="num-trs-dim" type="number" min="0.02" max="5" step="0.02" value="0.10"></label>
               <label class="mag-cell"><span>等效层数 m</span><input class="param-num" id="num-trs-lay" type="number" min="0.5" max="20" step="0.5" value="3"></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="param-group hidden" id="pane-tr2-config">
+          <div class="param-group-title">
+            <span>高频变压器 T2 (原边并联 / 副边串联)</span>
+            <button type="button" class="btn-mini" id="btn-sync-t1-t2" title="将 T1 磁芯材料、几何尺寸与绕组规格同步复制到 T2">复制 T1 参数</button>
+          </div>
+          <div class="mag-subbox">
+            <div class="mag-sub-title">IPOS 匝比分配 <span class="mag-live-badge" id="badge-ipos-ratio">T1 1:3.50 + T2 1:3.50</span></div>
+            <div class="param-row">
+              <div class="param-label-line">
+                <span class="param-label">T1 变比分担比例 w1 (w2 = 1 − w1)</span>
+                <div class="param-input-wrap">
+                  <input class="param-num" id="num-tr1-share" type="number" min="0.2" max="0.8" step="0.05" value="0.50">
+                  <span class="param-unit"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="mag-subbox">
+            <div class="mag-sub-title">T2 磁芯材料与几何 (Ae / Ve / Le / Steinmetz)</div>
+            <div class="core-select-grid">
+              <label class="mag-cell"><span>材料类型</span><select class="param-select" id="sel-tr2-core-cat"></select></label>
+              <label class="mag-cell"><span>生产厂家</span><select class="param-select" id="sel-tr2-core-vendor"></select></label>
+              <label class="mag-cell"><span>材料牌号</span><select class="param-select" id="sel-tr2-core-grade"></select></label>
+            </div>
+            <div class="core-actions-row">
+              <button type="button" class="btn-mini" id="btn-add-tr2-core">+ 新建磁芯材料</button>
+              <button type="button" class="btn-mini hidden" id="btn-del-tr2-core">删除自建材料</button>
+            </div>
+            <div class="mag-grid-2">
+              <label class="mag-cell"><span>Ae (mm²)</span><input class="param-num" id="num-ae-tr2" type="number" min="10" max="5000" step="5" value="350"></label>
+              <label class="mag-cell"><span>Ve (mm³)</span><input class="param-num" id="num-ve-tr2" type="number" min="500" max="500000" step="500" value="42000"></label>
+              <label class="mag-cell"><span>Le (mm)</span><input class="param-num" id="num-le-tr2" type="number" min="10" max="1000" step="1" value="120"></label>
+              <label class="mag-cell"><span>原边匝数 Np2</span><input class="param-num" id="num-np-tr2" type="number" min="1" max="200" step="1" value="3"></label>
+            </div>
+            <div class="mag-grid-4">
+              <label class="mag-cell"><span>k</span><input class="param-num" id="num-stein2-k" type="number" min="0.1" max="500" step="0.5" value="24.5"></label>
+              <label class="mag-cell"><span>α</span><input class="param-num" id="num-stein2-a" type="number" min="0.2" max="3" step="0.02" value="1.42"></label>
+              <label class="mag-cell"><span>β</span><input class="param-num" id="num-stein2-b" type="number" min="0.5" max="4" step="0.05" value="2.68"></label>
+              <label class="mag-cell"><span>Bsat (T)</span><input class="param-num" id="num-tr2-bsat" type="number" min="0.05" max="2.5" step="0.01" value="0.41"></label>
+            </div>
+          </div>
+
+          <div class="mag-subbox">
+            <div class="mag-sub-title">T2 原边绕组 <span class="mag-live-badge" id="badge-tr2p-live">Rdc=0.5mΩ · FR=1.0</span></div>
+            <div class="mag-grid-2">
+              <label class="mag-cell"><span>铜线类型</span>
+                <select class="param-select" id="sel-tr2p-wire">
+                  <option value="flat">扁铜线</option>
+                  <option value="litz">利兹线</option>
+                  <option value="round">圆铜线</option>
+                  <option value="pcb">PCB铜箔</option>
+                </select>
+              </label>
+              <label class="mag-cell"><span>温度 Tcu (°C)</span><input class="param-num" id="num-tr2p-tcu" type="number" min="20" max="180" step="5" value="95"></label>
+              <label class="mag-cell"><span>截面积 Scu (mm²)</span><input class="param-num" id="num-tr2p-scu" type="number" min="0.1" max="200" step="0.1" value="14.0"></label>
+              <label class="mag-cell"><span>长度 Lcu (m)</span><input class="param-num" id="num-tr2p-lcu" type="number" min="0.05" max="50" step="0.05" value="0.36"></label>
+              <label class="mag-cell"><span>厚/股径 (mm)</span><input class="param-num" id="num-tr2p-dim" type="number" min="0.02" max="5" step="0.02" value="0.25"></label>
+              <label class="mag-cell"><span>等效层数 m</span><input class="param-num" id="num-tr2p-lay" type="number" min="0.5" max="20" step="0.5" value="2"></label>
+            </div>
+          </div>
+
+          <div class="mag-subbox">
+            <div class="mag-sub-title">T2 副边绕组 <span class="mag-live-badge" id="badge-tr2s-live">Rdc=10mΩ · FR=1.0</span></div>
+            <div class="mag-grid-2">
+              <label class="mag-cell"><span>铜线类型</span>
+                <select class="param-select" id="sel-tr2s-wire">
+                  <option value="flat">扁铜线</option>
+                  <option value="litz">利兹线</option>
+                  <option value="round">圆铜线</option>
+                  <option value="pcb">PCB铜箔</option>
+                </select>
+              </label>
+              <label class="mag-cell"><span>温度 Tcu (°C)</span><input class="param-num" id="num-tr2s-tcu" type="number" min="20" max="180" step="5" value="95"></label>
+              <label class="mag-cell"><span>截面积 Scu (mm²)</span><input class="param-num" id="num-tr2s-scu" type="number" min="0.1" max="200" step="0.1" value="2.5"></label>
+              <label class="mag-cell"><span>长度 Lcu (m)</span><input class="param-num" id="num-tr2s-lcu" type="number" min="0.05" max="50" step="0.05" value="1.25"></label>
+              <label class="mag-cell"><span>厚/股径 (mm)</span><input class="param-num" id="num-tr2s-dim" type="number" min="0.02" max="5" step="0.02" value="0.10"></label>
+              <label class="mag-cell"><span>等效层数 m</span><input class="param-num" id="num-tr2s-lay" type="number" min="0.5" max="20" step="0.5" value="2"></label>
             </div>
           </div>
         </div>

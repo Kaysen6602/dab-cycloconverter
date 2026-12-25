@@ -225,23 +225,115 @@
     txt('600µH', { x: 363, y: 243, 'text-anchor': 'end', 'class': 'topo-probe-sm', 'id': 'probe-lmp' }, gLmPri);
     createFlowBranch(gLmPri, 'lm-pri', 378, 202, 378, 266, 378, 234, 391, 238, 'start');
 
-    // High-Frequency Transformer Tr (proper multi-loop coils + double core + polarity dots)
+    // --- 2b. Single High-Frequency Transformer Tr (default) ---
+    var gTrSingle = el('g', { 'id': 'topo-tr-single' }, svg);
     el('path', {
       d: 'M 424 200 L 424 206 Q 438 213.5 424 221 Q 438 228.5 424 236 Q 438 243.5 424 251 Q 438 258.5 424 266 L 424 268',
       'class': 'comp-winding'
-    }, svg);
-    el('line', { x1: 442, y1: 196, x2: 442, y2: 272, 'class': 'comp-core' }, svg);
-    el('line', { x1: 448, y1: 196, x2: 448, y2: 272, 'class': 'comp-core' }, svg);
+    }, gTrSingle);
+    el('line', { x1: 442, y1: 196, x2: 442, y2: 272, 'class': 'comp-core' }, gTrSingle);
+    el('line', { x1: 448, y1: 196, x2: 448, y2: 272, 'class': 'comp-core' }, gTrSingle);
     el('path', {
       d: 'M 466 200 L 466 206 Q 452 213.5 466 221 Q 452 228.5 466 236 Q 452 243.5 466 251 Q 452 258.5 466 266 L 466 268',
       'class': 'comp-winding'
-    }, svg);
-    el('circle', { cx: 416, cy: 208, r: 3.1, 'class': 'tr-dot' }, svg);
-    el('circle', { cx: 474, cy: 208, r: 3.1, 'class': 'tr-dot' }, svg);
-    txt('Tr (n:1)', { x: 445, y: 184, 'text-anchor': 'middle', 'class': 'topo-comp-lbl', 'id': 'probe-n-ratio' }, svg);
+    }, gTrSingle);
+    el('circle', { cx: 416, cy: 208, r: 3.1, 'class': 'tr-dot' }, gTrSingle);
+    el('circle', { cx: 474, cy: 208, r: 3.1, 'class': 'tr-dot' }, gTrSingle);
+    txt('Tr (n:1)', { x: 445, y: 184, 'text-anchor': 'middle', 'class': 'topo-comp-lbl', 'id': 'probe-n-ratio' }, gTrSingle);
+
+    // Optional Single Tr + Lr Shared Core Bridge
+    var gShTrLrSingle = el('g', { 'id': 'shared-core-tr-lr-single', 'class': 'hidden' }, gTrSingle);
+    el('path', {
+      d: 'M 445 194 L 445 156 L 568 156 L 568 182',
+      'class': 'shared-core-bridge'
+    }, gShTrLrSingle);
+    el('rect', { x: 435, y: 192, width: 20, height: 84, rx: 4, 'class': 'shared-core-frame' }, gShTrLrSingle);
+    el('rect', { x: 540, y: 180, width: 56, height: 24, rx: 4, 'class': 'shared-core-frame' }, gShTrLrSingle);
+    txt('Tr+Lr 共用磁芯', { x: 506, y: 150, 'text-anchor': 'middle', 'class': 'shared-core-lbl', 'id': 'lbl-sh-tr-lr-single' }, gShTrLrSingle);
 
     // Secondary AC lines: top (466,200) -> Lr(542..594) -> Cr(614..626) -> c(764,200)
-    el('line', { x1: 466, y1: 200, x2: 542, y2: 200, 'class': 'wire-base' }, svg);
+    el('line', { x1: 466, y1: 200, x2: 542, y2: 200, 'class': 'wire-base' }, gTrSingle);
+
+    // --- 2c. IPOS Dual-Transformer (Primary Parallel / Secondary Series: T1 + T2) ---
+    var gTrIpos = el('g', { 'id': 'topo-tr-ipos', 'class': 'hidden' }, svg);
+    // Optional Shared Core ①: T1 & T2 magnetic integration frame
+    var gShT1T2 = el('g', { 'id': 'shared-core-t1-t2', 'class': 'hidden' }, gTrIpos);
+    el('rect', { x: 437, y: 98, width: 20, height: 194, rx: 5, 'class': 'shared-core-frame' }, gShT1T2);
+    el('line', { x1: 447, y1: 166, x2: 447, y2: 222, 'class': 'shared-core-bridge' }, gShT1T2);
+    txt('T1/T2 共用', { x: 447, y: 196, 'text-anchor': 'middle', 'class': 'shared-core-lbl', 'id': 'lbl-sh-t1-t2' }, gShT1T2);
+
+    // Optional Shared Core ②: T1(Tr) & Lr magnetic integration bridge
+    var gShIposLr = el('g', { 'id': 'shared-core-ipos-lr', 'class': 'hidden' }, gTrIpos);
+    el('path', {
+      d: 'M 447 100 L 447 72 L 568 72 L 568 182',
+      'class': 'shared-core-bridge'
+    }, gShIposLr);
+    el('rect', { x: 540, y: 180, width: 56, height: 24, rx: 4, 'class': 'shared-core-frame' }, gShIposLr);
+    txt('Tr+Lr 共用磁芯', { x: 512, y: 66, 'text-anchor': 'middle', 'class': 'shared-core-lbl', 'id': 'lbl-sh-ipos-lr' }, gShIposLr);
+
+    // Primary parallel split from node a(378,200) and node b(378,268)
+    el('circle', { cx: 392, cy: 200, r: 2.8, 'class': 'wire-node' }, gTrIpos);
+    el('line', { x1: 378, y1: 200, x2: 392, y2: 200, 'class': 'wire-base' }, gTrIpos);
+    el('line', { x1: 392, y1: 200, x2: 392, y2: 108, 'class': 'wire-base' }, gTrIpos);
+    el('line', { x1: 392, y1: 108, x2: 426, y2: 108, 'class': 'wire-base' }, gTrIpos);
+    el('line', { x1: 392, y1: 200, x2: 392, y2: 226, 'class': 'wire-base' }, gTrIpos);
+    el('line', { x1: 392, y1: 226, x2: 426, y2: 226, 'class': 'wire-base' }, gTrIpos);
+
+    el('circle', { cx: 408, cy: 268, r: 2.8, 'class': 'wire-node' }, gTrIpos);
+    el('line', { x1: 378, y1: 268, x2: 408, y2: 268, 'class': 'wire-base' }, gTrIpos);
+    el('line', { x1: 408, y1: 268, x2: 408, y2: 282, 'class': 'wire-base' }, gTrIpos);
+    el('line', { x1: 408, y1: 282, x2: 426, y2: 282, 'class': 'wire-base' }, gTrIpos);
+    // T1_p- goes up from (408,268) jumping over T2_p+ wire at y=226
+    el('line', { x1: 408, y1: 268, x2: 408, y2: 232, 'class': 'wire-base' }, gTrIpos);
+    el('path', { d: 'M 408 232 A 6 6 0 0 1 408 220', 'class': 'wire-jump' }, gTrIpos);
+    el('line', { x1: 408, y1: 220, x2: 408, y2: 162, 'class': 'wire-base' }, gTrIpos);
+    el('line', { x1: 408, y1: 162, x2: 426, y2: 162, 'class': 'wire-base' }, gTrIpos);
+
+    // T1 Transformer (top: y=108..162)
+    el('path', {
+      d: 'M 426 108 L 426 112 Q 438 118 426 124 Q 438 130 426 136 Q 438 142 426 148 Q 438 154 426 160 L 426 162',
+      'class': 'comp-winding'
+    }, gTrIpos);
+    el('line', { x1: 444, y1: 104, x2: 444, y2: 166, 'class': 'comp-core' }, gTrIpos);
+    el('line', { x1: 450, y1: 104, x2: 450, y2: 166, 'class': 'comp-core' }, gTrIpos);
+    el('path', {
+      d: 'M 468 108 L 468 112 Q 456 118 468 124 Q 456 130 468 136 Q 456 142 468 148 Q 456 154 468 160 L 468 162',
+      'class': 'comp-winding'
+    }, gTrIpos);
+    el('circle', { cx: 419, cy: 115, r: 2.6, 'class': 'tr-dot' }, gTrIpos);
+    el('circle', { cx: 475, cy: 115, r: 2.6, 'class': 'tr-dot' }, gTrIpos);
+    txt('T1 (1:3.5)', { x: 447, y: 94, 'text-anchor': 'middle', 'class': 'topo-comp-lbl', 'id': 'probe-t1-ratio' }, gTrIpos);
+
+    // T2 Transformer (bottom: y=226..282)
+    el('path', {
+      d: 'M 426 226 L 426 231 Q 438 237 426 243 Q 438 249 426 255 Q 438 261 426 267 Q 438 273 426 279 L 426 282',
+      'class': 'comp-winding'
+    }, gTrIpos);
+    el('line', { x1: 444, y1: 222, x2: 444, y2: 286, 'class': 'comp-core' }, gTrIpos);
+    el('line', { x1: 450, y1: 222, x2: 450, y2: 286, 'class': 'comp-core' }, gTrIpos);
+    el('path', {
+      d: 'M 468 226 L 468 231 Q 456 237 468 243 Q 456 249 468 255 Q 456 261 468 267 Q 456 273 468 279 L 468 282',
+      'class': 'comp-winding'
+    }, gTrIpos);
+    el('circle', { cx: 419, cy: 233, r: 2.6, 'class': 'tr-dot' }, gTrIpos);
+    el('circle', { cx: 475, cy: 233, r: 2.6, 'class': 'tr-dot' }, gTrIpos);
+    txt('T2 (1:3.5)', { x: 447, y: 214, 'text-anchor': 'middle', 'class': 'topo-comp-lbl', 'id': 'probe-t2-ratio' }, gTrIpos);
+
+    // Secondary series link: T1_s-(468,162) -> T2_s+(468,226)
+    el('path', { d: 'M 468 162 L 478 162 L 478 226 L 468 226', 'class': 'wire-base' }, gTrIpos);
+    // Secondary output leads to Lm,s / Lr / return
+    el('path', { d: 'M 468 108 L 490 108 L 490 200 L 542 200', 'class': 'wire-base' }, gTrIpos);
+    el('path', { d: 'M 468 282 L 490 282 L 490 268 L 504 268', 'class': 'wire-base' }, gTrIpos);
+    txt('原边并联 / 副边串联', { x: 447, y: 302, 'text-anchor': 'middle', 'class': 'topo-probe-sm' }, gTrIpos);
+
+    // IPOS flow branches
+    createFlowBranch(gTrIpos, 'tr1-pri', 392, 108, 426, 108, 408, 108, 406, 98, 'middle');
+    createFlowBranch(gTrIpos, 'tr2-pri', 392, 226, 426, 226, 408, 226, 404, 217, 'end');
+    createFlowBranch(gTrIpos, 'tr1-pri-coil', 426, 110, 426, 160, 415, 135, null, null, null, true);
+    createFlowBranch(gTrIpos, 'tr2-pri-coil', 426, 228, 426, 280, 415, 254, null, null, null, true);
+    createFlowBranch(gTrIpos, 'tr1-sec-coil', 468, 160, 468, 110, 480, 135, null, null, null, true);
+    createFlowBranch(gTrIpos, 'tr2-sec-coil', 468, 280, 468, 228, 480, 254, null, null, null, true);
+    createFlowBranch(gTrIpos, 'tr-ipos-series', 478, 224, 478, 164, 478, 194, 492, 191, 'start');
     // Secondary-Side Magnetizing Inductance Lm,s (x=504, y=200..268) - visible in AC->DC
     var gLmSec = el('g', { 'id': 'branch-lm-sec', 'class': 'hidden' }, svg);
     el('circle', { cx: 504, cy: 200, r: 3, 'class': 'wire-node' }, gLmSec);
@@ -373,17 +465,17 @@
     createFlowBranch(svg, 'S3', 294, 56, 294, 266, 294, 74, 308, 77, 'start');
     createFlowBranch(svg, 'S4', 294, 270, 294, 412, 294, 396, 308, 400, 'start');
 
-    // Primary AC leads -> Lm,p -> Tr primary
+    // Primary AC leads -> Lm,p -> Tr primary (single)
     createFlowBranch(svg, 'pri-top', 186, 200, 378, 200, 340, 200, 340, 188, 'middle');
     createFlowBranch(svg, 'pri-bot', 378, 268, 296, 268, 340, 268, null, null);
-    createFlowBranch(svg, 'tr-pri', 378, 200, 424, 200, 400, 200, 400, 188, 'middle');
-    createFlowBranch(svg, 'tr-pri-bot', 424, 268, 378, 268, 400, 268, null, null);
-    createFlowBranch(svg, 'tr-pri-coil', 424, 202, 424, 266, 412, 234, null, null, null, true);
+    createFlowBranch(gTrSingle, 'tr-pri', 378, 200, 424, 200, 400, 200, 400, 188, 'middle');
+    createFlowBranch(gTrSingle, 'tr-pri-bot', 424, 268, 378, 268, 400, 268, null, null);
+    createFlowBranch(gTrSingle, 'tr-pri-coil', 424, 202, 424, 266, 412, 234, null, null, null, true);
 
     // Secondary Tr -> Lm,s -> Lr & Cr -> Leg C/D
-    createFlowBranch(svg, 'tr-sec-coil', 466, 266, 466, 202, 478, 234, null, null, null, true);
-    createFlowBranch(svg, 'tr-sec', 466, 200, 504, 200, 485, 200, 485, 188, 'middle');
-    createFlowBranch(svg, 'tr-sec-bot', 504, 268, 466, 268, 485, 268, null, null);
+    createFlowBranch(gTrSingle, 'tr-sec-coil', 466, 266, 466, 202, 478, 234, null, null, null, true);
+    createFlowBranch(gTrSingle, 'tr-sec', 466, 200, 504, 200, 485, 200, 485, 188, 'middle');
+    createFlowBranch(gTrSingle, 'tr-sec-bot', 504, 268, 466, 268, 485, 268, null, null);
     createFlowBranch(svg, 'res-top', 506, 200, 762, 200, 690, 200, 690, 188, 'middle');
     createFlowBranch(svg, 'res-bot', 940, 268, 506, 268, 690, 268, 690, 284, 'middle');
 
@@ -495,25 +587,36 @@
   // 'HL' : line x1 > x2, positive current -> LEFT  (180 deg)
   // 'V'  : line y1 < y2, positive current -> DOWN  (90 deg)
   // 'VU' : line y1 > y2, positive current -> UP    (-90 deg)
-  // colorMode: 'power' | 'mag' | 'diode'
-  function updateBranch(id, current, refScale, axis, colorMode) {
+  // colorMode: 'power' | 'mag' | 'diode' | 'cap'
+  // opts: { isCapShunt: boolean, rmsFallback: number }
+  function updateBranch(id, current, refScale, axis, colorMode, opts) {
     var line = document.getElementById('flow-' + id);
     var arrow = document.getElementById('arrow-' + id);
     var lbl = document.getElementById('lbl-' + id);
     var mag = Math.abs(current);
-    var active = mag >= 0.08;
+    var isCapShunt = !!(opts && opts.isCapShunt);
+    var minThresh = isCapShunt ? 0.0005 : 0.08;
+    var active = mag >= minThresh;
+    var showRmsFallback = isCapShunt && !active && opts && opts.rmsFallback >= 0.0005;
 
-    var color = colorMode === 'diode' ? '#f97316' : (colorMode === 'mag' ? '#38bdf8' : '#10b981');
+    var color = colorMode === 'diode' ? '#f97316'
+      : (colorMode === 'mag' ? '#38bdf8'
+        : (colorMode === 'cap' ? '#a78bfa' : '#10b981'));
 
     if (line) {
-      if (!active) {
+      if (!active && !showRmsFallback) {
         line.style.opacity = '0.07';
         line.style.strokeWidth = '1.6';
         line.style.stroke = '#475569';
+      } else if (showRmsFallback) {
+        line.style.opacity = '0.32';
+        line.style.strokeWidth = '1.8';
+        line.style.stroke = color;
+        line.style.strokeDashoffset = '0';
       } else {
-        var ratio = Math.min(mag / Math.max(refScale, 1), 1.4);
+        var ratio = Math.min(mag / Math.max(refScale, isCapShunt ? 0.1 : 1), 1.4);
         line.style.opacity = (0.48 + 0.52 * Math.min(ratio, 1)).toFixed(2);
-        line.style.strokeWidth = (2.2 + 2.0 * Math.min(ratio, 1)).toFixed(2);
+        line.style.strokeWidth = (2.0 + 1.9 * Math.min(ratio, 1)).toFixed(2);
         line.style.stroke = color;
         var dirSign = current >= 0 ? -1 : 1;
         line.style.strokeDashoffset = (dirSign * dashOffset).toFixed(1);
@@ -538,11 +641,19 @@
     }
 
     if (lbl) {
-      if (!active) {
-        lbl.textContent = '';
-      } else {
-        lbl.textContent = mag.toFixed(1) + ' A';
+      if (active) {
+        if (isCapShunt && mag < 1.0) {
+          lbl.textContent = (mag * 1000).toFixed(mag < 0.1 ? 1 : 0) + ' mA';
+        } else {
+          lbl.textContent = mag.toFixed(1) + ' A';
+        }
         lbl.style.fill = color;
+      } else if (showRmsFallback) {
+        var rv = opts.rmsFallback;
+        lbl.textContent = '~' + (rv < 1.0 ? ((rv * 1000).toFixed(0) + 'mA') : (rv.toFixed(2) + 'A'));
+        lbl.style.fill = color;
+      } else {
+        lbl.textContent = '';
       }
     }
   }
@@ -585,10 +696,27 @@
     }
 
     var isDcToAc = params.dir >= 0;
+    var isIpos = !!cycle.isIpos || params.trConfig === 'ipos';
+    var mag = params.mag || {};
+    var useTrSh = isIpos && !!mag.trSharedCore;
+    var useLrTrSh = !!mag.lrTrSharedCore;
+
     var gLmPri = document.getElementById('branch-lm-pri');
     var gLmSec = document.getElementById('branch-lm-sec');
     if (gLmPri) gLmPri.classList.toggle('hidden', !isDcToAc);
     if (gLmSec) gLmSec.classList.toggle('hidden', isDcToAc);
+
+    var gTrSingle = document.getElementById('topo-tr-single');
+    var gTrIpos = document.getElementById('topo-tr-ipos');
+    if (gTrSingle) gTrSingle.classList.toggle('hidden', isIpos);
+    if (gTrIpos) gTrIpos.classList.toggle('hidden', !isIpos);
+
+    var gShTrLrSingle = document.getElementById('shared-core-tr-lr-single');
+    var gShT1T2 = document.getElementById('shared-core-t1-t2');
+    var gShIposLr = document.getElementById('shared-core-ipos-lr');
+    if (gShTrLrSingle) gShTrLrSingle.classList.toggle('hidden', isIpos || !useLrTrSh);
+    if (gShT1T2) gShT1T2.classList.toggle('hidden', !isIpos || !useTrSh);
+    if (gShIposLr) gShIposLr.classList.toggle('hidden', !isIpos || !useLrTrSh);
 
     var setProbe = function (id, text) {
       var node = document.getElementById(id);
@@ -600,8 +728,15 @@
       return uH < 100 ? uH.toFixed(1) + 'µH' : uH.toFixed(0) + 'µH';
     };
     var trStr = params.n < 0.99 ? ('1:' + (1 / params.n).toFixed(2)) : (params.n.toFixed(2) + ':1');
+    var w1 = typeof cycle.tr1RatioShare === 'number' ? cycle.tr1RatioShare : (typeof mag.tr1RatioShare === 'number' ? mag.tr1RatioShare : 0.5);
+    var totalNsNp = 1 / Math.max(params.n, 0.05);
     setProbe('probe-vdc', params.vdc.toFixed(0) + ' V');
     setProbe('probe-n-ratio', 'Tr (' + trStr + ')');
+    setProbe('probe-t1-ratio', 'T1 (1:' + (totalNsNp * w1).toFixed(2) + ')');
+    setProbe('probe-t2-ratio', 'T2 (1:' + (totalNsNp * (1 - w1)).toFixed(2) + ')');
+    setProbe('lbl-sh-t1-t2', mag.trSharePol === 'additive' ? 'T1/T2 叠磁' : 'T1/T2 消磁');
+    setProbe('lbl-sh-tr-lr-single', mag.lrTrSharePol === 'additive' ? 'Tr+Lr 叠磁共用' : 'Tr+Lr 消磁共用');
+    setProbe('lbl-sh-ipos-lr', mag.lrTrSharePol === 'additive' ? 'T1+Lr 叠磁共用' : 'T1+Lr 消磁共用');
     setProbe('probe-lmp', fmtInd(cycle.lmPri));
     setProbe('probe-lms', fmtInd(cycle.lmSec));
     setProbe('probe-vcr', 'vCr: ' + (cycle.vcr[sampleIdx] >= 0 ? '+' : '') + cycle.vcr[sampleIdx].toFixed(0) + ' V');
@@ -649,11 +784,26 @@
     var fd = losses && losses.filterDetails;
     var k1 = fd && typeof fd.kHf1 === 'number' ? fd.kHf1 : 0.08;
     var k2 = fd && typeof fd.kHf2 === 'number' ? fd.kHf2 : 0.008;
-    var icacCur = iRipCur * (1 - k1);
-    var iLf1Cur = iacCur + iRipCur * k1;
-    var icf1Cur = iRipCur * (k1 - k2);
-    var iLf2Cur = iacCur + iRipCur * k2;
-    var icf2Cur = iRipCur * k2;
+    var wg = 2 * Math.PI * (params.fg || 50);
+    var vPeak = Math.SQRT2 * (params.vacRms || 230);
+    var thetaRad = (cycle.mod.thetaDeg || 0) * Math.PI / 180;
+    var cosTheta = Math.cos(thetaRad);
+    var cacVal = mag.cac || 4.7e-6;
+    var cf1Val = mag.cf1 || 2.2e-6;
+    var cf2Val = mag.cf2 || 1.0e-6;
+    var iCacLfInst = wg * cacVal * vPeak * cosTheta;
+    var iCf1LfInst = wg * cf1Val * vPeak * cosTheta;
+    var iCf2LfInst = wg * cf2Val * vPeak * cosTheta;
+    var iCacLfRms = wg * cacVal * (params.vacRms || 230);
+    var iCf1LfRms = wg * cf1Val * (params.vacRms || 230);
+    var iCf2LfRms = wg * cf2Val * (params.vacRms || 230);
+
+    var icacCur = iCacLfInst + iRipCur * (1 - k1);
+    var icf1Cur = iCf1LfInst + iRipCur * (k1 - k2);
+    var icf2Cur = iCf2LfInst + iRipCur * k2;
+    var iLf2Cur = iacCur + icf2Cur;
+    var iLf1Cur = iLf2Cur + icf1Cur;
+    var icycRailCur = iLf1Cur + icacCur;
 
     var iS1 = cycle.branchI.S1[sampleIdx];
     var iS2 = cycle.branchI.S2[sampleIdx];
@@ -690,13 +840,24 @@
       updateBranch('lm-sec', imsCur, Math.max(irScale * 0.3, 1), 'V', 'mag');
     }
 
-    updateBranch('tr-pri', itrpCur, ipScale, 'H', 'power');
-    updateBranch('tr-pri-bot', itrpCur, ipScale, 'HL', 'power');
-    updateBranch('tr-pri-coil', itrpCur, ipScale, 'V', 'power');
-
-    updateBranch('tr-sec-coil', itrsCur, irScale, 'VU', 'power');
-    updateBranch('tr-sec', itrsCur, irScale, 'H', 'power');
-    updateBranch('tr-sec-bot', itrsCur, irScale, 'HL', 'power');
+    if (isIpos) {
+      var itrp1Cur = cycle.itrp1 ? cycle.itrp1[sampleIdx] : (itrpCur * w1);
+      var itrp2Cur = cycle.itrp2 ? cycle.itrp2[sampleIdx] : (itrpCur * (1 - w1));
+      updateBranch('tr1-pri', itrp1Cur, Math.max(ipScale * w1, 2), 'H', 'power');
+      updateBranch('tr2-pri', itrp2Cur, Math.max(ipScale * (1 - w1), 2), 'H', 'power');
+      updateBranch('tr1-pri-coil', itrp1Cur, Math.max(ipScale * w1, 2), 'V', 'power');
+      updateBranch('tr2-pri-coil', itrp2Cur, Math.max(ipScale * (1 - w1), 2), 'V', 'power');
+      updateBranch('tr1-sec-coil', itrsCur, irScale, 'VU', 'power');
+      updateBranch('tr2-sec-coil', itrsCur, irScale, 'VU', 'power');
+      updateBranch('tr-ipos-series', itrsCur, irScale, 'VU', 'power');
+    } else {
+      updateBranch('tr-pri', itrpCur, ipScale, 'H', 'power');
+      updateBranch('tr-pri-bot', itrpCur, ipScale, 'HL', 'power');
+      updateBranch('tr-pri-coil', itrpCur, ipScale, 'V', 'power');
+      updateBranch('tr-sec-coil', itrsCur, irScale, 'VU', 'power');
+      updateBranch('tr-sec', itrsCur, irScale, 'H', 'power');
+      updateBranch('tr-sec-bot', itrsCur, irScale, 'HL', 'power');
+    }
     updateBranch('res-top', irCur, irScale, 'H', 'power');
     updateBranch('res-bot', irCur, irScale, 'HL', 'power');
 
@@ -711,27 +872,31 @@
     updateBranch('Q4', iQ4, irScale, 'V', q4Diode ? 'diode' : 'power');
 
     updateBranch('ac-top-left', -iQ1, irScale, 'H', 'power');
-    updateBranch('ac-top-right', icycCur, irScale, 'H', 'power');
-    updateBranch('ac-bot-right', icycCur, irScale, 'HL', 'power');
+    updateBranch('ac-top-right', icycRailCur, irScale, 'H', 'power');
+    updateBranch('ac-bot-right', icycRailCur, irScale, 'HL', 'power');
     updateBranch('ac-bot-left', -iQ2, irScale, 'HL', 'power');
-    updateBranch('cac', icacCur, irScale, 'V', 'power');
-    updateBranch('cac-bot', icacCur, irScale, 'V', 'power');
+    var capScaleRef = Math.max(irScale * 0.25, 0.35);
+    updateBranch('cac', icacCur, capScaleRef, 'V', 'cap', { isCapShunt: true, rmsFallback: iCacLfRms });
+    updateBranch('cac-bot', icacCur, capScaleRef, 'V', 'cap', { isCapShunt: true, rmsFallback: iCacLfRms });
     updateBranch('lf1', iLf1Cur, irScale, 'H', 'power');
     updateBranch('lf1-ret', iLf1Cur, irScale, 'HL', 'power');
-    updateBranch('cf1', icf1Cur, Math.max(irScale * 0.25, 0.5), 'V', 'power');
-    updateBranch('cf1-bot', icf1Cur, Math.max(irScale * 0.25, 0.5), 'V', 'power');
+    updateBranch('cf1', icf1Cur, Math.max(iCf1LfRms * 2, 0.2), 'V', 'cap', { isCapShunt: true, rmsFallback: iCf1LfRms });
+    updateBranch('cf1-bot', icf1Cur, Math.max(iCf1LfRms * 2, 0.2), 'V', 'cap', { isCapShunt: true, rmsFallback: iCf1LfRms });
     updateBranch('lf2', iLf2Cur, irScale, 'H', 'power');
     updateBranch('lf2-ret', iLf2Cur, irScale, 'HL', 'power');
-    updateBranch('cf2', icf2Cur, Math.max(irScale * 0.15, 0.5), 'V', 'power');
-    updateBranch('cf2-bot', icf2Cur, Math.max(irScale * 0.15, 0.5), 'V', 'power');
+    updateBranch('cf2', icf2Cur, Math.max(iCf2LfRms * 2, 0.1), 'V', 'cap', { isCapShunt: true, rmsFallback: iCf2LfRms });
+    updateBranch('cf2-bot', icf2Cur, Math.max(iCf2LfRms * 2, 0.1), 'V', 'cap', { isCapShunt: true, rmsFallback: iCf2LfRms });
     updateBranch('ac-grid', iacCur, irScale, 'H', 'power');
     updateBranch('ac-grid-down', iacCur, irScale, 'V', 'power');
     updateBranch('ac-grid-ret', iacCur, irScale, 'HL', 'power');
 
-    updatePathTrace(cycle, sampleIdx, params);
+    updatePathTrace(cycle, sampleIdx, params, {
+      icac: icacCur, icf1: icf1Cur, icf2: icf2Cur,
+      iCacRms: iCacLfRms, iCf1Rms: iCf1LfRms, iCf2Rms: iCf2LfRms
+    });
   }
 
-  function updatePathTrace(cycle, idx, params) {
+  function updatePathTrace(cycle, idx, params, capInfo) {
     var box = document.getElementById('current-path-trace');
     if (!box) return;
     var SC = DABCyclo.Physics.STATE_CODES;
@@ -748,20 +913,38 @@
       }
       return out.length ? out.join(' → ') : '零电流/关断';
     }
+    function fmtCapI(v, rmsFb) {
+      var av = Math.abs(v);
+      if (av < 0.0005 && rmsFb >= 0.0005) return '~' + (rmsFb < 1 ? (rmsFb * 1000).toFixed(0) + 'mA' : rmsFb.toFixed(2) + 'A');
+      return av < 1 ? (v * 1000).toFixed(0) + 'mA' : v.toFixed(2) + 'A';
+    }
 
     var priActive = fmtActive(['S1', 'S2', 'S3', 'S4']);
     var secActive = fmtActive(['Q1a', 'Q1b', 'Q2a', 'Q2b', 'Q3a', 'Q3b', 'Q4a', 'Q4b']);
     var isDcToAc = params.dir >= 0;
+    var isIpos = !!cycle.isIpos || params.trConfig === 'ipos';
+    var trTag;
+    if (isIpos) {
+      var ip1 = cycle.itrp1 ? cycle.itrp1[idx] : cycle.itrp[idx] * 0.5;
+      var ip2 = cycle.itrp2 ? cycle.itrp2[idx] : cycle.itrp[idx] * 0.5;
+      trTag = 'IPOS(原并副串) T1=' + ip1.toFixed(1) + 'A / T2=' + ip2.toFixed(1) + 'A';
+      if (params.mag && params.mag.trSharedCore) trTag += ' [T1/T2共磁芯]';
+    } else {
+      trTag = '单Tr ' + cycle.itrp[idx].toFixed(1) + 'A';
+    }
+    if (params.mag && params.mag.lrTrSharedCore) trTag += ' [Tr+Lr磁集成]';
     var lmTag = isDcToAc
-      ? 'Lm,p分流 im,p=' + cycle.imp[idx].toFixed(2) + 'A → Tr原边 ' + cycle.itrp[idx].toFixed(1) + 'A'
-      : 'Tr副边 ' + cycle.itrs[idx].toFixed(1) + 'A → Lm,s分流 im,s=' + cycle.ims[idx].toFixed(2) + 'A';
+      ? 'Lm,p分流 im,p=' + cycle.imp[idx].toFixed(2) + 'A → ' + trTag
+      : 'Tr副边 ' + cycle.itrs[idx].toFixed(1) + 'A (' + trTag + ') → Lm,s分流 im,s=' + cycle.ims[idx].toFixed(2) + 'A';
+    var capStr = capInfo
+      ? ('Cac(' + fmtCapI(capInfo.icac, capInfo.iCacRms) + ') / Cf1(' + fmtCapI(capInfo.icf1, capInfo.iCf1Rms) + ') / Cf2(' + fmtCapI(capInfo.icf2, capInfo.iCf2Rms) + ')')
+      : ('Cac(' + (cycle.icyc[idx] - cycle.mod.iacInst).toFixed(1) + 'A) / Lf1-Cf1-Lf2-Cf2');
 
     box.innerHTML =
       '<div class="trace-line"><span class="trace-badge">原边实时回路</span> Vdc/Cdc (' + cycle.idc[idx].toFixed(1) + 'A) ⇄ ' +
       priActive + ' ⇄ 原边槽路 ip=' + cycle.ip[idx].toFixed(1) + 'A ⇄ ' + lmTag + '</div>' +
       '<div class="trace-line"><span class="trace-badge sec">副边谐振回路</span> Lr-Cr谐振电流 ir=' + cycle.ir[idx].toFixed(1) + 'A (vCr=' +
-      cycle.vcr[idx].toFixed(0) + 'V) ⇄ ' + secActive + ' ⇄ Cac(' + (cycle.icyc[idx] - cycle.mod.iacInst).toFixed(1) +
-      'A) / Lf1-Cf1-Lf2-Cf2 滤波 → AC源载 iac=' + cycle.mod.iacInst.toFixed(1) + 'A</div>';
+      cycle.vcr[idx].toFixed(0) + 'V) ⇄ ' + secActive + ' ⇄ ' + capStr + ' → AC源载 iac=' + cycle.mod.iacInst.toFixed(1) + 'A</div>';
   }
 
   DABCyclo.Topology = {

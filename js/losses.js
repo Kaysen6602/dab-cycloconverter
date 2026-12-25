@@ -64,7 +64,10 @@
 
   function setAllExpanded(flag) {
     var keys = ['S1', 'S2', 'S3', 'S4', 'Q1a', 'Q1b', 'Q2a', 'Q2b', 'Q3a', 'Q3b', 'Q4a', 'Q4b',
-      'mag_tr_core', 'mag_tr_pri', 'mag_tr_sec', 'mag_lr_core', 'mag_lr_cu',
+      'mag_tr_core', 'mag_tr_pri', 'mag_tr_sec',
+      'mag_tr2_core', 'mag_tr2_pri', 'mag_tr2_sec',
+      'mag_tr_shared', 'mag_lr_tr_shared',
+      'mag_lr_core', 'mag_lr_cu',
       'cap_cdc', 'cap_cr', 'cap_cac', 'cap_bus_pri', 'flt_lf1', 'flt_cf1', 'flt_lf2', 'flt_cf2'];
     for (var i = 0; i < keys.length; i++) {
       if (flag) expandedKeys[keys[i]] = true;
@@ -210,9 +213,10 @@
         '<div class="loss-cat-val">' + val.toFixed(2) + ' W <span class="loss-cat-pct">(' + ((val / tot) * 100).toFixed(1) + '%)</span></div>' +
         '<div class="loss-cat-sub">' + sub + '</div></div>';
     };
+    var magLbl = lossData.isIpos ? '② 磁件铁损+铜损 (T1+T2+Lr)' : '② 磁件铁损+铜损 (Tr+Lr)';
     strip.innerHTML =
       card('① MOSFET 开关损耗 (12管)', mosTot, '原边4管 ' + lossData.priSum.total.toFixed(1) + 'W · 副边8管 ' + lossData.secSum.total.toFixed(1) + 'W', 'cat-mos') +
-      card('② 磁件铁损+铜损 (Tr+Lr)', p.magTotal, '铁损 ' + (p.trCore + p.lrCore).toFixed(1) + 'W · 铜损 ' + (p.trCopper + p.lrCopper).toFixed(1) + 'W', 'cat-mag') +
+      card(magLbl, p.magTotal, '铁损 ' + (p.trCore + p.lrCore).toFixed(1) + 'W · 铜损 ' + (p.trCopper + p.lrCopper).toFixed(1) + 'W', 'cat-mag') +
       card('③ 电容与40V铜排损耗', p.capTotal + (p.busPriLoss || 0), 'Cdc ' + p.cdcEsr.toFixed(1) + ' · Cr ' + p.crEsr.toFixed(1) + ' · Cac ' + p.cacEsr.toFixed(1) + ' · Bus ' + (p.busPriLoss || 0).toFixed(1) + 'W', 'cat-cap') +
       card('④ 两级 LC 滤波损耗', p.filterTotal, 'Lf1+Cf1 ' + (p.lf1Loss + p.cf1Loss).toFixed(2) + 'W · Lf2+Cf2 ' + (p.lf2Loss + p.cf2Loss).toFixed(2) + 'W', 'cat-flt');
   }
@@ -280,13 +284,35 @@
     var avgNote = isLineAvg ? '<div class="calc-note">※ 工频周期平均模式：表内为全周期均值 ' + lossVal.toFixed(2) + ' W；下方为典型相角波形积分代入示例。</div>' : '';
     var matTag = info.matLabel ? ('材料 <strong>' + info.matLabel + '</strong> (Bsat=' + info.bsat.toFixed(2) + 'T) · ') : '';
     var warnTag = info.satWarn ? ' <span class="badge badge-hard">⚠ 接近饱和 (&gt;0.85·Bsat)</span>' : '';
+    var veNote = (typeof info.veFull === 'number' && info.ve < info.veFull * 0.999)
+      ? ('Ve=' + (info.ve * 1e6).toFixed(0) + 'mm³ (独立腿, 总Ve=' + (info.veFull * 1e6).toFixed(0) + 'mm³)')
+      : ('Ve=' + (info.ve * 1e6).toFixed(0) + 'mm³');
     return avgNote + '<div class="calc-grid">' +
-      stepCard('1. 磁芯材料与几何', matTag + 'Ae=' + (info.ae * 1e6).toFixed(0) + 'mm², Ve=' + (info.ve * 1e6).toFixed(0) + 'mm³, Le=' + (info.le * 1000).toFixed(1) + 'mm, N=' + info.turns + 'T',
+      stepCard('1. 磁芯材料与有效体积', matTag + 'Ae=' + (info.ae * 1e6).toFixed(0) + 'mm², ' + veNote + ', Le=' + (info.le * 1000).toFixed(1) + 'mm, N=' + info.turns + 'T',
         'Steinmetz: k=' + info.steinK.toFixed(1) + ', α=' + info.steinAlpha.toFixed(2) + ', β=' + info.steinBeta.toFixed(2)) +
       stepCard('2. 开关周期磁密摆幅', titlePrefix + ' 波形积分 → ΔB, Bpk = 0.5·ΔB' + warnTag,
         'ΔB = ' + (info.deltaB * 1000).toFixed(1) + ' mT · <strong>Bpk = ' + (info.bPk * 1000).toFixed(1) + ' mT</strong>') +
       stepCard('3. 改进型 iGSE 铁损积分', 'ki = 1000·k / [(2π·1000)^α · 2^(β−α) · Iα] = ' + info.ki.toFixed(4),
         'Pcore = Ve · (1/N)∑ ki·|dB/dt|^α·ΔB^(β−α) = <strong>' + info.pCore.toFixed(2) + ' W</strong> (经典GSE参考: ' + info.pGse.toFixed(2) + ' W)') +
+      '</div>';
+  }
+
+  function buildSharedCoreDrawerHtml(info, labelA, labelB, isLineAvg, lossVal) {
+    if (!info) return '';
+    var avgNote = isLineAvg ? '<div class="calc-note">※ 工频周期平均模式：表内为全周期均值 ' + lossVal.toFixed(2) + ' W；下方为典型相角磁通矢量叠加计算示例。</div>' : '';
+    var signSym = info.pol === 'additive' ? '+' : '−';
+    var polTxt = info.pol === 'additive' ? '同向叠磁 (+)' : '反向消磁 (−)';
+    var warnTag = info.satWarn ? ' <span class="badge badge-hard">⚠ 接近饱和</span>' : '';
+    var cancelTxt = info.cancelPct >= 0
+      ? ('消磁率 <strong>' + info.cancelPct.toFixed(1) + '%</strong>')
+      : ('叠加增强 <strong>+' + Math.abs(info.cancelPct).toFixed(1) + '%</strong>');
+    return avgNote + '<div class="calc-grid">' +
+      stepCard('1. 共用磁柱几何与体积归属', '极性: ' + polTxt + ' · Ae,sh=' + (info.ae * 1e6).toFixed(0) + 'mm², Ve,sh=' + (info.ve * 1e6).toFixed(0) + 'mm³',
+        '从 ' + labelA + ' 划拨 ' + ((info.veFromA || 0) * 1e6).toFixed(0) + 'mm³ + ' + labelB + ' 划拨 ' + ((info.veFromB || 0) * 1e6).toFixed(0) + 'mm³ (无重复计损)') +
+      stepCard('2. 瞬时磁通矢量叠加波形', 'Φsh(t) = Φ_' + labelA + '(t) ' + signSym + ' Φ_' + labelB + '(t)' + warnTag,
+        'Φ1,pk=' + ((info.phi1Pk || 0) * 1e6).toFixed(1) + 'µWb, Φ2,pk=' + ((info.phi2Pk || 0) * 1e6).toFixed(1) + 'µWb → <strong>Φsh,pk=' + ((info.phiShPk || 0) * 1e6).toFixed(1) + 'µWb</strong> (' + cancelTxt + ')') +
+      stepCard('3. 共用磁柱 iGSE 铁损', 'ΔBsh=' + (info.deltaB * 1000).toFixed(1) + ' mT, Bpk=' + (info.bPk * 1000).toFixed(1) + ' mT, ki=' + info.ki.toFixed(4),
+        'Pcore,sh = Ve,sh · (1/N)∑ ki·|dBsh/dt|^α·ΔBsh^(β−α) = <strong>' + info.pCore.toFixed(2) + ' W</strong>') +
       '</div>';
   }
 
@@ -354,42 +380,101 @@
       mosBody.innerHTML = mRows;
     }
 
-    // 2. Magnetics Core & Copper Losses Table (Separated)
+    // 2. Magnetics Core & Copper Losses Table (Separated, supports IPOS T1+T2 & Shared Cores)
     var p = lossData.passives;
     var md = lossData.magDetails;
     if (magBody) {
+      var isIpos = !!lossData.isIpos || (md && md.isIpos);
+      var t1Tag = isIpos ? 'T1 高频变压器' : 'Tr 高频变压器';
+      var fsKhzTxt = (cycle ? (cycle.fsUsed / 1000).toFixed(0) : (params.fs / 1000).toFixed(0)) + ' kHz';
+      var t1CoreVal = typeof p.tr1Core === 'number' ? p.tr1Core : p.trCore;
+      var t1PriCuVal = typeof p.tr1CopperPri === 'number' ? p.tr1CopperPri : p.trCopperPri;
+      var t1SecCuVal = typeof p.tr1CopperSec === 'number' ? p.tr1CopperSec : p.trCopperSec;
+      var t1CuTot = t1PriCuVal + t1SecCuVal;
+
       var magItems = [
         {
-          key: 'mag_tr_core', name: 'Tr 高频变压器 · 磁芯铁损 (iGSE)',
-          sub: md ? ((md.trCore.matLabel ? md.trCore.matLabel + ' · ' : '') + 'Bpk=' + (md.trCore.bPk * 1000).toFixed(1) + 'mT') : 'Steinmetz iGSE',
-          resOrFreq: md ? ((cycle ? (cycle.fsUsed / 1000).toFixed(0) : (params.fs / 1000).toFixed(0)) + ' kHz') : '—',
+          key: 'mag_tr_core', name: t1Tag + ' · 磁芯铁损 (iGSE)',
+          sub: md ? ((md.trCore.matLabel ? md.trCore.matLabel + ' · ' : '') + 'Bpk=' + (md.trCore.bPk * 1000).toFixed(1) + 'mT' + (md.trCore.ve < (md.trCore.veFull || md.trCore.ve) * 0.999 ? ' · 独立腿' : '')) : 'Steinmetz iGSE',
+          resOrFreq: fsKhzTxt,
           stress: md ? ('ΔB=' + (md.trCore.deltaB * 1000).toFixed(1) + ' mT') : '—',
           frOrKi: md ? ('ki=' + md.trCore.ki.toFixed(3)) : '—',
-          loss: p.trCore,
-          drawer: md ? buildCoreDrawerHtml(md.trCore, 'Tr vab 伏秒积分', isLineAvg, p.trCore) : ''
+          loss: t1CoreVal,
+          drawer: md ? buildCoreDrawerHtml(md.trCore, t1Tag + ' vab 伏秒积分', isLineAvg, t1CoreVal) : ''
         },
         {
-          key: 'mag_tr_pri', name: 'Tr 高频变压器 · 原边绕组铜损',
+          key: 'mag_tr_pri', name: t1Tag + ' · 原边绕组铜损',
           sub: md ? (wireTypeLabel(md.trPriCu.wireType) + ' · Scu=' + md.trPriCu.scu.toFixed(1) + 'mm² · ' + md.trPriCu.tcu.toFixed(0) + '°C') : '原边铜损',
           resOrFreq: md ? fmtRes(md.trPriCu.rdc) : '—',
           stress: md ? ('Irms=' + md.trPriCu.iRms.toFixed(1) + ' A') : '—',
           frOrKi: md ? ('FR=' + md.trPriCu.frEff.toFixed(2)) : '—',
-          loss: p.trCopperPri,
-          drawer: md ? buildCopperDrawerHtml(md.trPriCu, 'Tr 原边绕组', isLineAvg, p.trCopperPri) : ''
+          loss: t1PriCuVal,
+          drawer: md ? buildCopperDrawerHtml(md.trPriCu, t1Tag + ' 原边绕组', isLineAvg, t1PriCuVal) : ''
         },
         {
-          key: 'mag_tr_sec', name: 'Tr 高频变压器 · 副边绕组铜损',
+          key: 'mag_tr_sec', name: t1Tag + ' · 副边绕组铜损',
           sub: md ? (wireTypeLabel(md.trSecCu.wireType) + ' · Scu=' + md.trSecCu.scu.toFixed(1) + 'mm² · ' + md.trSecCu.tcu.toFixed(0) + '°C') : '副边铜损',
           resOrFreq: md ? fmtRes(md.trSecCu.rdc) : '—',
           stress: md ? ('Irms=' + md.trSecCu.iRms.toFixed(1) + ' A') : '—',
           frOrKi: md ? ('FR=' + md.trSecCu.frEff.toFixed(2)) : '—',
-          loss: p.trCopperSec,
-          drawer: md ? buildCopperDrawerHtml(md.trSecCu, 'Tr 副边绕组', isLineAvg, p.trCopperSec) : ''
-        },
+          loss: t1SecCuVal,
+          drawer: md ? buildCopperDrawerHtml(md.trSecCu, t1Tag + ' 副边绕组', isLineAvg, t1SecCuVal) : ''
+        }
+      ];
+
+      if (isIpos && md && md.tr2Core) {
+        var t2CoreVal = p.tr2Core || 0;
+        var t2PriCuVal = p.tr2CopperPri || 0;
+        var t2SecCuVal = p.tr2CopperSec || 0;
+        magItems.push(
+          {
+            key: 'mag_tr2_core', name: 'T2 高频变压器 · 磁芯铁损 (iGSE)',
+            sub: (md.tr2Core.matLabel ? md.tr2Core.matLabel + ' · ' : '') + 'Bpk=' + (md.tr2Core.bPk * 1000).toFixed(1) + 'mT' + (md.tr2Core.ve < (md.tr2Core.veFull || md.tr2Core.ve) * 0.999 ? ' · 独立腿' : ''),
+            resOrFreq: fsKhzTxt,
+            stress: 'ΔB=' + (md.tr2Core.deltaB * 1000).toFixed(1) + ' mT',
+            frOrKi: 'ki=' + md.tr2Core.ki.toFixed(3),
+            loss: t2CoreVal,
+            drawer: buildCoreDrawerHtml(md.tr2Core, 'T2 vab 伏秒积分', isLineAvg, t2CoreVal)
+          },
+          {
+            key: 'mag_tr2_pri', name: 'T2 高频变压器 · 原边绕组铜损',
+            sub: wireTypeLabel(md.tr2PriCu.wireType) + ' · Scu=' + md.tr2PriCu.scu.toFixed(1) + 'mm² · ' + md.tr2PriCu.tcu.toFixed(0) + '°C',
+            resOrFreq: fmtRes(md.tr2PriCu.rdc),
+            stress: 'Irms=' + md.tr2PriCu.iRms.toFixed(1) + ' A',
+            frOrKi: 'FR=' + md.tr2PriCu.frEff.toFixed(2),
+            loss: t2PriCuVal,
+            drawer: buildCopperDrawerHtml(md.tr2PriCu, 'T2 原边绕组', isLineAvg, t2PriCuVal)
+          },
+          {
+            key: 'mag_tr2_sec', name: 'T2 高频变压器 · 副边绕组铜损',
+            sub: wireTypeLabel(md.tr2SecCu.wireType) + ' · Scu=' + md.tr2SecCu.scu.toFixed(1) + 'mm² · ' + md.tr2SecCu.tcu.toFixed(0) + '°C',
+            resOrFreq: fmtRes(md.tr2SecCu.rdc),
+            stress: 'Irms=' + md.tr2SecCu.iRms.toFixed(1) + ' A',
+            frOrKi: 'FR=' + md.tr2SecCu.frEff.toFixed(2),
+            loss: t2SecCuVal,
+            drawer: buildCopperDrawerHtml(md.tr2SecCu, 'T2 副边绕组', isLineAvg, t2SecCuVal)
+          }
+        );
+      }
+
+      if (md && md.trSharedCore && (lossData.trSharedActive || md.trSharedActive)) {
+        var tShVal = p.trSharedCore || 0;
+        magItems.push({
+          key: 'mag_tr_shared', name: 'T1/T2 共用磁芯柱 · 铁损 (iGSE)',
+          sub: (md.trSharedCore.pol === 'additive' ? '同向叠磁(+)' : '反向消磁(−)') + ' · Bpk=' + (md.trSharedCore.bPk * 1000).toFixed(1) + 'mT',
+          resOrFreq: fsKhzTxt,
+          stress: 'ΔBsh=' + (md.trSharedCore.deltaB * 1000).toFixed(1) + ' mT',
+          frOrKi: 'ki=' + md.trSharedCore.ki.toFixed(3),
+          loss: tShVal,
+          drawer: buildSharedCoreDrawerHtml(md.trSharedCore, 'T1', 'T2', isLineAvg, tShVal)
+        });
+      }
+
+      magItems.push(
         {
           key: 'mag_lr_core', name: 'Lr 副边谐振电感 · 磁芯铁损 (iGSE)',
-          sub: md ? ((md.lrCore.matLabel ? md.lrCore.matLabel + ' · ' : '') + 'Bpk=' + (md.lrCore.bPk * 1000).toFixed(1) + 'mT') : 'Lr 磁芯损耗',
-          resOrFreq: md ? ((cycle ? (cycle.fsUsed / 1000).toFixed(0) : (params.fs / 1000).toFixed(0)) + ' kHz') : '—',
+          sub: md ? ((md.lrCore.matLabel ? md.lrCore.matLabel + ' · ' : '') + 'Bpk=' + (md.lrCore.bPk * 1000).toFixed(1) + 'mT' + (md.lrCore.ve < (md.lrCore.veFull || md.lrCore.ve) * 0.999 ? ' · 独立腿' : '')) : 'Lr 磁芯损耗',
+          resOrFreq: fsKhzTxt,
           stress: md ? ('ΔB=' + (md.lrCore.deltaB * 1000).toFixed(1) + ' mT') : '—',
           frOrKi: md ? ('ki=' + md.lrCore.ki.toFixed(3)) : '—',
           loss: p.lrCore,
@@ -404,7 +489,21 @@
           loss: p.lrCopper,
           drawer: md ? buildCopperDrawerHtml(md.lrCu, 'Lr 谐振绕组', isLineAvg, p.lrCopper) : ''
         }
-      ];
+      );
+
+      if (md && md.lrTrSharedCore && (lossData.lrTrSharedActive || md.lrTrSharedActive)) {
+        var lrShVal = p.lrTrSharedCore || 0;
+        var baseTrName = isIpos ? 'T1' : 'Tr';
+        magItems.push({
+          key: 'mag_lr_tr_shared', name: baseTrName + '+Lr 磁集成共用柱 · 铁损 (iGSE)',
+          sub: (md.lrTrSharedCore.pol === 'additive' ? '同向叠磁(+)' : '反向消磁(−)') + ' · Bpk=' + (md.lrTrSharedCore.bPk * 1000).toFixed(1) + 'mT',
+          resOrFreq: fsKhzTxt,
+          stress: 'ΔBsh=' + (md.lrTrSharedCore.deltaB * 1000).toFixed(1) + ' mT',
+          frOrKi: 'ki=' + md.lrTrSharedCore.ki.toFixed(3),
+          loss: lrShVal,
+          drawer: buildSharedCoreDrawerHtml(md.lrTrSharedCore, baseTrName, 'Lr', isLineAvg, lrShVal)
+        });
+      }
 
       var magHtml = '';
       for (i = 0; i < magItems.length; i++) {
@@ -422,9 +521,20 @@
           magHtml += '<tr class="calc-drawer-row"><td colspan="7"><div class="calc-drawer">' + mi.drawer + '</div></td></tr>';
         }
       }
-      magHtml += '<tr class="subtotal-row"><td colspan="5"><strong>高频变压器 Tr 合计 (铁损 ' + p.trCore.toFixed(2) + 'W + 铜损 ' + p.trCopper.toFixed(2) + 'W)</strong></td><td class="num-bold">' + p.trTotal.toFixed(2) + ' W</td><td>' + ((p.trTotal / total) * 100).toFixed(1) + '%</td></tr>';
+      if (isIpos) {
+        var t1Tot = t1CoreVal + t1CuTot;
+        var t2Tot = (p.tr2Core || 0) + (p.tr2Copper || 0);
+        magHtml += '<tr class="subtotal-row"><td colspan="5"><strong>T1 独立腿合计 (铁损 ' + t1CoreVal.toFixed(2) + 'W + 铜损 ' + t1CuTot.toFixed(2) + 'W)</strong></td><td class="num-bold">' + t1Tot.toFixed(2) + ' W</td><td>' + ((t1Tot / total) * 100).toFixed(1) + '%</td></tr>';
+        magHtml += '<tr class="subtotal-row"><td colspan="5"><strong>T2 独立腿合计 (铁损 ' + (p.tr2Core || 0).toFixed(2) + 'W + 铜损 ' + (p.tr2Copper || 0).toFixed(2) + 'W)</strong></td><td class="num-bold">' + t2Tot.toFixed(2) + ' W</td><td>' + ((t2Tot / total) * 100).toFixed(1) + '%</td></tr>';
+        if ((p.trSharedCore || 0) > 0 || (p.lrTrSharedCore || 0) > 0) {
+          var shTot = (p.trSharedCore || 0) + (p.lrTrSharedCore || 0);
+          magHtml += '<tr class="subtotal-row"><td colspan="5"><strong>共用磁柱合计 (T1/T2 ' + (p.trSharedCore || 0).toFixed(2) + 'W + T1/Lr ' + (p.lrTrSharedCore || 0).toFixed(2) + 'W)</strong></td><td class="num-bold">' + shTot.toFixed(2) + ' W</td><td>' + ((shTot / total) * 100).toFixed(1) + '%</td></tr>';
+        }
+      } else {
+        magHtml += '<tr class="subtotal-row"><td colspan="5"><strong>高频变压器 Tr 合计 (铁损 ' + p.trCore.toFixed(2) + 'W + 铜损 ' + p.trCopper.toFixed(2) + 'W' + ((p.lrTrSharedCore || 0) > 0 ? ', 含共用柱 ' + (p.lrTrSharedCore || 0).toFixed(2) + 'W' : '') + ')</strong></td><td class="num-bold">' + p.trTotal.toFixed(2) + ' W</td><td>' + ((p.trTotal / total) * 100).toFixed(1) + '%</td></tr>';
+      }
       magHtml += '<tr class="subtotal-row"><td colspan="5"><strong>副边谐振电感 Lr 合计 (铁损 ' + p.lrCore.toFixed(2) + 'W + 铜损 ' + p.lrCopper.toFixed(2) + 'W)</strong></td><td class="num-bold">' + p.lrTotal.toFixed(2) + ' W</td><td>' + ((p.lrTotal / total) * 100).toFixed(1) + '%</td></tr>';
-      magHtml += '<tr class="total-row"><td colspan="5"><strong>磁件总损耗 (Tr + Lr)</strong></td><td class="num-bold">' + p.magTotal.toFixed(2) + ' W</td><td>' + ((p.magTotal / total) * 100).toFixed(1) + '%</td></tr>';
+      magHtml += '<tr class="total-row"><td colspan="5"><strong>磁件总损耗 (' + (isIpos ? 'T1 + T2 + 共用柱 + Lr' : 'Tr + Lr') + ' · 铁损 ' + (p.trCore + p.lrCore).toFixed(2) + 'W + 铜损 ' + (p.trCopper + p.lrCopper).toFixed(2) + 'W)</strong></td><td class="num-bold">' + p.magTotal.toFixed(2) + ' W</td><td>' + ((p.magTotal / total) * 100).toFixed(1) + '%</td></tr>';
       magBody.innerHTML = magHtml;
     }
 

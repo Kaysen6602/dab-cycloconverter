@@ -2747,3 +2747,105 @@ tr.sweep-best-row {
   color: var(--text-main);
   background: var(--bg-inset);
 }
+
+/* IPOS Dual-Transformer Slider & Magnetic Integration Box */
+.ipos-slider-box {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 7px 9px;
+  background: var(--bg-panel);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ipos-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ipos-slider-track-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ipos-range {
+  width: 56px;
+  flex: 0 0 56px;
+  cursor: pointer;
+}
+
+.ipos-end-lbl {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+  transition: color 0.12s ease;
+}
+
+.ipos-end-lbl.active {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.mag-int-box {
+  border: 1px dashed rgba(245, 158, 11, 0.45);
+  border-radius: 7px;
+  padding: 7px 8px;
+  margin-top: 6px;
+  background: rgba(245, 158, 11, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.shared-core-frame {
+  fill: rgba(245, 158, 11, 0.08);
+  stroke: #f59e0b;
+  stroke-width: 1.4;
+  stroke-dasharray: 4 3;
+}
+
+.shared-core-bridge {
+  fill: none;
+  stroke: #f59e0b;
+  stroke-width: 2.2;
+  stroke-dasharray: 5 3;
+  stroke-linecap: round;
+}
+
+.shared-core-lbl {
+  fill: #f59e0b;
+  font-size: 10px;
+  font-weight: 700;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+[data-theme="light"] .mag-int-box {
+  background: rgba(245, 158, 11, 0.07);
+  border-color: rgba(217, 119, 6, 0.5);
+}
+
+[data-theme="light"] .shared-core-frame {
+  fill: rgba(217, 119, 6, 0.08);
+  stroke: #d97706;
+}
+
+[data-theme="light"] .shared-core-bridge {
+  stroke: #d97706;
+}
+
+[data-theme="light"] .shared-core-lbl {
+  fill: #b45309;
+}
+
+#pane-tr2-config .param-group-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}

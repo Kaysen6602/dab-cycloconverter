@@ -278,6 +278,43 @@
     setVal('num-lr-dim', m.lrDim, 2);
     setVal('num-lr-lay', m.lrLayers, 1);
 
+    // IPOS Dual-Transformer (T2) & Shared Cores
+    setVal('num-tr1-share', typeof m.tr1RatioShare === 'number' ? m.tr1RatioShare : 0.5, 2);
+    setVal('num-ae-tr2', (m.aeTr2 || 3.5e-4) * 1e6, 0);
+    setVal('num-ve-tr2', (m.veTr2 || 4.2e-5) * 1e6, 0);
+    setVal('num-le-tr2', (m.leTr2 || 0.120) * 1e3, 1);
+    setVal('num-np-tr2', m.np2 || 3, 0);
+    setVal('num-stein2-k', m.steinK2 || 24.5, 1);
+    setVal('num-stein2-a', m.steinAlpha2 || 1.42, 2);
+    setVal('num-stein2-b', m.steinBeta2 || 2.68, 2);
+    setVal('num-tr2-bsat', m.tr2Bsat || 0.41, 2);
+    syncCoreDropdowns('tr2');
+
+    if ($('sel-tr2p-wire')) $('sel-tr2p-wire').value = m.tr2pWireType || 'flat';
+    setVal('num-tr2p-scu', m.tr2pScu || 14.0, 1);
+    setVal('num-tr2p-lcu', m.tr2pLcu || 0.36, 2);
+    setVal('num-tr2p-tcu', m.tr2pTcu || 95, 0);
+    setVal('num-tr2p-dim', m.tr2pDim || 0.25, 2);
+    setVal('num-tr2p-lay', m.tr2pLayers || 2, 1);
+
+    if ($('sel-tr2s-wire')) $('sel-tr2s-wire').value = m.tr2sWireType || 'litz';
+    setVal('num-tr2s-scu', m.tr2sScu || 2.5, 1);
+    setVal('num-tr2s-lcu', m.tr2sLcu || 1.25, 2);
+    setVal('num-tr2s-tcu', m.tr2sTcu || 95, 0);
+    setVal('num-tr2s-dim', m.tr2sDim || 0.10, 2);
+    setVal('num-tr2s-lay', m.tr2sLayers || 2, 1);
+
+    if ($('chk-tr-shared-core')) $('chk-tr-shared-core').checked = !!m.trSharedCore;
+    if ($('sel-tr-share-pol')) $('sel-tr-share-pol').value = m.trSharePol || 'subtractive';
+    setVal('num-tr-share-ae', (m.trShareAe || 3.5e-4) * 1e6, 0);
+    setVal('num-tr-share-ve', (m.trShareVe || 1.6e-5) * 1e6, 0);
+
+    if ($('chk-lr-tr-shared')) $('chk-lr-tr-shared').checked = !!m.lrTrSharedCore;
+    if ($('sel-lr-tr-share-pol')) $('sel-lr-tr-share-pol').value = m.lrTrSharePol || 'subtractive';
+    setVal('num-lr-tr-share-ae', (m.lrTrShareAe || 3.0e-4) * 1e6, 0);
+    setVal('num-lr-tr-share-ve', (m.lrTrShareVe || 1.4e-5) * 1e6, 0);
+    syncTrConfigUI();
+
     setVal('num-cdc-uf', (m.cdc || 680e-6) * 1e6, 0);
     setVal('num-esr-cdc', (m.esrCdc || 0.001) * 1e3, 1);
     setVal('num-esr-cr', (m.esrCr || 0.012) * 1e3, 1);
@@ -336,7 +373,7 @@
       o.textContent = c.label;
       selCat.appendChild(o);
     });
-    if (!m[catKey]) m[catKey] = prefix === 'tr' ? 'ferrite' : 'powder';
+    if (!m[catKey]) m[catKey] = (prefix === 'tr' || prefix === 'tr2') ? 'ferrite' : 'powder';
     selCat.value = m[catKey];
 
     var vendors = Presets.getCoreVendors(m[catKey]);
@@ -380,6 +417,15 @@
       if ($('num-stein-a')) $('num-stein-a').value = mat.alpha.toFixed(2);
       if ($('num-stein-b')) $('num-stein-b').value = mat.beta.toFixed(2);
       if ($('num-tr-bsat')) $('num-tr-bsat').value = mat.bsat.toFixed(2);
+    } else if (prefix === 'tr2') {
+      m.steinK2 = mat.k;
+      m.steinAlpha2 = mat.alpha;
+      m.steinBeta2 = mat.beta;
+      m.tr2Bsat = mat.bsat;
+      if ($('num-stein2-k')) $('num-stein2-k').value = mat.k.toFixed(1);
+      if ($('num-stein2-a')) $('num-stein2-a').value = mat.alpha.toFixed(2);
+      if ($('num-stein2-b')) $('num-stein2-b').value = mat.beta.toFixed(2);
+      if ($('num-tr2-bsat')) $('num-tr2-bsat').value = mat.bsat.toFixed(2);
     } else {
       m.lrSteinK = mat.k;
       m.lrSteinAlpha = mat.alpha;
@@ -391,6 +437,32 @@
       if ($('num-lr-bsat')) $('num-lr-bsat').value = mat.bsat.toFixed(2);
     }
     if (triggerCalc) recomputeAll();
+  }
+
+  function syncTrConfigUI() {
+    var p = state.params;
+    if (!p) return;
+    var m = p.mag || {};
+    var isIpos = p.trConfig === 'ipos';
+    var v = isIpos ? '1' : '0';
+    if ($('rng-tr-config')) $('rng-tr-config').value = v;
+    if ($('rng-tr-config-mag')) $('rng-tr-config-mag').value = v;
+    if ($('lbl-tr-config-state')) $('lbl-tr-config-state').textContent = isIpos ? '原并副串 (T1+T2)' : '单变压器';
+    if ($('lbl-tr-config-state-mag')) $('lbl-tr-config-state-mag').textContent = isIpos ? '原并副串 (T1+T2)' : '单变压器';
+    if ($('lbl-tr-cfg-single')) $('lbl-tr-cfg-single').classList.toggle('active', !isIpos);
+    if ($('lbl-tr-cfg-ipos')) $('lbl-tr-cfg-ipos').classList.toggle('active', isIpos);
+    if ($('lbl-tr-cfg-single-mag')) $('lbl-tr-cfg-single-mag').classList.toggle('active', !isIpos);
+    if ($('lbl-tr-cfg-ipos-mag')) $('lbl-tr-cfg-ipos-mag').classList.toggle('active', isIpos);
+    if ($('title-tr1-group')) $('title-tr1-group').textContent = isIpos ? '高频变压器 T1 (原边并联 / 副边串联)' : '高频变压器 Tr (磁芯与绕组)';
+    if ($('pane-tr2-config')) $('pane-tr2-config').classList.toggle('hidden', !isIpos);
+    if ($('wrap-tr-shared-opt')) $('wrap-tr-shared-opt').classList.toggle('hidden', !isIpos);
+    if ($('row-tr-shared-params')) $('row-tr-shared-params').classList.toggle('hidden', !isIpos || !m.trSharedCore);
+    if ($('row-lr-tr-shared-params')) $('row-lr-tr-shared-params').classList.toggle('hidden', !m.lrTrSharedCore);
+    if ($('badge-ipos-ratio')) {
+      var w1 = typeof m.tr1RatioShare === 'number' ? m.tr1RatioShare : 0.5;
+      var tot = 1 / Math.max(p.n, 0.05);
+      $('badge-ipos-ratio').textContent = 'T1 1:' + (tot * w1).toFixed(2) + ' + T2 1:' + (tot * (1 - w1)).toFixed(2);
+    }
   }
 
   function syncDeviceFields() {
@@ -664,7 +736,10 @@
       if ($('badge-trp-live')) $('badge-trp-live').textContent = fmtB(md.trPriCu);
       if ($('badge-trs-live')) $('badge-trs-live').textContent = fmtB(md.trSecCu);
       if ($('badge-lr-live')) $('badge-lr-live').textContent = fmtB(md.lrCu);
+      if (md.tr2PriCu && $('badge-tr2p-live')) $('badge-tr2p-live').textContent = fmtB(md.tr2PriCu);
+      if (md.tr2SecCu && $('badge-tr2s-live')) $('badge-tr2s-live').textContent = fmtB(md.tr2SecCu);
     }
+    syncTrConfigUI();
   }
 
   function renderThermalLiveGrid() {
@@ -2210,10 +2285,10 @@
           }
           if ($('cm-vendor')) $('cm-vendor').value = m[venKey] || '';
           if ($('cm-grade')) $('cm-grade').value = '';
-          if ($('cm-k')) $('cm-k').value = prefix === 'tr' ? m.steinK : m.lrSteinK;
-          if ($('cm-alpha')) $('cm-alpha').value = prefix === 'tr' ? m.steinAlpha : m.lrSteinAlpha;
-          if ($('cm-beta')) $('cm-beta').value = prefix === 'tr' ? m.steinBeta : m.lrSteinBeta;
-          if ($('cm-bsat')) $('cm-bsat').value = prefix === 'tr' ? (m.trBsat || 0.41) : (m.lrBsat || 1.25);
+          if ($('cm-k')) $('cm-k').value = prefix === 'tr' ? m.steinK : (prefix === 'tr2' ? m.steinK2 : m.lrSteinK);
+          if ($('cm-alpha')) $('cm-alpha').value = prefix === 'tr' ? m.steinAlpha : (prefix === 'tr2' ? m.steinAlpha2 : m.lrSteinAlpha);
+          if ($('cm-beta')) $('cm-beta').value = prefix === 'tr' ? m.steinBeta : (prefix === 'tr2' ? m.steinBeta2 : m.lrSteinBeta);
+          if ($('cm-bsat')) $('cm-bsat').value = prefix === 'tr' ? (m.trBsat || 0.41) : (prefix === 'tr2' ? (m.tr2Bsat || 0.41) : (m.lrBsat || 1.25));
           if ($('core-material-modal')) $('core-material-modal').classList.remove('hidden');
         });
       }
@@ -2229,6 +2304,7 @@
       }
     }
     setupCoreCascade('tr');
+    setupCoreCascade('tr2');
     setupCoreCascade('lr');
 
     if ($('cm-cat')) {
@@ -2279,8 +2355,10 @@
           m[coreModalTarget + 'CoreGrade'] = saved.grade;
           syncCoreDropdowns(coreModalTarget);
           applyCoreMaterialSelection(coreModalTarget, true);
-          // Also refresh the other selector in case same cat/vendor was open
-          syncCoreDropdowns(coreModalTarget === 'tr' ? 'lr' : 'tr');
+          // Refresh all core selectors in case same cat/vendor was open
+          ['tr', 'tr2', 'lr'].forEach(function (px) {
+            if (px !== coreModalTarget) syncCoreDropdowns(px);
+          });
         }
         if ($('core-material-modal')) $('core-material-modal').classList.add('hidden');
       });
@@ -2325,6 +2403,88 @@
     bindDevInput('num-lr-tcu', 'mag', 'lrTcu', 1);
     bindDevInput('num-lr-dim', 'mag', 'lrDim', 1);
     bindDevInput('num-lr-lay', 'mag', 'lrLayers', 1);
+
+    // IPOS Dual-Transformer Slider Toggle (synchronized between Port & Magnetics tabs)
+    function setTrConfig(isIpos) {
+      state.params.trConfig = isIpos ? 'ipos' : 'single';
+      syncTrConfigUI();
+      recomputeAll();
+    }
+    ['rng-tr-config', 'rng-tr-config-mag'].forEach(function (id) {
+      var el = $(id);
+      if (el) el.addEventListener('input', function () { setTrConfig(this.value === '1'); });
+    });
+    ['lbl-tr-cfg-single', 'lbl-tr-cfg-single-mag'].forEach(function (id) {
+      var el = $(id);
+      if (el) el.addEventListener('click', function () { setTrConfig(false); });
+    });
+    ['lbl-tr-cfg-ipos', 'lbl-tr-cfg-ipos-mag'].forEach(function (id) {
+      var el = $(id);
+      if (el) el.addEventListener('click', function () { setTrConfig(true); });
+    });
+
+    // IPOS T2 Core & Winding Inputs
+    bindDevInput('num-tr1-share', 'mag', 'tr1RatioShare', 1);
+    bindDevInput('num-ae-tr2', 'mag', 'aeTr2', 1e-6);
+    bindDevInput('num-ve-tr2', 'mag', 'veTr2', 1e-9);
+    bindDevInput('num-le-tr2', 'mag', 'leTr2', 1e-3);
+    bindDevInput('num-np-tr2', 'mag', 'np2', 1);
+    bindDevInput('num-stein2-k', 'mag', 'steinK2', 1);
+    bindDevInput('num-stein2-a', 'mag', 'steinAlpha2', 1);
+    bindDevInput('num-stein2-b', 'mag', 'steinBeta2', 1);
+    bindDevInput('num-tr2-bsat', 'mag', 'tr2Bsat', 1);
+
+    bindSelectInput('sel-tr2p-wire', 'mag', 'tr2pWireType');
+    bindDevInput('num-tr2p-scu', 'mag', 'tr2pScu', 1);
+    bindDevInput('num-tr2p-lcu', 'mag', 'tr2pLcu', 1);
+    bindDevInput('num-tr2p-tcu', 'mag', 'tr2pTcu', 1);
+    bindDevInput('num-tr2p-dim', 'mag', 'tr2pDim', 1);
+    bindDevInput('num-tr2p-lay', 'mag', 'tr2pLayers', 1);
+
+    bindSelectInput('sel-tr2s-wire', 'mag', 'tr2sWireType');
+    bindDevInput('num-tr2s-scu', 'mag', 'tr2sScu', 1);
+    bindDevInput('num-tr2s-lcu', 'mag', 'tr2sLcu', 1);
+    bindDevInput('num-tr2s-tcu', 'mag', 'tr2sTcu', 1);
+    bindDevInput('num-tr2s-dim', 'mag', 'tr2sDim', 1);
+    bindDevInput('num-tr2s-lay', 'mag', 'tr2sLayers', 1);
+
+    if ($('btn-sync-t1-t2')) {
+      $('btn-sync-t1-t2').addEventListener('click', function () {
+        var m = state.params.mag;
+        m.tr2CoreCat = m.trCoreCat; m.tr2CoreVendor = m.trCoreVendor; m.tr2CoreGrade = m.trCoreGrade;
+        m.tr2Bsat = m.trBsat; m.np2 = m.np; m.aeTr2 = m.aeTr; m.veTr2 = m.veTr; m.leTr2 = m.leTr;
+        m.steinK2 = m.steinK; m.steinAlpha2 = m.steinAlpha; m.steinBeta2 = m.steinBeta;
+        m.tr2pWireType = m.trpWireType; m.tr2pScu = m.trpScu; m.tr2pLcu = m.trpLcu;
+        m.tr2pTcu = m.trpTcu; m.tr2pDim = m.trpDim; m.tr2pLayers = m.trpLayers;
+        m.tr2sWireType = m.trsWireType; m.tr2sScu = m.trsScu; m.tr2sLcu = +(m.trsLcu * 0.5).toFixed(2);
+        m.tr2sTcu = m.trsTcu; m.tr2sDim = m.trsDim; m.tr2sLayers = m.trsLayers;
+        syncInputsFromParams();
+        recomputeAll();
+      });
+    }
+
+    // Shared Core ① (T1/T2) & Shared Core ② (Lr/Tr)
+    if ($('chk-tr-shared-core')) {
+      $('chk-tr-shared-core').addEventListener('change', function () {
+        state.params.mag.trSharedCore = !!this.checked;
+        syncTrConfigUI();
+        recomputeAll();
+      });
+    }
+    bindSelectInput('sel-tr-share-pol', 'mag', 'trSharePol');
+    bindDevInput('num-tr-share-ae', 'mag', 'trShareAe', 1e-6);
+    bindDevInput('num-tr-share-ve', 'mag', 'trShareVe', 1e-9);
+
+    if ($('chk-lr-tr-shared')) {
+      $('chk-lr-tr-shared').addEventListener('change', function () {
+        state.params.mag.lrTrSharedCore = !!this.checked;
+        syncTrConfigUI();
+        recomputeAll();
+      });
+    }
+    bindSelectInput('sel-lr-tr-share-pol', 'mag', 'lrTrSharePol');
+    bindDevInput('num-lr-tr-share-ae', 'mag', 'lrTrShareAe', 1e-6);
+    bindDevInput('num-lr-tr-share-ve', 'mag', 'lrTrShareVe', 1e-9);
 
     // Capacitors & 2-Stage Output LC Filter
     bindDevInput('num-cdc-uf', 'mag', 'cdc', 1e-6);
