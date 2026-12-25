@@ -69,7 +69,8 @@
   }
 
   function wireTypeLabel(wt) {
-    if (wt === 'flat') return '扁铜线';
+    if (wt === 'flat') return '扁铜线 (平绕)';
+    if (wt === 'edge') return '立绕扁铜线';
     if (wt === 'litz') return '利兹线';
     if (wt === 'pcb') return 'PCB铜箔';
     return '圆铜线';
@@ -456,11 +457,17 @@
       );
     }
 
+    var step2Formula = (cu.wireType === 'edge')
+      ? ('基波趋肤深度 δ₁=' + cu.delta1Mm.toFixed(3) + 'mm, 立绕单层 m=1, d_eff=w√η=' + (cu.dEffMm || 0).toFixed(2) + 'mm (η=' + (cu.edgeEta || 0.8).toFixed(2) + ', k2D=' + (cu.edgeFringe || 1.0).toFixed(2) + ')')
+      : ('基波趋肤深度 δ₁=' + cu.delta1Mm.toFixed(3) + 'mm, 等效层数 m_eff=' + cu.layers);
+    var step2Val = (cu.wireType === 'edge' && typeof cu.fr1d1 === 'number')
+      ? ('FR,1D(1)=' + cu.fr1d1.toFixed(3) + ' → FR(1)=' + cu.fr1.toFixed(3) + ' · 全周期综合 <strong>FR,eff=' + cu.frEff.toFixed(3) + '</strong> · Rac,eff=' + fmtRes(cu.racEff))
+      : ('FR(1)=' + cu.fr1.toFixed(3) + ' · 全周期综合 <strong>FR,eff=' + cu.frEff.toFixed(3) + '</strong> · Rac,eff=' + fmtRes(cu.racEff));
+
     return avgNote + '<div class="calc-grid">' +
       stepCard('1. 铜线几何与温度电阻率', wireTypeLabel(cu.wireType) + specTag + ' · Scu=' + cu.scu.toFixed(2) + 'mm², Lcu=' + cu.lcu.toFixed(2) + 'm, Tcu=' + cu.tcu.toFixed(0) + '°C',
         'ρ(Tcu) = ' + (cu.rho * 1e8).toFixed(3) + '×10⁻⁸ Ω·m → <strong>Rdc = ' + fmtRes(cu.rdc) + '</strong>') +
-      stepCard('2. Dowell 高频趋肤/邻近系数', '基波趋肤深度 δ₁=' + cu.delta1Mm.toFixed(3) + 'mm, 等效层数 m_eff=' + cu.layers,
-        'FR(1)=' + cu.fr1.toFixed(3) + ' · 全周期综合 <strong>FR,eff=' + cu.frEff.toFixed(3) + '</strong> · Rac,eff=' + fmtRes(cu.racEff)) +
+      stepCard('2. Dowell 高频趋肤/邻近系数', step2Formula, step2Val) +
       stepCard('3. 全周期谐波叠加铜损闭合', 'Irms,line=' + cu.iRms.toFixed(2) + 'A' + maxTag + ' · P̄cu = Irms,line²·Rdc·FR,eff',
         (hText || '工频/直流为主') + '→ Pdc=' + cu.pDc.toFixed(2) + 'W → <strong>P̄cu=' + cu.pCu.toFixed(2) + 'W</strong>') +
       '</div>' + tbl;

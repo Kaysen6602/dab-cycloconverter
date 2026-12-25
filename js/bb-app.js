@@ -461,6 +461,11 @@
     if (typeof mag.flatThick !== 'number') mag.flatThick = 0.50;
     if (typeof mag.flatWidth !== 'number') mag.flatWidth = 12.0;
     if (typeof mag.flatNpar !== 'number') mag.flatNpar = 2;
+    if (typeof mag.flatLayers !== 'number') mag.flatLayers = mag.layers || 1.5;
+    if (typeof mag.edgeThick !== 'number') mag.edgeThick = 1.00;
+    if (typeof mag.edgeWidth !== 'number') mag.edgeWidth = 12.0;
+    if (typeof mag.edgeEta !== 'number') mag.edgeEta = 0.80;
+    if (typeof mag.edgeFringe !== 'number') mag.edgeFringe = 1.35;
     if (typeof mag.litzD !== 'number') mag.litzD = 0.10;
     if (typeof mag.litzStrands !== 'number') mag.litzStrands = 1500;
     if (typeof mag.litzLayers !== 'number') mag.litzLayers = mag.layers || 1.5;
@@ -481,7 +486,15 @@
       var np = Math.max(Math.round(mag.flatNpar), 1);
       mag.scu = h * w * np;
       mag.dim = h;
-      mag.layers = Math.max(mag.layers || 1.5, 0.5);
+      mag.layers = Math.max(mag.flatLayers || 1.5, 0.5);
+    } else if (wt === 'edge') {
+      var et = Math.max(mag.edgeThick, 0.05);
+      var ew = Math.max(mag.edgeWidth, 0.5);
+      mag.edgeEta = Math.min(Math.max(mag.edgeEta || 0.80, 0.2), 1.0);
+      mag.edgeFringe = Math.max(mag.edgeFringe || 1.0, 1.0);
+      mag.scu = et * ew;
+      mag.dim = ew;
+      mag.layers = 1;
     } else if (wt === 'litz') {
       var ds = Math.max(mag.litzD, 0.03);
       var ns = Math.max(Math.round(mag.litzStrands), 1);
@@ -516,7 +529,11 @@
     setV('bb-num-flat-h', m.flatThick);
     setV('bb-num-flat-w', m.flatWidth);
     setV('bb-num-flat-np', m.flatNpar);
-    setV('bb-num-flat-layers', m.layers);
+    setV('bb-num-flat-layers', m.flatLayers);
+    setV('bb-num-edge-t', m.edgeThick);
+    setV('bb-num-edge-w', m.edgeWidth);
+    setV('bb-num-edge-eta', m.edgeEta);
+    setV('bb-num-edge-k2d', m.edgeFringe);
     setV('bb-num-litz-d', m.litzD);
     setV('bb-num-litz-n', m.litzStrands);
     setV('bb-num-litz-layers', m.litzLayers);
@@ -527,7 +544,7 @@
     setV('bb-num-pcb-w', m.pcbWidth);
     setV('bb-num-pcb-layers', m.pcbLayers);
 
-    ['flat', 'litz', 'round', 'pcb'].forEach(function (k) {
+    ['flat', 'edge', 'litz', 'round', 'pcb'].forEach(function (k) {
       var pane = $('bb-wire-pane-' + k);
       if (pane) pane.classList.toggle('hidden', k !== wt);
     });
@@ -1429,7 +1446,11 @@
     bindWireField('bb-num-flat-h', 'flatThick', false);
     bindWireField('bb-num-flat-w', 'flatWidth', false);
     bindWireField('bb-num-flat-np', 'flatNpar', true);
-    bindWireField('bb-num-flat-layers', 'layers', false);
+    bindWireField('bb-num-flat-layers', 'flatLayers', false);
+    bindWireField('bb-num-edge-t', 'edgeThick', false);
+    bindWireField('bb-num-edge-w', 'edgeWidth', false);
+    bindWireField('bb-num-edge-eta', 'edgeEta', false);
+    bindWireField('bb-num-edge-k2d', 'edgeFringe', false);
     bindWireField('bb-num-litz-d', 'litzD', false);
     bindWireField('bb-num-litz-n', 'litzStrands', true);
     bindWireField('bb-num-litz-layers', 'litzLayers', false);

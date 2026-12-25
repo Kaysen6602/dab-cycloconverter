@@ -393,6 +393,11 @@
         } else if (cu.wireType === 'round') {
           wireConvLine = '圆铜线: d_eff = 0.8342×d = 0.8342×' + dBase.toFixed(3) + ' = ' + dEff.toFixed(4) + ' mm\n' +
             '等效层数 m_eff = ' + mEff.toFixed(2);
+        } else if (cu.wireType === 'edge') {
+          var etaE = (typeof cu.edgeEta === 'number') ? cu.edgeEta : 0.80;
+          var k2dE = (typeof cu.edgeFringe === 'number') ? cu.edgeFringe : 1.35;
+          wireConvLine = '立绕扁铜线: d_eff = w·√η = ' + dBase.toFixed(2) + '×√' + etaE.toFixed(2) + ' = ' + dEff.toFixed(3) + ' mm\n' +
+            '单层立绕 m_eff = 1.00 · 2D 气隙扩散系数 k2D = ' + k2dE.toFixed(2);
         } else if (cu.wireType === 'pcb') {
           wireConvLine = 'PCB 铜箔: d_eff = h_cu = ' + dEff.toFixed(3) + ' mm\n' +
             '等效层数 m_eff = ' + mEff.toFixed(2);
@@ -401,13 +406,18 @@
             '等效层数 m_eff = ' + mEff.toFixed(2);
         }
 
+        var edgeFixLine = '';
+        if (cu.wireType === 'edge' && typeof cu.fr1d1 === 'number') {
+          var k2dVal = (typeof cu.edgeFringe === 'number') ? cu.edgeFringe : 1.35;
+          edgeFixLine = '\nFR,1 = 1 + k2D·(FR,1D − 1) = 1 + ' + k2dVal.toFixed(2) + '×(' + cu.fr1d1.toFixed(4) + ' − 1) = ' + fr1Val.toFixed(4);
+        }
         var dowellLine = cu.usedTaylor1
           ? ('ξ₁ = ' + x1.toFixed(4) + ' < 0.05 (采用 Taylor 展开避免数值相消)\n' +
-            'FR,1 = 1 + [(5·m_eff² − 1)/45]·ξ₁⁴ = ' + fr1Val.toFixed(4) + '\n' +
+            'FR,1 = 1 + [(5·m_eff² − 1)/45]·ξ₁⁴ = ' + (cu.wireType === 'edge' && typeof cu.fr1d1 === 'number' ? cu.fr1d1 : fr1Val).toFixed(4) + edgeFixLine + '\n' +
             'Rac,1 = Rdc × FR,1 = ' + rdcMo.toFixed(3) + ' × ' + fr1Val.toFixed(4) + ' = ' + (rdcMo * fr1Val).toFixed(3) + ' mΩ')
           : ('M(ξ) = [sinh(2ξ)+sin(2ξ)] / [cosh(2ξ)−cos(2ξ)]  ⇒ M(ξ₁) = ' + mReal1.toFixed(4) + '\n' +
             'D(ξ) = [sinh(ξ)−sin(ξ)] / [cosh(ξ)+cos(ξ)]     ⇒ D(ξ₁) = ' + dReal1.toFixed(4) + '\n' +
-            'FR,1 = ξ₁·[M(ξ₁) + (2/3)·(m_eff²−1)·D(ξ₁)] = ' + fr1Val.toFixed(4) + '  (Rac,1=' + (rdcMo * fr1Val).toFixed(3) + 'mΩ)');
+            'FR,1D = ξ₁·[M(ξ₁) + (2/3)·(m_eff²−1)·D(ξ₁)] = ' + (cu.wireType === 'edge' && typeof cu.fr1d1 === 'number' ? cu.fr1d1 : fr1Val).toFixed(4) + edgeFixLine + '  (Rac,1=' + (rdcMo * fr1Val).toFixed(3) + 'mΩ)');
 
         var harmRowsHtml = '';
         var allH = cu.allHarmonics || [];

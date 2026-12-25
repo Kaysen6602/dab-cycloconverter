@@ -1231,7 +1231,7 @@
   }
 
   // Dowell AC winding factor & harmonic DFT copper loss
-  function calcDowellFR(h, f1, wireType, dimMm, scuMm2, layers, rho, useDimForRound) {
+  function calcDowellFR(h, f1, wireType, dimMm, scuMm2, layers, rho, useDimForRound, edgeEta, edgeFringe) {
     var fh = Math.max(h * f1, 1);
     var mu0 = 4 * Math.PI * 1e-7;
     var delta = Math.sqrt(rho / (Math.PI * fh * mu0));
@@ -1239,6 +1239,8 @@
     var m = Math.max(layers || 1, 0.5);
     var nStrands = 1;
     var dBaseMm = Math.max(dimMm || 0.4, 0.02);
+    var eta = 1.0;
+    var k2d = 1.0;
     if (wireType === 'round') {
       var dRound = (useDimForRound && dimMm > 0)
         ? Math.max(dimMm, 0.05) * 1e-3
@@ -1251,18 +1253,30 @@
       dEff = 0.8342 * dStrandMm * 1e-3;
       nStrands = Math.max(1, Math.max(scuMm2, 0.05) / (Math.PI * Math.pow(dStrandMm * 0.5, 2)));
       m = Math.max(layers || 1, 1) * (1 + 0.12 * Math.log10(nStrands));
+    } else if (wireType === 'edge') {
+      // Single-layer porous Dowell model for edge-wound flat copper wire + 2D radial fringing factor
+      eta = clamp((typeof edgeEta === 'number' && isFinite(edgeEta)) ? edgeEta : 0.80, 0.2, 1.0);
+      k2d = Math.max((typeof edgeFringe === 'number' && isFinite(edgeFringe)) ? edgeFringe : 1.0, 1.0);
+      dBaseMm = Math.max(dimMm || 6.0, 0.2);
+      dEff = dBaseMm * Math.sqrt(eta) * 1e-3;
+      m = 1;
     } else {
       // flat copper or PCB trace
       dEff = dBaseMm * 1e-3;
     }
 
-    var x = Math.min(dEff / Math.max(delta, 1e-9), 20);
+    var x = dEff / Math.max(delta, 1e-9);
     var fr, M_real, D_real, usedTaylor = false;
     if (x < 0.05) {
       usedTaylor = true;
       M_real = 1 / Math.max(x, 1e-6);
       D_real = x / 3;
       fr = 1 + ((5 * m * m - 1) / 45) * Math.pow(x, 4);
+    } else if (x > 20) {
+      // Exact high-frequency asymptote avoids sinh/cosh overflow while keeping wide edge-wound wires monotonic
+      M_real = 1;
+      D_real = 1;
+      fr = x * (1 + (2 * (m * m - 1) / 3));
     } else {
       var sh2 = Math.sinh(2 * x);
       var ch2 = Math.cosh(2 * x);
@@ -1272,8 +1286,15 @@
       D_real = (Math.sinh(x) - Math.sin(x)) / Math.max(Math.cosh(x) + Math.cos(x), 1e-12);
       fr = x * (M_real + (2 * (m * m - 1) / 3) * D_real);
     }
+    var fr1d = Math.max(fr, 1);
+    if (wireType === 'edge') {
+      fr = 1 + k2d * Math.max(fr1d - 1, 0);
+    }
     return {
       fr: Math.max(fr, 1),
+      fr1d: fr1d,
+      edgeEta: eta,
+      edgeFringe: k2d,
       deltaMm: delta * 1000,
       dEffMm: dEff * 1000,
       dBaseMm: dBaseMm,
@@ -1310,7 +1331,9 @@
     var harmList = [];
     var allHarmonics = [];
     var useDimRound = !!cfg.useDimForRound;
-    var fr1Info = calcDowellFR(1, fs, cfg.wireType, cfg.dim, scu, cfg.layers, rho, useDimRound);
+    var edgeEta = cfg.edgeEta;
+    var edgeFringe = cfg.edgeFringe;
+    var fr1Info = calcDowellFR(1, fs, cfg.wireType, cfg.dim, scu, cfg.layers, rho, useDimRound, edgeEta, edgeFringe);
 
     for (var h = 1; h <= H; h++) {
       var re = 0, im = 0;
@@ -1324,7 +1347,7 @@
       im *= (2 / N);
       var ihRmsSq = 0.5 * (re * re + im * im);
       capturedSq += ihRmsSq;
-      var df = calcDowellFR(h, fs, cfg.wireType, cfg.dim, scu, cfg.layers, rho, useDimRound);
+      var df = calcDowellFR(h, fs, cfg.wireType, cfg.dim, scu, cfg.layers, rho, useDimRound, edgeEta, edgeFringe);
       var racH = rdc * df.fr;
       var pHarm = ihRmsSq * racH;
       pCu += pHarm;
@@ -1350,7 +1373,7 @@
     var remSq = Math.max(sumSq / N - capturedSq, 0);
     var tailFr = 1, tailLoss = 0;
     if (remSq > 1e-6) {
-      var tailDf = calcDowellFR(H + 1, fs, cfg.wireType, cfg.dim, scu, cfg.layers, rho, useDimRound);
+      var tailDf = calcDowellFR(H + 1, fs, cfg.wireType, cfg.dim, scu, cfg.layers, rho, useDimRound, edgeEta, edgeFringe);
       tailFr = tailDf.fr;
       tailLoss = remSq * rdc * tailFr;
       pCu += tailLoss;
@@ -1371,6 +1394,9 @@
       tcu: tcu,
       dim: cfg.dim || 0.1,
       layers: cfg.layers || 1,
+      edgeEta: fr1Info.edgeEta,
+      edgeFringe: fr1Info.edgeFringe,
+      fr1d1: fr1Info.fr1d,
       dBaseMm: fr1Info.dBaseMm,
       dEffMm: fr1Info.dEffMm,
       mEff: fr1Info.mEff,
@@ -1713,6 +1739,15 @@
           ? (h.toFixed(2) + '×' + w.toFixed(1) + 'mm ×' + Math.round(np) + '并')
           : '';
       }
+      if (wt === 'edge') {
+        var et = m[prefix + 'EdgeThick'];
+        var ew = m[prefix + 'EdgeWidth'];
+        var etaE = m[prefix + 'EdgeEta'];
+        var k2dE = m[prefix + 'EdgeFringe'];
+        return (isFinite(et) && isFinite(ew))
+          ? (et.toFixed(2) + '×' + ew.toFixed(1) + 'mm · η=' + (isFinite(etaE) ? etaE : 0.80).toFixed(2) + ' · k2D=' + (isFinite(k2dE) ? k2dE : 1.00).toFixed(2))
+          : '';
+      }
       if (wt === 'litz') {
         var ds = m[prefix + 'LitzD'];
         var ns = m[prefix + 'LitzStrands'];
@@ -1748,6 +1783,8 @@
       tcu: isCoupled ? tTrTemp : (mag.trpTcu || 95),
       dim: mag.trpDim || 0.25,
       layers: mag.trpLayers || 2,
+      edgeEta: (typeof mag.trpEdgeEta === 'number') ? mag.trpEdgeEta : 0.80,
+      edgeFringe: (typeof mag.trpEdgeFringe === 'number') ? mag.trpEdgeFringe : 1.00,
       useDimForRound: true
     }, fs, dftH);
     trpCu.wireSpec = buildWireSpec(mag, 'trp');
@@ -1759,6 +1796,8 @@
       tcu: isCoupled ? tTrTemp : (mag.trsTcu || 95),
       dim: mag.trsDim || 0.10,
       layers: mag.trsLayers || 3,
+      edgeEta: (typeof mag.trsEdgeEta === 'number') ? mag.trsEdgeEta : 0.80,
+      edgeFringe: (typeof mag.trsEdgeFringe === 'number') ? mag.trsEdgeFringe : 1.00,
       useDimForRound: true
     }, fs, dftH);
     trsCu.wireSpec = buildWireSpec(mag, 'trs');
@@ -1775,6 +1814,8 @@
         tcu: isCoupled ? tTrTemp : (mag.tr2pTcu || 95),
         dim: mag.tr2pDim || 0.25,
         layers: mag.tr2pLayers || 2,
+        edgeEta: (typeof mag.tr2pEdgeEta === 'number') ? mag.tr2pEdgeEta : 0.80,
+        edgeFringe: (typeof mag.tr2pEdgeFringe === 'number') ? mag.tr2pEdgeFringe : 1.00,
         useDimForRound: true
       }, fs, dftH);
       tr2pCu.wireSpec = buildWireSpec(mag, 'tr2p');
@@ -1785,6 +1826,8 @@
         tcu: isCoupled ? tTrTemp : (mag.tr2sTcu || 95),
         dim: mag.tr2sDim || 0.10,
         layers: mag.tr2sLayers || 2,
+        edgeEta: (typeof mag.tr2sEdgeEta === 'number') ? mag.tr2sEdgeEta : 0.80,
+        edgeFringe: (typeof mag.tr2sEdgeFringe === 'number') ? mag.tr2sEdgeFringe : 1.00,
         useDimForRound: true
       }, fs, dftH);
       tr2sCu.wireSpec = buildWireSpec(mag, 'tr2s');
@@ -1912,6 +1955,8 @@
       tcu: isCoupled ? tLrTemp : (mag.lrTcu || 90),
       dim: mag.lrDim || 0.10,
       layers: mag.lrLayers || 2,
+      edgeEta: (typeof mag.lrEdgeEta === 'number') ? mag.lrEdgeEta : 0.80,
+      edgeFringe: (typeof mag.lrEdgeFringe === 'number') ? mag.lrEdgeFringe : 1.35,
       useDimForRound: true
     }, fs, dftH);
     lrCu.wireSpec = buildWireSpec(mag, 'lr');

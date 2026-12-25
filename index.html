@@ -620,7 +620,8 @@
             <div class="mag-grid-2">
               <label class="mag-cell"><span>铜线类型</span>
                 <select class="param-select" id="sel-trp-wire">
-                  <option value="flat">扁铜线</option>
+                  <option value="flat">扁铜线 (平绕)</option>
+                  <option value="edge">立绕扁铜线</option>
                   <option value="litz">利兹线</option>
                   <option value="round">圆铜线</option>
                   <option value="pcb">PCB铜箔</option>
@@ -635,6 +636,12 @@
               <label class="mag-cell"><span>扁线宽度 w (mm)</span><input class="param-num" id="num-trp-flat-w" type="number" min="0.5" max="60" step="0.5" value="28.0"></label>
               <label class="mag-cell"><span>并绕根数 Np</span><input class="param-num" id="num-trp-flat-np" type="number" min="1" max="16" step="1" value="2"></label>
               <label class="mag-cell"><span>绕组层数 m</span><input class="param-num" id="num-trp-flat-layers" type="number" min="0.5" max="20" step="0.5" value="2"></label>
+            </div>
+            <div class="mag-grid-2 hidden" id="trp-wire-pane-edge" style="margin-top:6px;">
+              <label class="mag-cell"><span>轴向厚度 t (mm)</span><input class="param-num" id="num-trp-edge-t" type="number" min="0.05" max="6" step="0.05" value="1.00"></label>
+              <label class="mag-cell"><span>径向宽度 w (mm)</span><input class="param-num" id="num-trp-edge-w" type="number" min="0.5" max="40" step="0.25" value="14.0"></label>
+              <label class="mag-cell"><span>轴向填充率 η</span><input class="param-num" id="num-trp-edge-eta" type="number" min="0.2" max="1.0" step="0.05" value="0.80"></label>
+              <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="num-trp-edge-k2d" type="number" min="1.0" max="4.0" step="0.05" value="1.00"></label>
             </div>
             <div class="mag-grid-2 hidden" id="trp-wire-pane-litz" style="margin-top:6px;">
               <label class="mag-cell"><span>单股线径 ds (mm)</span><input class="param-num" id="num-trp-litz-d" type="number" min="0.03" max="0.6" step="0.01" value="0.10"></label>
@@ -658,7 +665,8 @@
             <div class="mag-grid-2">
               <label class="mag-cell"><span>铜线类型</span>
                 <select class="param-select" id="sel-trs-wire">
-                  <option value="flat">扁铜线</option>
+                  <option value="flat">扁铜线 (平绕)</option>
+                  <option value="edge">立绕扁铜线</option>
                   <option value="litz">利兹线</option>
                   <option value="round">圆铜线</option>
                   <option value="pcb">PCB铜箔</option>
@@ -673,6 +681,12 @@
               <label class="mag-cell"><span>扁线宽度 w (mm)</span><input class="param-num" id="num-trs-flat-w" type="number" min="0.5" max="60" step="0.5" value="12.5"></label>
               <label class="mag-cell"><span>并绕根数 Np</span><input class="param-num" id="num-trs-flat-np" type="number" min="1" max="16" step="1" value="1"></label>
               <label class="mag-cell"><span>绕组层数 m</span><input class="param-num" id="num-trs-flat-layers" type="number" min="0.5" max="20" step="0.5" value="3"></label>
+            </div>
+            <div class="mag-grid-2 hidden" id="trs-wire-pane-edge" style="margin-top:6px;">
+              <label class="mag-cell"><span>轴向厚度 t (mm)</span><input class="param-num" id="num-trs-edge-t" type="number" min="0.05" max="6" step="0.05" value="0.40"></label>
+              <label class="mag-cell"><span>径向宽度 w (mm)</span><input class="param-num" id="num-trs-edge-w" type="number" min="0.5" max="40" step="0.25" value="6.25"></label>
+              <label class="mag-cell"><span>轴向填充率 η</span><input class="param-num" id="num-trs-edge-eta" type="number" min="0.2" max="1.0" step="0.05" value="0.80"></label>
+              <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="num-trs-edge-k2d" type="number" min="1.0" max="4.0" step="0.05" value="1.00"></label>
             </div>
             <div class="mag-grid-2" id="trs-wire-pane-litz" style="margin-top:6px;">
               <label class="mag-cell"><span>单股线径 ds (mm)</span><input class="param-num" id="num-trs-litz-d" type="number" min="0.03" max="0.6" step="0.01" value="0.10"></label>
@@ -748,7 +762,8 @@
             <div class="mag-grid-2">
               <label class="mag-cell"><span>铜线类型</span>
                 <select class="param-select" id="sel-tr2p-wire">
-                  <option value="flat">扁铜线</option>
+                  <option value="flat">扁铜线 (平绕)</option>
+                  <option value="edge">立绕扁铜线</option>
                   <option value="litz">利兹线</option>
                   <option value="round">圆铜线</option>
                   <option value="pcb">PCB铜箔</option>
@@ -763,6 +778,12 @@
               <label class="mag-cell"><span>扁线宽度 w (mm)</span><input class="param-num" id="num-tr2p-flat-w" type="number" min="0.5" max="60" step="0.5" value="28.0"></label>
               <label class="mag-cell"><span>并绕根数 Np</span><input class="param-num" id="num-tr2p-flat-np" type="number" min="1" max="16" step="1" value="2"></label>
               <label class="mag-cell"><span>绕组层数 m</span><input class="param-num" id="num-tr2p-flat-layers" type="number" min="0.5" max="20" step="0.5" value="2"></label>
+            </div>
+            <div class="mag-grid-2 hidden" id="tr2p-wire-pane-edge" style="margin-top:6px;">
+              <label class="mag-cell"><span>轴向厚度 t (mm)</span><input class="param-num" id="num-tr2p-edge-t" type="number" min="0.05" max="6" step="0.05" value="1.00"></label>
+              <label class="mag-cell"><span>径向宽度 w (mm)</span><input class="param-num" id="num-tr2p-edge-w" type="number" min="0.5" max="40" step="0.25" value="14.0"></label>
+              <label class="mag-cell"><span>轴向填充率 η</span><input class="param-num" id="num-tr2p-edge-eta" type="number" min="0.2" max="1.0" step="0.05" value="0.80"></label>
+              <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="num-tr2p-edge-k2d" type="number" min="1.0" max="4.0" step="0.05" value="1.00"></label>
             </div>
             <div class="mag-grid-2 hidden" id="tr2p-wire-pane-litz" style="margin-top:6px;">
               <label class="mag-cell"><span>单股线径 ds (mm)</span><input class="param-num" id="num-tr2p-litz-d" type="number" min="0.03" max="0.6" step="0.01" value="0.10"></label>
@@ -786,7 +807,8 @@
             <div class="mag-grid-2">
               <label class="mag-cell"><span>铜线类型</span>
                 <select class="param-select" id="sel-tr2s-wire">
-                  <option value="flat">扁铜线</option>
+                  <option value="flat">扁铜线 (平绕)</option>
+                  <option value="edge">立绕扁铜线</option>
                   <option value="litz">利兹线</option>
                   <option value="round">圆铜线</option>
                   <option value="pcb">PCB铜箔</option>
@@ -801,6 +823,12 @@
               <label class="mag-cell"><span>扁线宽度 w (mm)</span><input class="param-num" id="num-tr2s-flat-w" type="number" min="0.5" max="60" step="0.5" value="12.5"></label>
               <label class="mag-cell"><span>并绕根数 Np</span><input class="param-num" id="num-tr2s-flat-np" type="number" min="1" max="16" step="1" value="1"></label>
               <label class="mag-cell"><span>绕组层数 m</span><input class="param-num" id="num-tr2s-flat-layers" type="number" min="0.5" max="20" step="0.5" value="2"></label>
+            </div>
+            <div class="mag-grid-2 hidden" id="tr2s-wire-pane-edge" style="margin-top:6px;">
+              <label class="mag-cell"><span>轴向厚度 t (mm)</span><input class="param-num" id="num-tr2s-edge-t" type="number" min="0.05" max="6" step="0.05" value="0.40"></label>
+              <label class="mag-cell"><span>径向宽度 w (mm)</span><input class="param-num" id="num-tr2s-edge-w" type="number" min="0.5" max="40" step="0.25" value="6.25"></label>
+              <label class="mag-cell"><span>轴向填充率 η</span><input class="param-num" id="num-tr2s-edge-eta" type="number" min="0.2" max="1.0" step="0.05" value="0.80"></label>
+              <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="num-tr2s-edge-k2d" type="number" min="1.0" max="4.0" step="0.05" value="1.00"></label>
             </div>
             <div class="mag-grid-2" id="tr2s-wire-pane-litz" style="margin-top:6px;">
               <label class="mag-cell"><span>单股线径 ds (mm)</span><input class="param-num" id="num-tr2s-litz-d" type="number" min="0.03" max="0.6" step="0.01" value="0.10"></label>
@@ -860,7 +888,8 @@
             <div class="mag-grid-2">
               <label class="mag-cell"><span>铜线类型</span>
                 <select class="param-select" id="sel-lr-wire">
-                  <option value="flat">扁铜线</option>
+                  <option value="flat">扁铜线 (平绕)</option>
+                  <option value="edge">立绕扁铜线</option>
                   <option value="litz">利兹线</option>
                   <option value="round">圆铜线</option>
                   <option value="pcb">PCB铜箔</option>
@@ -875,6 +904,12 @@
               <label class="mag-cell"><span>扁线宽度 w (mm)</span><input class="param-num" id="num-lr-flat-w" type="number" min="0.5" max="60" step="0.5" value="10.0"></label>
               <label class="mag-cell"><span>并绕根数 Np</span><input class="param-num" id="num-lr-flat-np" type="number" min="1" max="16" step="1" value="1"></label>
               <label class="mag-cell"><span>绕组层数 m</span><input class="param-num" id="num-lr-flat-layers" type="number" min="0.5" max="20" step="0.5" value="2"></label>
+            </div>
+            <div class="mag-grid-2 hidden" id="lr-wire-pane-edge" style="margin-top:6px;">
+              <label class="mag-cell"><span>轴向厚度 t (mm)</span><input class="param-num" id="num-lr-edge-t" type="number" min="0.05" max="6" step="0.05" value="0.50"></label>
+              <label class="mag-cell"><span>径向宽度 w (mm)</span><input class="param-num" id="num-lr-edge-w" type="number" min="0.5" max="40" step="0.25" value="6.0"></label>
+              <label class="mag-cell"><span>轴向填充率 η</span><input class="param-num" id="num-lr-edge-eta" type="number" min="0.2" max="1.0" step="0.05" value="0.80"></label>
+              <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="num-lr-edge-k2d" type="number" min="1.0" max="4.0" step="0.05" value="1.35"></label>
             </div>
             <div class="mag-grid-2" id="lr-wire-pane-litz" style="margin-top:6px;">
               <label class="mag-cell"><span>单股线径 ds (mm)</span><input class="param-num" id="num-lr-litz-d" type="number" min="0.03" max="0.6" step="0.01" value="0.10"></label>
@@ -1949,7 +1984,8 @@
             <div class="mag-grid-2">
               <label class="mag-cell"><span>铜线类型</span>
                 <select class="param-select" id="bb-sel-wire">
-                  <option value="flat">扁铜线</option>
+                  <option value="flat">扁铜线 (平绕)</option>
+                  <option value="edge">立绕扁铜线</option>
                   <option value="litz">利兹线</option>
                   <option value="round">圆铜线</option>
                   <option value="pcb">PCB铜箔</option>
@@ -1964,6 +2000,12 @@
               <label class="mag-cell"><span>扁线宽度 w (mm)</span><input class="param-num" id="bb-num-flat-w" type="number" min="0.5" max="50" step="0.5" value="12.0"></label>
               <label class="mag-cell"><span>并绕根数 Np</span><input class="param-num" id="bb-num-flat-np" type="number" min="1" max="12" step="1" value="2"></label>
               <label class="mag-cell"><span>绕组层数 m</span><input class="param-num" id="bb-num-flat-layers" type="number" min="0.5" max="20" step="0.5" value="1.5"></label>
+            </div>
+            <div class="mag-grid-2 hidden" id="bb-wire-pane-edge" style="margin-top:6px;">
+              <label class="mag-cell"><span>轴向厚度 t (mm)</span><input class="param-num" id="bb-num-edge-t" type="number" min="0.05" max="6" step="0.05" value="1.00"></label>
+              <label class="mag-cell"><span>径向宽度 w (mm)</span><input class="param-num" id="bb-num-edge-w" type="number" min="0.5" max="40" step="0.25" value="12.0"></label>
+              <label class="mag-cell"><span>轴向填充率 η</span><input class="param-num" id="bb-num-edge-eta" type="number" min="0.2" max="1.0" step="0.05" value="0.80"></label>
+              <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="bb-num-edge-k2d" type="number" min="1.0" max="4.0" step="0.05" value="1.35"></label>
             </div>
             <div class="mag-grid-2 hidden" id="bb-wire-pane-litz" style="margin-top:6px;">
               <label class="mag-cell"><span>单股线径 ds (mm)</span><input class="param-num" id="bb-num-litz-d" type="number" min="0.03" max="0.6" step="0.01" value="0.10"></label>

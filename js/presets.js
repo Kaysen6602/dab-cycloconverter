@@ -466,13 +466,14 @@
     steinAlpha: 1.42,
     steinBeta: 2.68,
     // Tr Primary Winding
-    trpWireType: 'flat', // flat | litz | round | pcb
+    trpWireType: 'flat', // flat | edge | litz | round | pcb
     trpScu: 14.0,     // mm^2 copper cross-section
     trpLcu: 0.36,     // m total copper length
     trpTcu: 95,       // degC copper temperature
     trpDim: 0.25,     // mm foil thickness (flat/pcb) or strand dia (litz/round)
     trpLayers: 2,     // Dowell effective layers
     trpFlatThick: 0.25, trpFlatWidth: 28.0, trpFlatNpar: 2, trpFlatLayers: 2,
+    trpEdgeThick: 1.00, trpEdgeWidth: 14.0, trpEdgeEta: 0.80, trpEdgeFringe: 1.00,
     trpLitzD: 0.10, trpLitzStrands: 1800, trpLitzLayers: 2,
     trpRoundD: 1.50, trpRoundNpar: 8, trpRoundLayers: 2,
     trpPcbOz: 4, trpPcbWidth: 25.0, trpPcbLayers: 4,
@@ -485,6 +486,7 @@
     trsDim: 0.10,     // mm strand dia
     trsLayers: 3,
     trsFlatThick: 0.20, trsFlatWidth: 12.5, trsFlatNpar: 1, trsFlatLayers: 3,
+    trsEdgeThick: 0.40, trsEdgeWidth: 6.25, trsEdgeEta: 0.80, trsEdgeFringe: 1.00,
     trsLitzD: 0.10, trsLitzStrands: 318, trsLitzLayers: 3,
     trsRoundD: 0.90, trsRoundNpar: 4, trsRoundLayers: 3,
     trsPcbOz: 2, trsPcbWidth: 9.0, trsPcbLayers: 4,
@@ -512,6 +514,7 @@
     tr2pDim: 0.25,
     tr2pLayers: 2,
     tr2pFlatThick: 0.25, tr2pFlatWidth: 28.0, tr2pFlatNpar: 2, tr2pFlatLayers: 2,
+    tr2pEdgeThick: 1.00, tr2pEdgeWidth: 14.0, tr2pEdgeEta: 0.80, tr2pEdgeFringe: 1.00,
     tr2pLitzD: 0.10, tr2pLitzStrands: 1800, tr2pLitzLayers: 2,
     tr2pRoundD: 1.50, tr2pRoundNpar: 8, tr2pRoundLayers: 2,
     tr2pPcbOz: 4, tr2pPcbWidth: 25.0, tr2pPcbLayers: 4,
@@ -523,6 +526,7 @@
     tr2sDim: 0.10,
     tr2sLayers: 2,
     tr2sFlatThick: 0.20, tr2sFlatWidth: 12.5, tr2sFlatNpar: 1, tr2sFlatLayers: 2,
+    tr2sEdgeThick: 0.40, tr2sEdgeWidth: 6.25, tr2sEdgeEta: 0.80, tr2sEdgeFringe: 1.00,
     tr2sLitzD: 0.10, tr2sLitzStrands: 318, tr2sLitzLayers: 2,
     tr2sRoundD: 0.90, tr2sRoundNpar: 4, tr2sRoundLayers: 2,
     tr2sPcbOz: 2, tr2sPcbWidth: 9.0, tr2sPcbLayers: 4,
@@ -559,6 +563,7 @@
     lrDim: 0.10,      // mm
     lrLayers: 2,
     lrFlatThick: 0.30, lrFlatWidth: 10.0, lrFlatNpar: 1, lrFlatLayers: 2,
+    lrEdgeThick: 0.50, lrEdgeWidth: 6.0, lrEdgeEta: 0.80, lrEdgeFringe: 1.35,
     lrLitzD: 0.10, lrLitzStrands: 382, lrLitzLayers: 2,
     lrRoundD: 1.00, lrRoundNpar: 4, lrRoundLayers: 2,
     lrPcbOz: 3, lrPcbWidth: 10.0, lrPcbLayers: 3,
