@@ -461,6 +461,10 @@
     if (typeof mag[w + 'EdgeLg'] !== 'number') mag[w + 'EdgeLg'] = (typeof defs[w + 'EdgeLg'] === 'number') ? defs[w + 'EdgeLg'] : (w === 'lr' ? 1.2 : 0.0);
     if (typeof mag[w + 'EdgeNg'] !== 'number') mag[w + 'EdgeNg'] = defs[w + 'EdgeNg'] || 1;
     if (typeof mag[w + 'EdgeDgap'] !== 'number') mag[w + 'EdgeDgap'] = defs[w + 'EdgeDgap'] || 2.0;
+    if (typeof mag[w + 'EdgeMode'] !== 'string') mag[w + 'EdgeMode'] = defs[w + 'EdgeMode'] || 'concentric';
+    if (typeof mag[w + 'EdgeGroups'] !== 'number') mag[w + 'EdgeGroups'] = defs[w + 'EdgeGroups'] || ((w === 'trp' || w === 'tr2p') ? 4 : 1);
+    if (typeof mag[w + 'EdgeGroupTurns'] !== 'number') mag[w + 'EdgeGroupTurns'] = defs[w + 'EdgeGroupTurns'] || ((w === 'trs' || w === 'tr2s') ? 3 : 2);
+    if (typeof mag[w + 'EdgeSym'] !== 'string') mag[w + 'EdgeSym'] = defs[w + 'EdgeSym'] || 'sym';
     if (typeof mag[w + 'LitzD'] !== 'number') mag[w + 'LitzD'] = defs[w + 'LitzD'] || 0.10;
     if (typeof mag[w + 'LitzStrands'] !== 'number') mag[w + 'LitzStrands'] = defs[w + 'LitzStrands'] || 318;
     if (typeof mag[w + 'LitzLayers'] !== 'number') mag[w + 'LitzLayers'] = defLay;
@@ -486,12 +490,26 @@
       var et = Math.max(mag[w + 'EdgeThick'], 0.05);
       var ew = Math.max(mag[w + 'EdgeWidth'], 0.5);
       var enp = Math.max(Math.round(mag[w + 'EdgeNpar'] || 1), 1);
-      var elay = Math.max(mag[w + 'EdgeLayers'] || 1, 0.5);
+      var emode = mag[w + 'EdgeMode'] || 'concentric';
       var etaVal = Math.min(Math.max(mag[w + 'EdgeEta'] || 0.80, 0.2), 1.0);
       mag[w + 'EdgeEta'] = etaVal;
-      mag[w + 'Scu'] = et * ew * enp;
-      mag[w + 'Dim'] = ew;
-      mag[w + 'Layers'] = elay;
+      var egrp = Math.max(Math.round(mag[w + 'EdgeGroups'] || 1), 1);
+      var etrn = Math.max(Math.round(mag[w + 'EdgeGroupTurns'] || 1), 1);
+      var esym = (mag[w + 'EdgeSym'] === 'asym') ? 'asym' : 'sym';
+      if (emode === 'interleaved') {
+        var mSec = etrn * enp;
+        var mEff = (esym === 'asym') ? (mSec * Math.sqrt((egrp + 3) / (4 * egrp))) : (0.5 * mSec);
+        mag[w + 'Scu'] = et * ew * enp * egrp;
+        mag[w + 'Dim'] = et;
+        mag[w + 'Layers'] = Math.max(mEff, 0.5);
+        var meffRo = $(w + '-edge-meff-readout');
+        if (meffRo) meffRo.textContent = '总股数=' + (egrp * enp) + ' · m_eff=' + mag[w + 'Layers'].toFixed(2);
+      } else {
+        var elay = Math.max(mag[w + 'EdgeLayers'] || 1, 0.5);
+        mag[w + 'Scu'] = et * ew * enp;
+        mag[w + 'Dim'] = ew;
+        mag[w + 'Layers'] = elay;
+      }
       if (mag[w + 'EdgeAutoK2d'] !== false && Physics.calcEdgeFringingK2D) {
         var corePx = (w === 'lr') ? 'lr' : (w.indexOf('tr2') === 0 ? 'tr2' : 'tr');
         var leM = corePx === 'tr' ? (mag.leTr || 0.120) : (corePx === 'tr2' ? (mag.leTr2 || 0.120) : (mag.leLr || 0.109));
@@ -499,7 +517,8 @@
         var k2dRes = Physics.calcEdgeFringingK2D({
           tMm: et,
           wMm: ew,
-          layers: elay,
+          layers: mag[w + 'Layers'],
+          edgeMode: emode,
           eta: etaVal,
           lgMm: mag[w + 'EdgeLg'] || 0,
           nGaps: mag[w + 'EdgeNg'] || 1,
@@ -540,8 +559,15 @@
     if (ro) {
       if (wt === 'edge') {
         var eNpRo = Math.max(Math.round(mag[w + 'EdgeNpar'] || 1), 1);
-        ro.textContent = (mag[w + 'Scu'] || 0).toFixed(2) + ' mm²' + (eNpRo > 1 ? (' (×' + eNpRo + '股)') : '');
-        ro.title = '单股 ' + (mag[w + 'EdgeThick'] || 0).toFixed(2) + '×' + (mag[w + 'EdgeWidth'] || 0).toFixed(1) + ' × ' + eNpRo + '股 = ' + (mag[w + 'Scu'] || 0).toFixed(2) + ' mm²';
+        var eModeRo = mag[w + 'EdgeMode'] || 'concentric';
+        if (eModeRo === 'interleaved') {
+          var eGrpRo = Math.max(Math.round(mag[w + 'EdgeGroups'] || 1), 1);
+          ro.textContent = (mag[w + 'Scu'] || 0).toFixed(2) + ' mm² (' + eGrpRo + '×' + eNpRo + '股)';
+          ro.title = '单股 ' + (mag[w + 'EdgeThick'] || 0).toFixed(2) + '×' + (mag[w + 'EdgeWidth'] || 0).toFixed(1) + ' × ' + eGrpRo + '组 × ' + eNpRo + '股 = ' + (mag[w + 'Scu'] || 0).toFixed(2) + ' mm²';
+        } else {
+          ro.textContent = (mag[w + 'Scu'] || 0).toFixed(2) + ' mm²' + (eNpRo > 1 ? (' (×' + eNpRo + '股)') : '');
+          ro.title = '单股 ' + (mag[w + 'EdgeThick'] || 0).toFixed(2) + '×' + (mag[w + 'EdgeWidth'] || 0).toFixed(1) + ' × ' + eNpRo + '股 = ' + (mag[w + 'Scu'] || 0).toFixed(2) + ' mm²';
+        }
       } else {
         ro.textContent = (mag[w + 'Scu'] || 0).toFixed(2) + ' mm²';
         ro.title = '';
@@ -565,6 +591,18 @@
     setV('num-' + w + '-edge-w', m[w + 'EdgeWidth']);
     setV('num-' + w + '-edge-np', m[w + 'EdgeNpar']);
     setV('num-' + w + '-edge-layers', m[w + 'EdgeLayers']);
+    setV('sel-' + w + '-edge-mode', m[w + 'EdgeMode'] || 'concentric');
+    setV('num-' + w + '-edge-groups', m[w + 'EdgeGroups']);
+    setV('num-' + w + '-edge-turns', m[w + 'EdgeGroupTurns']);
+    setV('sel-' + w + '-edge-sym', m[w + 'EdgeSym'] || 'sym');
+    var isIlv = (m[w + 'EdgeMode'] || 'concentric') === 'interleaved';
+    if ($('cell-' + w + '-edge-layers')) $('cell-' + w + '-edge-layers').classList.toggle('hidden', isIlv);
+    if ($('cell-' + w + '-edge-groups')) $('cell-' + w + '-edge-groups').classList.toggle('hidden', !isIlv);
+    if ($('cell-' + w + '-edge-turns')) $('cell-' + w + '-edge-turns').classList.toggle('hidden', !isIlv);
+    if ($('cell-' + w + '-edge-sym')) $('cell-' + w + '-edge-sym').classList.toggle('hidden', !isIlv);
+    if ($('cell-' + w + '-edge-meff-ro')) $('cell-' + w + '-edge-meff-ro').classList.toggle('hidden', !isIlv);
+    if ($('lbl-' + w + '-edge-np')) $('lbl-' + w + '-edge-np').textContent = isIlv ? '每组并绕股数 Np' : '并绕股数 Np';
+    if ($('lbl-' + w + '-edge-eta')) $('lbl-' + w + '-edge-eta').textContent = isIlv ? '径向填充率 ηr' : '轴向填充率 η';
     setV('num-' + w + '-edge-eta', m[w + 'EdgeEta']);
     setV('num-' + w + '-edge-k2d', Number(m[w + 'EdgeFringe'] || 1.0).toFixed(2));
     setV('num-' + w + '-edge-lg', m[w + 'EdgeLg']);
@@ -2718,6 +2756,23 @@
       bindWf('num-' + w + '-edge-w', w + 'EdgeWidth', false);
       bindWf('num-' + w + '-edge-np', w + 'EdgeNpar', true);
       bindWf('num-' + w + '-edge-layers', w + 'EdgeLayers', false);
+      bindWf('num-' + w + '-edge-groups', w + 'EdgeGroups', true);
+      bindWf('num-' + w + '-edge-turns', w + 'EdgeGroupTurns', true);
+      var selEdgeMode = $('sel-' + w + '-edge-mode');
+      if (selEdgeMode) {
+        selEdgeMode.addEventListener('change', function () {
+          state.params.mag[w + 'EdgeMode'] = this.value;
+          syncWindingWireUI(w);
+          recomputeAll();
+        });
+      }
+      var selEdgeSym = $('sel-' + w + '-edge-sym');
+      if (selEdgeSym) {
+        selEdgeSym.addEventListener('change', function () {
+          state.params.mag[w + 'EdgeSym'] = this.value;
+          applyWindingWireFromType(state.params.mag, w, true);
+        });
+      }
       bindWf('num-' + w + '-edge-eta', w + 'EdgeEta', false);
       bindWf('num-' + w + '-edge-k2d', w + 'EdgeFringe', false);
       bindWf('num-' + w + '-edge-lg', w + 'EdgeLg', false, true);
@@ -2818,6 +2873,7 @@
           'FlatThick', 'FlatWidth', 'FlatNpar', 'FlatLayers',
           'EdgeThick', 'EdgeWidth', 'EdgeNpar', 'EdgeLayers', 'EdgeEta', 'EdgeFringe',
           'EdgeAutoK2d', 'EdgeLg', 'EdgeNg', 'EdgeDgap',
+          'EdgeMode', 'EdgeGroups', 'EdgeGroupTurns', 'EdgeSym',
           'LitzD', 'LitzStrands', 'LitzLayers',
           'RoundD', 'RoundNpar', 'RoundLayers',
           'PcbOz', 'PcbWidth', 'PcbLayers'];

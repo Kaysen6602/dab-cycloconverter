@@ -1246,7 +1246,8 @@
     var f1 = Math.max(cfg.f1 || 100e3, 100);
     var deltaMm = Math.sqrt(rho / (Math.PI * f1 * 4 * Math.PI * 1e-7)) * 1000;
     var hw = clamp(leMm * 0.24, 10, 45);
-    var kEnd = 0.05 * Math.min(w / 10, 1.5);
+    var isInterleaved = cfg.edgeMode === 'interleaved';
+    var kEnd = isInterleaved ? 0.04 : (0.05 * Math.min(w / 10, 1.5));
     if (lg <= 1e-4) {
       return { k2d: 1 + kEnd, gr: 0, gz: 0, hwMm: hw, deltaMm: deltaMm, kEnd: kEnd, erEz: 0 };
     }
@@ -1287,8 +1288,8 @@
       var rat = dMm / Math.max(1.5 * deltaMm, 1e-4);
       return (dMm * dMm) / Math.sqrt(1 + rat * rat);
     }
-    var ez = eddyW(w * Math.sqrt(eta));
-    var er = eddyW(t);
+    var ez = isInterleaved ? eddyW(t * Math.sqrt(eta)) : eddyW(w * Math.sqrt(eta));
+    var er = isInterleaved ? eddyW(w) : eddyW(t);
     var erEz = er / Math.max(ez, 1e-9);
     var k2d = clamp(1 + kEnd + 3.0 * (gz + gr * erEz), 1.0, 4.5);
     return { k2d: k2d, gr: gr, gz: gz, hwMm: hw, deltaMm: deltaMm, kEnd: kEnd, erEz: erEz };
@@ -1321,7 +1322,7 @@
       // Porous Dowell model for edge-wound flat copper wire (supports multi-strand parallel & radial layers) + 2D radial fringing factor
       eta = clamp((typeof edgeEta === 'number' && isFinite(edgeEta)) ? edgeEta : 0.80, 0.2, 1.0);
       k2d = Math.max((typeof edgeFringe === 'number' && isFinite(edgeFringe)) ? edgeFringe : 1.0, 1.0);
-      dBaseMm = Math.max(dimMm || 6.0, 0.2);
+      dBaseMm = Math.max(dimMm || 6.0, 0.05);
       dEff = dBaseMm * Math.sqrt(eta) * 1e-3;
       m = Math.max(layers || 1, 0.5);
     } else {
@@ -1458,6 +1459,10 @@
       tcu: tcu,
       dim: cfg.dim || 0.1,
       layers: cfg.layers || 1,
+      edgeMode: cfg.edgeMode || 'concentric',
+      edgeGroups: cfg.edgeGroups || 1,
+      edgeGroupTurns: cfg.edgeGroupTurns || 1,
+      edgeSym: cfg.edgeSym || 'sym',
       edgeNpar: cfg.edgeNpar || 1,
       edgeEta: fr1Info.edgeEta,
       edgeFringe: fr1Info.edgeFringe,
@@ -1807,16 +1812,25 @@
       if (wt === 'edge') {
         var et = m[prefix + 'EdgeThick'];
         var ew = m[prefix + 'EdgeWidth'];
-        var npE = m[prefix + 'EdgeNpar'];
+        var npE = Math.max(Math.round(isFinite(m[prefix + 'EdgeNpar']) ? m[prefix + 'EdgeNpar'] : 1), 1);
+        var emode = m[prefix + 'EdgeMode'] || 'concentric';
         var layE = m[prefix + 'EdgeLayers'];
+        var layEff = isFinite(m[prefix + 'Layers']) ? m[prefix + 'Layers'] : (isFinite(layE) ? layE : 1);
         var etaE = m[prefix + 'EdgeEta'];
         var k2dE = (typeof k2dOverride === 'number' && isFinite(k2dOverride)) ? k2dOverride : m[prefix + 'EdgeFringe'];
         var autoE = m[prefix + 'EdgeAutoK2d'] !== false;
         var lgE = m[prefix + 'EdgeLg'];
         var ngE = Math.max(Math.round(m[prefix + 'EdgeNg'] || 1), 1);
         var gapTag = (autoE && isFinite(lgE) && lgE > 0.01) ? (' · lg=' + lgE.toFixed(1) + 'mm/' + ngE + '段') : '';
+        if (emode === 'interleaved') {
+          var groups = Math.max(Math.round(m[prefix + 'EdgeGroups'] || 1), 1);
+          var sym = (m[prefix + 'EdgeSym'] === 'asym') ? 'asym' : 'sym';
+          return (isFinite(et) && isFinite(ew))
+            ? (et.toFixed(2) + '×' + ew.toFixed(1) + 'mm · ' + groups + '组×' + npE + '并(共' + (groups * npE) + '股) · ' + (sym === 'asym' ? '非对称交错' : '对称交错') + ' m=' + layEff.toFixed(2) + ' · ηr=' + (isFinite(etaE) ? etaE : 0.80).toFixed(2) + ' · k2D=' + (isFinite(k2dE) ? k2dE : 1.00).toFixed(2) + gapTag)
+            : '';
+        }
         return (isFinite(et) && isFinite(ew))
-          ? (et.toFixed(2) + '×' + ew.toFixed(1) + 'mm ×' + Math.round(isFinite(npE) ? npE : 1) + '并 · m=' + (isFinite(layE) ? layE : 1) + ' · η=' + (isFinite(etaE) ? etaE : 0.80).toFixed(2) + ' · k2D=' + (isFinite(k2dE) ? k2dE : 1.00).toFixed(2) + gapTag)
+          ? (et.toFixed(2) + '×' + ew.toFixed(1) + 'mm ×' + npE + '并 · m=' + (isFinite(layE) ? layE : 1) + ' · η=' + (isFinite(etaE) ? etaE : 0.80).toFixed(2) + ' · k2D=' + (isFinite(k2dE) ? k2dE : 1.00).toFixed(2) + gapTag)
           : '';
       }
       if (wt === 'litz') {
@@ -1857,7 +1871,8 @@
         var res = calcEdgeFringingK2D({
           tMm: m[prefix + 'EdgeThick'] || 0.50,
           wMm: m[prefix + 'EdgeWidth'] || 6.0,
-          layers: m[prefix + 'EdgeLayers'] || 1,
+          layers: m[prefix + 'Layers'] || m[prefix + 'EdgeLayers'] || 1,
+          edgeMode: m[prefix + 'EdgeMode'] || 'concentric',
           eta: (typeof m[prefix + 'EdgeEta'] === 'number') ? m[prefix + 'EdgeEta'] : 0.80,
           lgMm: lgMm,
           nGaps: nGaps,
@@ -1884,6 +1899,10 @@
       tcu: trpTcuVal,
       dim: mag.trpDim || 0.25,
       layers: mag.trpLayers || 2,
+      edgeMode: mag.trpEdgeMode || 'concentric',
+      edgeGroups: mag.trpEdgeGroups || 4,
+      edgeGroupTurns: mag.trpEdgeGroupTurns || 2,
+      edgeSym: mag.trpEdgeSym || 'sym',
       edgeNpar: mag.trpEdgeNpar || 1,
       edgeEta: (typeof mag.trpEdgeEta === 'number') ? mag.trpEdgeEta : 0.80,
       edgeFringe: trpFr.k2d,
@@ -1901,6 +1920,10 @@
       tcu: trsTcuVal,
       dim: mag.trsDim || 0.10,
       layers: mag.trsLayers || 3,
+      edgeMode: mag.trsEdgeMode || 'concentric',
+      edgeGroups: mag.trsEdgeGroups || 1,
+      edgeGroupTurns: mag.trsEdgeGroupTurns || 3,
+      edgeSym: mag.trsEdgeSym || 'sym',
       edgeNpar: mag.trsEdgeNpar || 1,
       edgeEta: (typeof mag.trsEdgeEta === 'number') ? mag.trsEdgeEta : 0.80,
       edgeFringe: trsFr.k2d,
@@ -1923,6 +1946,10 @@
         tcu: tr2pTcuVal,
         dim: mag.tr2pDim || 0.25,
         layers: mag.tr2pLayers || 2,
+        edgeMode: mag.tr2pEdgeMode || 'concentric',
+        edgeGroups: mag.tr2pEdgeGroups || 4,
+        edgeGroupTurns: mag.tr2pEdgeGroupTurns || 2,
+        edgeSym: mag.tr2pEdgeSym || 'sym',
         edgeNpar: mag.tr2pEdgeNpar || 1,
         edgeEta: (typeof mag.tr2pEdgeEta === 'number') ? mag.tr2pEdgeEta : 0.80,
         edgeFringe: tr2pFr.k2d,
@@ -1939,6 +1966,10 @@
         tcu: tr2sTcuVal,
         dim: mag.tr2sDim || 0.10,
         layers: mag.tr2sLayers || 2,
+        edgeMode: mag.tr2sEdgeMode || 'concentric',
+        edgeGroups: mag.tr2sEdgeGroups || 1,
+        edgeGroupTurns: mag.tr2sEdgeGroupTurns || 3,
+        edgeSym: mag.tr2sEdgeSym || 'sym',
         edgeNpar: mag.tr2sEdgeNpar || 1,
         edgeEta: (typeof mag.tr2sEdgeEta === 'number') ? mag.tr2sEdgeEta : 0.80,
         edgeFringe: tr2sFr.k2d,
@@ -2072,6 +2103,10 @@
       tcu: lrTcuVal,
       dim: mag.lrDim || 0.10,
       layers: mag.lrLayers || 2,
+      edgeMode: mag.lrEdgeMode || 'concentric',
+      edgeGroups: mag.lrEdgeGroups || 1,
+      edgeGroupTurns: mag.lrEdgeGroupTurns || 2,
+      edgeSym: mag.lrEdgeSym || 'sym',
       edgeNpar: mag.lrEdgeNpar || 1,
       edgeEta: (typeof mag.lrEdgeEta === 'number') ? mag.lrEdgeEta : 0.80,
       edgeFringe: lrFr.k2d,

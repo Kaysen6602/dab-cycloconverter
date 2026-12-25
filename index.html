@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>副边谐振型全桥 DAB 周波变换器仿真与损耗分析工作台</title>
-  <link rel="stylesheet" href="styles.css?v=20261225f">
+  <link rel="stylesheet" href="styles.css?v=20261225g">
 </head>
 <body>
   <!-- Header -->
@@ -638,12 +638,27 @@
               <label class="mag-cell"><span>绕组层数 m</span><input class="param-num" id="num-trp-flat-layers" type="number" min="0.5" max="20" step="0.5" value="2"></label>
             </div>
             <div class="mag-grid-2 hidden" id="trp-wire-pane-edge" style="margin-top:6px;">
+              <label class="mag-cell" style="grid-column:span 2;"><span>堆叠方式</span>
+                <select class="param-select" id="sel-trp-edge-mode">
+                  <option value="concentric">径向同心立绕 (轴向场穿宽边 w)</option>
+                  <option value="interleaved">轴向交错饼式 P-S-P-S (径向场穿薄边 t)</option>
+                </select>
+              </label>
               <label class="mag-cell"><span>单股厚度 t (mm)</span><input class="param-num" id="num-trp-edge-t" type="number" min="0.05" max="6" step="0.05" value="0.50"></label>
               <label class="mag-cell"><span>径向宽度 w (mm)</span><input class="param-num" id="num-trp-edge-w" type="number" min="0.5" max="40" step="0.25" value="14.0"></label>
-              <label class="mag-cell"><span>并绕股数 Np</span><input class="param-num" id="num-trp-edge-np" type="number" min="1" max="16" step="1" value="2"></label>
-              <label class="mag-cell"><span>径向层数 m</span><input class="param-num" id="num-trp-edge-layers" type="number" min="0.5" max="10" step="0.5" value="1"></label>
-              <label class="mag-cell"><span>轴向填充率 η</span><input class="param-num" id="num-trp-edge-eta" type="number" min="0.2" max="1.0" step="0.05" value="0.80"></label>
+              <label class="mag-cell"><span id="lbl-trp-edge-np">并绕股数 Np</span><input class="param-num" id="num-trp-edge-np" type="number" min="1" max="16" step="1" value="2"></label>
+              <label class="mag-cell" id="cell-trp-edge-layers"><span>径向层数 m</span><input class="param-num" id="num-trp-edge-layers" type="number" min="0.5" max="10" step="0.5" value="1"></label>
+              <label class="mag-cell hidden" id="cell-trp-edge-groups"><span>并联线圈组数 K</span><input class="param-num" id="num-trp-edge-groups" type="number" min="1" max="16" step="1" value="4"></label>
+              <label class="mag-cell hidden" id="cell-trp-edge-turns"><span>每组匝数 Nt</span><input class="param-num" id="num-trp-edge-turns" type="number" min="1" max="30" step="1" value="2"></label>
+              <label class="mag-cell hidden" id="cell-trp-edge-sym" style="grid-column:span 2;"><span>交错对称方式</span>
+                <select class="param-select" id="sel-trp-edge-sym">
+                  <option value="sym">双侧对称 (S/2-P-S-...-S/2)</option>
+                  <option value="asym">单侧非对称 (P-S-P-S...)</option>
+                </select>
+              </label>
+              <label class="mag-cell"><span id="lbl-trp-edge-eta">轴向填充率 η</span><input class="param-num" id="num-trp-edge-eta" type="number" min="0.2" max="1.0" step="0.05" value="0.80"></label>
               <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="num-trp-edge-k2d" type="number" min="1.0" max="4.5" step="0.05" value="1.00"></label>
+              <div class="mag-cell hidden" id="cell-trp-edge-meff-ro" style="grid-column:span 2;"><span>交错等效参数</span><div class="param-num" id="trp-edge-meff-readout" style="display:flex;align-items:center;justify-content:flex-end;opacity:0.9;">总股数=8 · m_eff=2.00</div></div>
               <label class="checkbox-line" style="grid-column:span 2; margin-top:2px;">
                 <input type="checkbox" id="chk-trp-edge-auto-k2d" checked>
                 <span>按气隙几何自动计算 k2D (lg=0 为无集中气隙)</span>
@@ -694,12 +709,27 @@
               <label class="mag-cell"><span>绕组层数 m</span><input class="param-num" id="num-trs-flat-layers" type="number" min="0.5" max="20" step="0.5" value="3"></label>
             </div>
             <div class="mag-grid-2 hidden" id="trs-wire-pane-edge" style="margin-top:6px;">
+              <label class="mag-cell" style="grid-column:span 2;"><span>堆叠方式</span>
+                <select class="param-select" id="sel-trs-edge-mode">
+                  <option value="concentric">径向同心立绕 (轴向场穿宽边 w)</option>
+                  <option value="interleaved">轴向交错饼式 P-S-P-S (径向场穿薄边 t)</option>
+                </select>
+              </label>
               <label class="mag-cell"><span>单股厚度 t (mm)</span><input class="param-num" id="num-trs-edge-t" type="number" min="0.05" max="6" step="0.05" value="0.40"></label>
               <label class="mag-cell"><span>径向宽度 w (mm)</span><input class="param-num" id="num-trs-edge-w" type="number" min="0.5" max="40" step="0.25" value="6.25"></label>
-              <label class="mag-cell"><span>并绕股数 Np</span><input class="param-num" id="num-trs-edge-np" type="number" min="1" max="16" step="1" value="1"></label>
-              <label class="mag-cell"><span>径向层数 m</span><input class="param-num" id="num-trs-edge-layers" type="number" min="0.5" max="10" step="0.5" value="1"></label>
-              <label class="mag-cell"><span>轴向填充率 η</span><input class="param-num" id="num-trs-edge-eta" type="number" min="0.2" max="1.0" step="0.05" value="0.80"></label>
+              <label class="mag-cell"><span id="lbl-trs-edge-np">并绕股数 Np</span><input class="param-num" id="num-trs-edge-np" type="number" min="1" max="16" step="1" value="1"></label>
+              <label class="mag-cell" id="cell-trs-edge-layers"><span>径向层数 m</span><input class="param-num" id="num-trs-edge-layers" type="number" min="0.5" max="10" step="0.5" value="1"></label>
+              <label class="mag-cell hidden" id="cell-trs-edge-groups"><span>并联线圈组数 K</span><input class="param-num" id="num-trs-edge-groups" type="number" min="1" max="16" step="1" value="1"></label>
+              <label class="mag-cell hidden" id="cell-trs-edge-turns"><span>每组匝数 Nt</span><input class="param-num" id="num-trs-edge-turns" type="number" min="1" max="30" step="1" value="3"></label>
+              <label class="mag-cell hidden" id="cell-trs-edge-sym" style="grid-column:span 2;"><span>交错对称方式</span>
+                <select class="param-select" id="sel-trs-edge-sym">
+                  <option value="sym">双侧对称 (S/2-P-S-...-S/2)</option>
+                  <option value="asym">单侧非对称 (P-S-P-S...)</option>
+                </select>
+              </label>
+              <label class="mag-cell"><span id="lbl-trs-edge-eta">轴向填充率 η</span><input class="param-num" id="num-trs-edge-eta" type="number" min="0.2" max="1.0" step="0.05" value="0.80"></label>
               <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="num-trs-edge-k2d" type="number" min="1.0" max="4.5" step="0.05" value="1.00"></label>
+              <div class="mag-cell hidden" id="cell-trs-edge-meff-ro" style="grid-column:span 2;"><span>交错等效参数</span><div class="param-num" id="trs-edge-meff-readout" style="display:flex;align-items:center;justify-content:flex-end;opacity:0.9;">总股数=1 · m_eff=1.50</div></div>
               <label class="checkbox-line" style="grid-column:span 2; margin-top:2px;">
                 <input type="checkbox" id="chk-trs-edge-auto-k2d" checked>
                 <span>按气隙几何自动计算 k2D (lg=0 为无集中气隙)</span>
@@ -802,12 +832,27 @@
               <label class="mag-cell"><span>绕组层数 m</span><input class="param-num" id="num-tr2p-flat-layers" type="number" min="0.5" max="20" step="0.5" value="2"></label>
             </div>
             <div class="mag-grid-2 hidden" id="tr2p-wire-pane-edge" style="margin-top:6px;">
+              <label class="mag-cell" style="grid-column:span 2;"><span>堆叠方式</span>
+                <select class="param-select" id="sel-tr2p-edge-mode">
+                  <option value="concentric">径向同心立绕 (轴向场穿宽边 w)</option>
+                  <option value="interleaved">轴向交错饼式 P-S-P-S (径向场穿薄边 t)</option>
+                </select>
+              </label>
               <label class="mag-cell"><span>单股厚度 t (mm)</span><input class="param-num" id="num-tr2p-edge-t" type="number" min="0.05" max="6" step="0.05" value="0.50"></label>
               <label class="mag-cell"><span>径向宽度 w (mm)</span><input class="param-num" id="num-tr2p-edge-w" type="number" min="0.5" max="40" step="0.25" value="14.0"></label>
-              <label class="mag-cell"><span>并绕股数 Np</span><input class="param-num" id="num-tr2p-edge-np" type="number" min="1" max="16" step="1" value="2"></label>
-              <label class="mag-cell"><span>径向层数 m</span><input class="param-num" id="num-tr2p-edge-layers" type="number" min="0.5" max="10" step="0.5" value="1"></label>
-              <label class="mag-cell"><span>轴向填充率 η</span><input class="param-num" id="num-tr2p-edge-eta" type="number" min="0.2" max="1.0" step="0.05" value="0.80"></label>
+              <label class="mag-cell"><span id="lbl-tr2p-edge-np">并绕股数 Np</span><input class="param-num" id="num-tr2p-edge-np" type="number" min="1" max="16" step="1" value="2"></label>
+              <label class="mag-cell" id="cell-tr2p-edge-layers"><span>径向层数 m</span><input class="param-num" id="num-tr2p-edge-layers" type="number" min="0.5" max="10" step="0.5" value="1"></label>
+              <label class="mag-cell hidden" id="cell-tr2p-edge-groups"><span>并联线圈组数 K</span><input class="param-num" id="num-tr2p-edge-groups" type="number" min="1" max="16" step="1" value="4"></label>
+              <label class="mag-cell hidden" id="cell-tr2p-edge-turns"><span>每组匝数 Nt</span><input class="param-num" id="num-tr2p-edge-turns" type="number" min="1" max="30" step="1" value="2"></label>
+              <label class="mag-cell hidden" id="cell-tr2p-edge-sym" style="grid-column:span 2;"><span>交错对称方式</span>
+                <select class="param-select" id="sel-tr2p-edge-sym">
+                  <option value="sym">双侧对称 (S/2-P-S-...-S/2)</option>
+                  <option value="asym">单侧非对称 (P-S-P-S...)</option>
+                </select>
+              </label>
+              <label class="mag-cell"><span id="lbl-tr2p-edge-eta">轴向填充率 η</span><input class="param-num" id="num-tr2p-edge-eta" type="number" min="0.2" max="1.0" step="0.05" value="0.80"></label>
               <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="num-tr2p-edge-k2d" type="number" min="1.0" max="4.5" step="0.05" value="1.00"></label>
+              <div class="mag-cell hidden" id="cell-tr2p-edge-meff-ro" style="grid-column:span 2;"><span>交错等效参数</span><div class="param-num" id="tr2p-edge-meff-readout" style="display:flex;align-items:center;justify-content:flex-end;opacity:0.9;">总股数=8 · m_eff=2.00</div></div>
               <label class="checkbox-line" style="grid-column:span 2; margin-top:2px;">
                 <input type="checkbox" id="chk-tr2p-edge-auto-k2d" checked>
                 <span>按气隙几何自动计算 k2D (lg=0 为无集中气隙)</span>
@@ -858,12 +903,27 @@
               <label class="mag-cell"><span>绕组层数 m</span><input class="param-num" id="num-tr2s-flat-layers" type="number" min="0.5" max="20" step="0.5" value="2"></label>
             </div>
             <div class="mag-grid-2 hidden" id="tr2s-wire-pane-edge" style="margin-top:6px;">
+              <label class="mag-cell" style="grid-column:span 2;"><span>堆叠方式</span>
+                <select class="param-select" id="sel-tr2s-edge-mode">
+                  <option value="concentric">径向同心立绕 (轴向场穿宽边 w)</option>
+                  <option value="interleaved">轴向交错饼式 P-S-P-S (径向场穿薄边 t)</option>
+                </select>
+              </label>
               <label class="mag-cell"><span>单股厚度 t (mm)</span><input class="param-num" id="num-tr2s-edge-t" type="number" min="0.05" max="6" step="0.05" value="0.40"></label>
               <label class="mag-cell"><span>径向宽度 w (mm)</span><input class="param-num" id="num-tr2s-edge-w" type="number" min="0.5" max="40" step="0.25" value="6.25"></label>
-              <label class="mag-cell"><span>并绕股数 Np</span><input class="param-num" id="num-tr2s-edge-np" type="number" min="1" max="16" step="1" value="1"></label>
-              <label class="mag-cell"><span>径向层数 m</span><input class="param-num" id="num-tr2s-edge-layers" type="number" min="0.5" max="10" step="0.5" value="1"></label>
-              <label class="mag-cell"><span>轴向填充率 η</span><input class="param-num" id="num-tr2s-edge-eta" type="number" min="0.2" max="1.0" step="0.05" value="0.80"></label>
+              <label class="mag-cell"><span id="lbl-tr2s-edge-np">并绕股数 Np</span><input class="param-num" id="num-tr2s-edge-np" type="number" min="1" max="16" step="1" value="1"></label>
+              <label class="mag-cell" id="cell-tr2s-edge-layers"><span>径向层数 m</span><input class="param-num" id="num-tr2s-edge-layers" type="number" min="0.5" max="10" step="0.5" value="1"></label>
+              <label class="mag-cell hidden" id="cell-tr2s-edge-groups"><span>并联线圈组数 K</span><input class="param-num" id="num-tr2s-edge-groups" type="number" min="1" max="16" step="1" value="1"></label>
+              <label class="mag-cell hidden" id="cell-tr2s-edge-turns"><span>每组匝数 Nt</span><input class="param-num" id="num-tr2s-edge-turns" type="number" min="1" max="30" step="1" value="3"></label>
+              <label class="mag-cell hidden" id="cell-tr2s-edge-sym" style="grid-column:span 2;"><span>交错对称方式</span>
+                <select class="param-select" id="sel-tr2s-edge-sym">
+                  <option value="sym">双侧对称 (S/2-P-S-...-S/2)</option>
+                  <option value="asym">单侧非对称 (P-S-P-S...)</option>
+                </select>
+              </label>
+              <label class="mag-cell"><span id="lbl-tr2s-edge-eta">轴向填充率 η</span><input class="param-num" id="num-tr2s-edge-eta" type="number" min="0.2" max="1.0" step="0.05" value="0.80"></label>
               <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="num-tr2s-edge-k2d" type="number" min="1.0" max="4.5" step="0.05" value="1.00"></label>
+              <div class="mag-cell hidden" id="cell-tr2s-edge-meff-ro" style="grid-column:span 2;"><span>交错等效参数</span><div class="param-num" id="tr2s-edge-meff-readout" style="display:flex;align-items:center;justify-content:flex-end;opacity:0.9;">总股数=1 · m_eff=1.50</div></div>
               <label class="checkbox-line" style="grid-column:span 2; margin-top:2px;">
                 <input type="checkbox" id="chk-tr2s-edge-auto-k2d" checked>
                 <span>按气隙几何自动计算 k2D (lg=0 为无集中气隙)</span>
@@ -950,12 +1010,27 @@
               <label class="mag-cell"><span>绕组层数 m</span><input class="param-num" id="num-lr-flat-layers" type="number" min="0.5" max="20" step="0.5" value="2"></label>
             </div>
             <div class="mag-grid-2 hidden" id="lr-wire-pane-edge" style="margin-top:6px;">
+              <label class="mag-cell" style="grid-column:span 2;"><span>堆叠方式</span>
+                <select class="param-select" id="sel-lr-edge-mode">
+                  <option value="concentric">径向同心立绕 (轴向场穿宽边 w)</option>
+                  <option value="interleaved">轴向交错饼式 P-S-P-S (径向场穿薄边 t)</option>
+                </select>
+              </label>
               <label class="mag-cell"><span>单股厚度 t (mm)</span><input class="param-num" id="num-lr-edge-t" type="number" min="0.05" max="6" step="0.05" value="0.50"></label>
               <label class="mag-cell"><span>径向宽度 w (mm)</span><input class="param-num" id="num-lr-edge-w" type="number" min="0.5" max="40" step="0.25" value="6.0"></label>
-              <label class="mag-cell"><span>并绕股数 Np</span><input class="param-num" id="num-lr-edge-np" type="number" min="1" max="16" step="1" value="1"></label>
-              <label class="mag-cell"><span>径向层数 m</span><input class="param-num" id="num-lr-edge-layers" type="number" min="0.5" max="10" step="0.5" value="1"></label>
-              <label class="mag-cell"><span>轴向填充率 η</span><input class="param-num" id="num-lr-edge-eta" type="number" min="0.2" max="1.0" step="0.05" value="0.80"></label>
+              <label class="mag-cell"><span id="lbl-lr-edge-np">并绕股数 Np</span><input class="param-num" id="num-lr-edge-np" type="number" min="1" max="16" step="1" value="1"></label>
+              <label class="mag-cell" id="cell-lr-edge-layers"><span>径向层数 m</span><input class="param-num" id="num-lr-edge-layers" type="number" min="0.5" max="10" step="0.5" value="1"></label>
+              <label class="mag-cell hidden" id="cell-lr-edge-groups"><span>并联线圈组数 K</span><input class="param-num" id="num-lr-edge-groups" type="number" min="1" max="16" step="1" value="1"></label>
+              <label class="mag-cell hidden" id="cell-lr-edge-turns"><span>每组匝数 Nt</span><input class="param-num" id="num-lr-edge-turns" type="number" min="1" max="30" step="1" value="2"></label>
+              <label class="mag-cell hidden" id="cell-lr-edge-sym" style="grid-column:span 2;"><span>交错对称方式</span>
+                <select class="param-select" id="sel-lr-edge-sym">
+                  <option value="sym">双侧对称 (S/2-P-S-...-S/2)</option>
+                  <option value="asym">单侧非对称 (P-S-P-S...)</option>
+                </select>
+              </label>
+              <label class="mag-cell"><span id="lbl-lr-edge-eta">轴向填充率 η</span><input class="param-num" id="num-lr-edge-eta" type="number" min="0.2" max="1.0" step="0.05" value="0.80"></label>
               <label class="mag-cell"><span>气隙扩散系数 k2D</span><input class="param-num" id="num-lr-edge-k2d" type="number" min="1.0" max="4.5" step="0.05" value="1.35"></label>
+              <div class="mag-cell hidden" id="cell-lr-edge-meff-ro" style="grid-column:span 2;"><span>交错等效参数</span><div class="param-num" id="lr-edge-meff-readout" style="display:flex;align-items:center;justify-content:flex-end;opacity:0.9;">总股数=1 · m_eff=1.00</div></div>
               <label class="checkbox-line" style="grid-column:span 2; margin-top:2px;">
                 <input type="checkbox" id="chk-lr-edge-auto-k2d" checked>
                 <span>按气隙几何自动计算 k2D (lg=0 为无集中气隙)</span>
@@ -3595,31 +3670,31 @@ min Ptot (效率最优)   vs   min BOM_Cost (成本最优)   vs   Pareto Knee (�
 
   <div id="app-toast" class="app-toast hidden"></div>
 
-  <script src="js/presets.js?v=20261225f"></script>
-  <script src="js/mag-catalog.js?v=20261225f"></script>
-  <script src="js/vendor/pdf.min.js?v=20261225f"></script>
-  <script src="js/vendor/pdf.worker.min.js?v=20261225f"></script>
-  <script src="js/datasheet-parser.js?v=20261225f"></script>
-  <script src="js/physics.js?v=20261225f"></script>
-  <script src="js/topology.js?v=20261225f"></script>
-  <script src="js/waveforms.js?v=20261225f"></script>
-  <script src="js/losses.js?v=20261225f"></script>
-  <script src="js/analysis.js?v=20261225f"></script>
-  <script src="js/app.js?v=20261225f"></script>
-  <script src="js/bb-presets.js?v=20261225f"></script>
-  <script src="js/bb-physics.js?v=20261225f"></script>
-  <script src="js/bb-topology.js?v=20261225f"></script>
-  <script src="js/bb-waveforms.js?v=20261225f"></script>
-  <script src="js/bb-losses.js?v=20261225f"></script>
-  <script src="js/bb-analysis.js?v=20261225f"></script>
-  <script src="js/bb-app.js?v=20261225f"></script>
-  <script src="js/sys-optimizer.js?v=20261225f"></script>
-  <script src="js/sys-visuals.js?v=20261225f"></script>
-  <script src="js/sys-app.js?v=20261225f"></script>
-  <script src="js/mag-mesh.js?v=20261225f"></script>
-  <script src="js/mag-physics.js?v=20261225f"></script>
-  <script src="js/mag-3d.js?v=20261225f"></script>
-  <script src="js/mag-visuals.js?v=20261225f"></script>
-  <script src="js/mag-app.js?v=20261225f"></script>
+  <script src="js/presets.js?v=20261225g"></script>
+  <script src="js/mag-catalog.js?v=20261225g"></script>
+  <script src="js/vendor/pdf.min.js?v=20261225g"></script>
+  <script src="js/vendor/pdf.worker.min.js?v=20261225g"></script>
+  <script src="js/datasheet-parser.js?v=20261225g"></script>
+  <script src="js/physics.js?v=20261225g"></script>
+  <script src="js/topology.js?v=20261225g"></script>
+  <script src="js/waveforms.js?v=20261225g"></script>
+  <script src="js/losses.js?v=20261225g"></script>
+  <script src="js/analysis.js?v=20261225g"></script>
+  <script src="js/app.js?v=20261225g"></script>
+  <script src="js/bb-presets.js?v=20261225g"></script>
+  <script src="js/bb-physics.js?v=20261225g"></script>
+  <script src="js/bb-topology.js?v=20261225g"></script>
+  <script src="js/bb-waveforms.js?v=20261225g"></script>
+  <script src="js/bb-losses.js?v=20261225g"></script>
+  <script src="js/bb-analysis.js?v=20261225g"></script>
+  <script src="js/bb-app.js?v=20261225g"></script>
+  <script src="js/sys-optimizer.js?v=20261225g"></script>
+  <script src="js/sys-visuals.js?v=20261225g"></script>
+  <script src="js/sys-app.js?v=20261225g"></script>
+  <script src="js/mag-mesh.js?v=20261225g"></script>
+  <script src="js/mag-physics.js?v=20261225g"></script>
+  <script src="js/mag-3d.js?v=20261225g"></script>
+  <script src="js/mag-visuals.js?v=20261225g"></script>
+  <script src="js/mag-app.js?v=20261225g"></script>
 </body>
 </html>

@@ -457,6 +457,7 @@
       );
     }
 
+    var step1Label = (cu.wireType === 'edge' && cu.edgeMode === 'interleaved') ? '立绕扁铜线 (轴向交错)' : wireTypeLabel(cu.wireType);
     var step2Formula;
     if (cu.wireType === 'edge') {
       var gapDesc = cu.edgeAutoK2d
@@ -464,7 +465,11 @@
           ? (' · 自动k2D (lg=' + (cu.edgeLg || 0).toFixed(1) + 'mm/' + (cu.edgeNg || 1) + '段, d=' + (cu.edgeDgap || 2.0).toFixed(1) + 'mm → ' + (cu.edgeFringe || 1.0).toFixed(2) + ')')
           : (' · 自动k2D (无集中气隙 → ' + (cu.edgeFringe || 1.0).toFixed(2) + ')'))
         : (' · 手动k2D=' + (cu.edgeFringe || 1.0).toFixed(2));
-      step2Formula = '基波趋肤深度 δ₁=' + cu.delta1Mm.toFixed(3) + 'mm, 立绕层数 m=' + cu.layers + ', d_eff=w√η=' + (cu.dEffMm || 0).toFixed(2) + 'mm (η=' + (cu.edgeEta || 0.8).toFixed(2) + ')' + gapDesc;
+      if (cu.edgeMode === 'interleaved') {
+        step2Formula = '基波趋肤深度 δ₁=' + cu.delta1Mm.toFixed(3) + 'mm, 轴向交错饼式 m_eff=' + Number(cu.layers).toFixed(2) + ', d_eff=t√ηr=' + (cu.dEffMm || 0).toFixed(3) + 'mm (ηr=' + (cu.edgeEta || 0.8).toFixed(2) + ')' + gapDesc;
+      } else {
+        step2Formula = '基波趋肤深度 δ₁=' + cu.delta1Mm.toFixed(3) + 'mm, 立绕层数 m=' + cu.layers + ', d_eff=w√η=' + (cu.dEffMm || 0).toFixed(2) + 'mm (η=' + (cu.edgeEta || 0.8).toFixed(2) + ')' + gapDesc;
+      }
     } else {
       step2Formula = '基波趋肤深度 δ₁=' + cu.delta1Mm.toFixed(3) + 'mm, 等效层数 m_eff=' + cu.layers;
     }
@@ -473,7 +478,7 @@
       : ('FR(1)=' + cu.fr1.toFixed(3) + ' · 全周期综合 <strong>FR,eff=' + cu.frEff.toFixed(3) + '</strong> · Rac,eff=' + fmtRes(cu.racEff));
 
     return avgNote + '<div class="calc-grid">' +
-      stepCard('1. 铜线几何与温度电阻率', wireTypeLabel(cu.wireType) + specTag + ' · Scu=' + cu.scu.toFixed(2) + 'mm², Lcu=' + cu.lcu.toFixed(2) + 'm, Tcu=' + cu.tcu.toFixed(0) + '°C',
+      stepCard('1. 铜线几何与温度电阻率', step1Label + specTag + ' · Scu=' + cu.scu.toFixed(2) + 'mm², Lcu=' + cu.lcu.toFixed(2) + 'm, Tcu=' + cu.tcu.toFixed(0) + '°C',
         'ρ(Tcu) = ' + (cu.rho * 1e8).toFixed(3) + '×10⁻⁸ Ω·m → <strong>Rdc = ' + fmtRes(cu.rdc) + '</strong>') +
       stepCard('2. Dowell 高频趋肤/邻近系数', step2Formula, step2Val) +
       stepCard('3. 全周期谐波叠加铜损闭合', 'Irms,line=' + cu.iRms.toFixed(2) + 'A' + maxTag + ' · P̄cu = Irms,line²·Rdc·FR,eff',
