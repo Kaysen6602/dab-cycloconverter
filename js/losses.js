@@ -388,6 +388,11 @@
       : '';
     var signSym = info.pol === 'additive' ? '+' : '−';
     var polTxt = info.pol === 'additive' ? '同向叠磁 (+)' : '反向消磁 (−)';
+    var k1 = typeof info.k1 === 'number' ? info.k1 : 1.0;
+    var k2 = typeof info.k2 === 'number' ? info.k2 : 1.0;
+    var kLr = (labelB !== 'Lr' && typeof info.kLr === 'number') ? info.kLr : 0;
+    var lrSignSym = (info.polLr === 'additive') ? '+' : '−';
+    var supFormula = k1.toFixed(2) + '·Φ_' + labelA + '(t) ' + signSym + ' ' + k2.toFixed(2) + '·Φ_' + labelB + '(t)' + (kLr > 0.001 ? (' ' + lrSignSym + ' ' + kLr.toFixed(2) + '·Φ_Lr(t)') : '');
     var warnTag = info.satWarn ? ' <span class="badge badge-hard">⚠ 峰值接近饱和</span>' : '';
     var cancelTxt = info.cancelPct >= 0
       ? ('消磁率 <strong>' + info.cancelPct.toFixed(1) + '%</strong>')
@@ -396,6 +401,8 @@
     var p2Pk = info.phi2PkMax !== undefined ? info.phi2PkMax : (info.phi2Pk || 0);
     var psPk = info.phiShPkMax !== undefined ? info.phiShPkMax : (info.phiShPk || 0);
     var bPkMax = typeof info.bPkMax === 'number' ? info.bPkMax : info.bPk;
+    var bEnvShow = typeof info.bEnvMax === 'number' ? info.bEnvMax : (typeof info.bEnv === 'number' ? info.bEnv : bPkMax);
+    var bsatShow = typeof info.bsatEff === 'number' ? info.bsatEff : (info.bsat || 0.40);
 
     var tbl = '';
     if (isLineAvg && info.angleSamples && info.angleSamples.length) {
@@ -419,9 +426,9 @@
     return avgNote + '<div class="calc-grid">' +
       stepCard('1. 共用磁柱几何与体积归属', '极性: ' + polTxt + ' · Ae,sh=' + (info.ae * 1e6).toFixed(0) + 'mm², Ve,sh=' + (info.ve * 1e6).toFixed(0) + 'mm³',
         '从 ' + labelA + ' 划拨 ' + ((info.veFromA || 0) * 1e6).toFixed(0) + 'mm³ + ' + labelB + ' 划拨 ' + ((info.veFromB || 0) * 1e6).toFixed(0) + 'mm³ (无重复计损)') +
-      stepCard('2. 瞬时磁通矢量叠加 (全周期峰值)', 'Φsh(t) = Φ_' + labelA + '(t) ' + signSym + ' Φ_' + labelB + '(t)' + warnTag,
-        'Φ1,pk=' + (p1Pk * 1e6).toFixed(1) + 'µWb, Φ2,pk=' + (p2Pk * 1e6).toFixed(1) + 'µWb → <strong>Φsh,pk=' + (psPk * 1e6).toFixed(1) + 'µWb</strong> (' + cancelTxt + ')') +
-      stepCard('3. 共用磁柱全周期 iGSE 铁损', 'ΔBsh,avg=' + (info.deltaB * 1000).toFixed(1) + 'mT, Bpk,max=' + (bPkMax * 1000).toFixed(1) + 'mT, ki=' + info.ki.toFixed(4) + ' · Tcore=' + ((typeof info.tCore === 'number') ? info.tCore : 90).toFixed(0) + '°C (fT=' + ((typeof info.fTemp === 'number') ? info.fTemp : 1.0).toFixed(3) + ')',
+      stepCard('2. 瞬时磁通分流矢量叠加 (全周期峰值)', 'Φsh(t) = ' + supFormula + warnTag,
+        'Φ1,pk=' + (p1Pk * 1e6).toFixed(1) + 'µWb, Φ2,pk=' + (p2Pk * 1e6).toFixed(1) + 'µWb → <strong>Φsh,pk=' + (psPk * 1e6).toFixed(1) + 'µWb</strong> (' + cancelTxt + ') · Bmax=' + (bPkMax * 1000).toFixed(1) + 'mT / 包络 Benv=' + (bEnvShow * 1000).toFixed(1) + 'mT (Bsat=' + (bsatShow * 1000).toFixed(0) + 'mT)') +
+      stepCard('3. 共用磁柱全周期 iGSE 铁损', 'ΔBsh,avg=' + (info.deltaB * 1000).toFixed(1) + 'mT, Bmax=' + (bPkMax * 1000).toFixed(1) + 'mT, ki=' + info.ki.toFixed(4) + ' · Tcore=' + ((typeof info.tCore === 'number') ? info.tCore : 90).toFixed(0) + '°C (fT=' + ((typeof info.fTemp === 'number') ? info.fTemp : 1.0).toFixed(3) + ')',
         'P̄core,sh = <strong>' + info.pCore.toFixed(2) + ' W</strong>') +
       '</div>' + tbl;
   }
@@ -547,10 +554,14 @@
       var t1SecCuVal = typeof p.tr1CopperSec === 'number' ? p.tr1CopperSec : p.trCopperSec;
       var t1CuTot = t1PriCuVal + t1SecCuVal;
 
+      var fmtBmaxSub = function (ci) {
+        var bm = (typeof ci.bPkMax === 'number' ? ci.bPkMax : ci.bPk) * 1000;
+        return 'Bmax=' + bm.toFixed(1) + 'mT' + (ci.satWarn ? ' ⚠' : '');
+      };
       var magItems = [
         {
           key: 'mag_tr_core', name: t1Tag + ' · 磁芯铁损 (iGSE)',
-          sub: md ? ((md.trCore.matLabel ? md.trCore.matLabel + ' · ' : '') + 'Bpk=' + (md.trCore.bPk * 1000).toFixed(1) + 'mT · ' + Math.round(md.trCore.tCore || 90) + '°C' + (md.trCore.ve < (md.trCore.veFull || md.trCore.ve) * 0.999 ? ' · 独立腿' : '')) : 'Steinmetz iGSE',
+          sub: md ? ((md.trCore.matLabel ? md.trCore.matLabel + ' · ' : '') + fmtBmaxSub(md.trCore) + ' · ' + Math.round(md.trCore.tCore || 90) + '°C' + (md.trCore.ve < (md.trCore.veFull || md.trCore.ve) * 0.999 ? ' · 独立腿' : '')) : 'Steinmetz iGSE',
           resOrFreq: fsKhzTxt,
           stress: md ? ('ΔB=' + (md.trCore.deltaB * 1000).toFixed(1) + ' mT') : '—',
           frOrKi: md ? ('ki=' + md.trCore.ki.toFixed(3)) : '—',
@@ -584,7 +595,7 @@
         magItems.push(
           {
             key: 'mag_tr2_core', name: 'T2 高频变压器 · 磁芯铁损 (iGSE)',
-            sub: (md.tr2Core.matLabel ? md.tr2Core.matLabel + ' · ' : '') + 'Bpk=' + (md.tr2Core.bPk * 1000).toFixed(1) + 'mT · ' + Math.round(md.tr2Core.tCore || 90) + '°C' + (md.tr2Core.ve < (md.tr2Core.veFull || md.tr2Core.ve) * 0.999 ? ' · 独立腿' : ''),
+            sub: (md.tr2Core.matLabel ? md.tr2Core.matLabel + ' · ' : '') + fmtBmaxSub(md.tr2Core) + ' · ' + Math.round(md.tr2Core.tCore || 90) + '°C' + (md.tr2Core.ve < (md.tr2Core.veFull || md.tr2Core.ve) * 0.999 ? ' · 独立腿' : ''),
             resOrFreq: fsKhzTxt,
             stress: 'ΔB=' + (md.tr2Core.deltaB * 1000).toFixed(1) + ' mT',
             frOrKi: 'ki=' + md.tr2Core.ki.toFixed(3),
@@ -616,7 +627,7 @@
         var tShVal = p.trSharedCore || 0;
         magItems.push({
           key: 'mag_tr_shared', name: 'T1/T2 共用磁芯柱 · 铁损 (iGSE)',
-          sub: (md.trSharedCore.pol === 'additive' ? '同向叠磁(+)' : '反向消磁(−)') + ' · Bpk=' + (md.trSharedCore.bPk * 1000).toFixed(1) + 'mT',
+          sub: (md.trSharedCore.pol === 'additive' ? '同向叠磁(+)' : '反向消磁(−)') + ' · ' + fmtBmaxSub(md.trSharedCore),
           resOrFreq: fsKhzTxt,
           stress: 'ΔBsh=' + (md.trSharedCore.deltaB * 1000).toFixed(1) + ' mT',
           frOrKi: 'ki=' + md.trSharedCore.ki.toFixed(3),
@@ -628,7 +639,7 @@
       magItems.push(
         {
           key: 'mag_lr_core', name: 'Lr 副边谐振电感 · 磁芯铁损 (iGSE)',
-          sub: md ? ((md.lrCore.matLabel ? md.lrCore.matLabel + ' · ' : '') + 'Bpk=' + (md.lrCore.bPk * 1000).toFixed(1) + 'mT · ' + Math.round(md.lrCore.tCore || 90) + '°C' + (md.lrCore.ve < (md.lrCore.veFull || md.lrCore.ve) * 0.999 ? ' · 独立腿' : '')) : 'Lr 磁芯损耗',
+          sub: md ? ((md.lrCore.matLabel ? md.lrCore.matLabel + ' · ' : '') + fmtBmaxSub(md.lrCore) + ' · ' + Math.round(md.lrCore.tCore || 90) + '°C' + (md.lrCore.ve < (md.lrCore.veFull || md.lrCore.ve) * 0.999 ? ' · 独立腿' : '')) : 'Lr 磁芯损耗',
           resOrFreq: fsKhzTxt,
           stress: md ? ('ΔB=' + (md.lrCore.deltaB * 1000).toFixed(1) + ' mT') : '—',
           frOrKi: md ? ('ki=' + md.lrCore.ki.toFixed(3)) : '—',
@@ -651,7 +662,7 @@
         var baseTrName = isIpos ? 'T1' : 'Tr';
         magItems.push({
           key: 'mag_lr_tr_shared', name: baseTrName + '+Lr 磁集成共用柱 · 铁损 (iGSE)',
-          sub: (md.lrTrSharedCore.pol === 'additive' ? '同向叠磁(+)' : '反向消磁(−)') + ' · Bpk=' + (md.lrTrSharedCore.bPk * 1000).toFixed(1) + 'mT',
+          sub: (md.lrTrSharedCore.pol === 'additive' ? '同向叠磁(+)' : '反向消磁(−)') + ' · ' + fmtBmaxSub(md.lrTrSharedCore),
           resOrFreq: fsKhzTxt,
           stress: 'ΔBsh=' + (md.lrTrSharedCore.deltaB * 1000).toFixed(1) + ' mT',
           frOrKi: 'ki=' + md.lrTrSharedCore.ki.toFixed(3),
@@ -691,6 +702,52 @@
       magHtml += '<tr class="subtotal-row"><td colspan="5"><strong>副边谐振电感 Lr 合计 (铁损 ' + p.lrCore.toFixed(2) + 'W + 铜损 ' + p.lrCopper.toFixed(2) + 'W)</strong></td><td class="num-bold">' + p.lrTotal.toFixed(2) + ' W</td><td>' + ((p.lrTotal / total) * 100).toFixed(1) + '%</td></tr>';
       magHtml += '<tr class="total-row"><td colspan="5"><strong>磁件总损耗 (' + (isIpos ? 'T1 + T2 + 共用柱 + Lr' : 'Tr + Lr') + ' · 铁损 ' + (p.trCore + p.lrCore).toFixed(2) + 'W + 铜损 ' + (p.trCopper + p.lrCopper).toFixed(2) + 'W)</strong></td><td class="num-bold">' + p.magTotal.toFixed(2) + ' W</td><td>' + ((p.magTotal / total) * 100).toFixed(1) + '%</td></tr>';
       magBody.innerHTML = magHtml;
+    }
+
+    // 2B. Per-leg Bmax Saturation Verification Table
+    var satBanner = document.getElementById('mag-sat-banner');
+    var bmaxBody = document.getElementById('loss-mag-bmax-body');
+    if (bmaxBody && md && md.magLegs && md.magLegs.length) {
+      var ss = md.magSatSummary || {};
+      if (satBanner) {
+        var satList = md.magLegs.filter(function (l) { return l.status === 'SAT'; }).map(function (l) { return l.name; });
+        var warnList = md.magLegs.filter(function (l) { return l.status === 'WARN'; }).map(function (l) { return l.name; });
+        var bannerMsg;
+        if (satList.length) {
+          bannerMsg = '<span class="badge badge-hard">⚠ 饱和超限</span> 以下磁柱超过高温 Bsat(Tcore)：<strong>' + satList.join('、') + '</strong>' + (warnList.length ? '；裕量偏紧：' + warnList.join('、') : '') + '。请加宽对应磁柱截面积 Ae 或增设独立边柱。';
+        } else if (warnList.length) {
+          bannerMsg = '<span class="badge badge-pzvs">⚠ 裕量偏紧</span> 以下磁柱波形峰值 ≥80% Bsat 或最坏同向包络 Benv ≥95% Bsat：<strong>' + warnList.join('、') + '</strong>。';
+        } else {
+          bannerMsg = '<span class="badge badge-zvs">✓ 全部安全</span> 全部 <strong>' + md.magLegs.length + '</strong> 个磁柱在 0°–360° 工频周期内均位于 Bsat(Tcore) 安全区内（最高利用率 <strong>' + (ss.worstUtilPct || 0).toFixed(1) + '%</strong>，位于 ' + (ss.worstLeg ? ss.worstLeg.name : '—') + '）。';
+        }
+        bannerMsg += ' <span class="muted-tag">注：Benv 为双向/移相极性反转时的最坏同向绝对值叠加包络，用于防止极端工况饱和。</span>';
+        if (ss.warnings && ss.warnings.length) {
+          bannerMsg += '<div style="margin-top:4px;color:#f59e0b;">⚠ ' + ss.warnings.join('；') + '</div>';
+        }
+        satBanner.innerHTML = bannerMsg;
+      }
+      var bRows = '';
+      for (i = 0; i < md.magLegs.length; i++) {
+        var lg = md.magLegs[i];
+        var stBadge = lg.status === 'SAT'
+          ? '<span class="badge badge-hard">⚠ 饱和超限</span>'
+          : (lg.status === 'WARN' ? '<span class="badge badge-pzvs">⚠ 裕量不足</span>' : '<span class="badge badge-zvs">✓ 安全</span>');
+        var envNote = (lg.envUtilPct >= 95 && lg.utilPct < 100) ? ' <span class="warn-text">(包络 ' + lg.envUtilPct.toFixed(0) + '%)</span>' : '';
+        bRows += '<tr>' +
+          '<td><strong>' + lg.name + '</strong></td>' +
+          '<td><code>' + lg.formula + '</code></td>' +
+          '<td>' + lg.aeMm2.toFixed(0) + ' mm²</td>' +
+          '<td>' + lg.phiPkUwb.toFixed(1) + ' µWb</td>' +
+          '<td class="num-bold">' + (lg.bMax * 1000).toFixed(1) + ' mT <span class="muted-tag">(@' + lg.worstTheta.toFixed(0) + '°)</span></td>' +
+          '<td>' + (lg.bEnv * 1000).toFixed(1) + ' mT' + envNote + '</td>' +
+          '<td>' + (lg.bsatEff * 1000).toFixed(0) + ' mT <span class="muted-tag">(@' + Math.round(lg.tCore) + '°C)</span></td>' +
+          '<td><strong>' + lg.utilPct.toFixed(1) + '%</strong> ' + stBadge + '</td>' +
+          '</tr>';
+      }
+      bmaxBody.innerHTML = bRows;
+    } else if (bmaxBody) {
+      bmaxBody.innerHTML = '';
+      if (satBanner) satBanner.innerHTML = '';
     }
 
     // 3. Capacitor ESR & 40V Bus Stray Losses Table

@@ -2042,7 +2042,10 @@
     var dBdtTr = new Float64Array(N);
     var dBdtTr2 = new Float64Array(N);
     var phi1 = 0, phi1Min = 0, phi1Max = 0;
-    var phi2 = 0, phi2Min = 0, phi2Max = 0;
+    var phi1Arr = new Float64Array(N);
+    var phi2Arr = new Float64Array(N);
+    var phi1 = 0, phi1Sum = 0;
+    var phi2 = 0, phi2Sum = 0;
     for (j = 0; j < N; j++) {
       var vNet = cycle.vab[j] - vabAvg;
       var dp1 = vNet / npTr;
@@ -2053,10 +2056,27 @@
       dBdtTr2[j] = dp2 / aeTr2;
       phi1 += dp1 * cycle.dt;
       phi2 += dp2 * cycle.dt;
-      if (phi1 < phi1Min) phi1Min = phi1;
-      if (phi1 > phi1Max) phi1Max = phi1;
-      if (phi2 < phi2Min) phi2Min = phi2;
-      if (phi2 > phi2Max) phi2Max = phi2;
+      phi1Arr[j] = phi1;
+      phi2Arr[j] = phi2;
+      phi1Sum += phi1;
+      phi2Sum += phi2;
+    }
+    var phi1Mean = phi1Sum / N;
+    var phi2Mean = phi2Sum / N;
+    var phi1Min = 0, phi1Max = 0, phi1Pk = 0;
+    var phi2Min = 0, phi2Max = 0, phi2Pk = 0;
+    for (j = 0; j < N; j++) {
+      var p1z = phi1Arr[j] - phi1Mean;
+      var p2z = phi2Arr[j] - phi2Mean;
+      phi1Arr[j] = p1z;
+      phi2Arr[j] = p2z;
+      if (j === 0 || p1z < phi1Min) phi1Min = p1z;
+      if (j === 0 || p1z > phi1Max) phi1Max = p1z;
+      if (j === 0 || p2z < phi2Min) phi2Min = p2z;
+      if (j === 0 || p2z > phi2Max) phi2Max = p2z;
+      var ap1 = Math.abs(p1z), ap2 = Math.abs(p2z);
+      if (ap1 > phi1Pk) phi1Pk = ap1;
+      if (ap2 > phi2Pk) phi2Pk = ap2;
     }
     var dPhi1PkPk = Math.max(phi1Max - phi1Min, 0);
     var dPhi2PkPk = Math.max(phi2Max - phi2Min, 0);
@@ -2075,14 +2095,18 @@
     trCoreInfo.coreModelName = mag.trCoreModelName || '';
     trCoreInfo.veFull = veTr1Full;
     trCoreInfo.veInd = ve1Ind;
-    trCoreInfo.phiPk = 0.5 * dPhi1PkPk;
+    trCoreInfo.phiPk = phi1Pk;
+    trCoreInfo.bPk = phi1Pk / aeTr;
+    trCoreInfo.satWarn = trCoreInfo.bPk > 0.85 * trTempEff.bsatEff;
 
     var tr2CoreInfo = null;
+    var tr2TempEff = null;
+    var tCoreTr2 = tCoreTr;
     if (isIpos) {
       var deltaBTr2 = Math.max(dPhi2PkPk / aeTr2, 1e-6);
       var tr2MatLabel = ((mag.tr2CoreVendor || '东磁') + ' ' + (mag.tr2CoreGrade || 'DMR95')).trim();
-      var tCoreTr2 = isCoupled ? tTrTemp : ((typeof mag.tr2Tcore === 'number' && isFinite(mag.tr2Tcore)) ? mag.tr2Tcore : 90);
-      var tr2TempEff = calcCoreTempEffects(mag.tr2CoreCat || 'ferrite', mag.tr2CoreGrade || 'DMR95', mag.tr2Bsat || 0.41, tCoreTr2);
+      tCoreTr2 = isCoupled ? tTrTemp : ((typeof mag.tr2Tcore === 'number' && isFinite(mag.tr2Tcore)) ? mag.tr2Tcore : 90);
+      tr2TempEff = calcCoreTempEffects(mag.tr2CoreCat || 'ferrite', mag.tr2CoreGrade || 'DMR95', mag.tr2Bsat || 0.41, tCoreTr2);
       tr2CoreInfo = computeIgseCoreLoss(dBdtTr2, deltaBTr2, aeTr2, ve2Ind, leTr2, npTr2, mag.steinK2 || 24.5, mag.steinAlpha2 || 1.42, mag.steinBeta2 || 2.68, fs, tr2TempEff.bsatEff, tr2MatLabel);
       tr2CoreInfo.pCore *= tr2TempEff.fTemp;
       tr2CoreInfo.pGse *= tr2TempEff.fTemp;
@@ -2093,44 +2117,12 @@
       tr2CoreInfo.coreModelName = mag.tr2CoreModelName || '';
       tr2CoreInfo.veFull = veTr2Full;
       tr2CoreInfo.veInd = ve2Ind;
-      tr2CoreInfo.phiPk = 0.5 * dPhi2PkPk;
+      tr2CoreInfo.phiPk = phi2Pk;
+      tr2CoreInfo.bPk = phi2Pk / aeTr2;
+      tr2CoreInfo.satWarn = tr2CoreInfo.bPk > 0.85 * tr2TempEff.bsatEff;
     }
 
-    // Shared Core ①: T1 + T2 flux superposition
-    var trSharedCoreInfo = null;
-    if (useTrShared) {
-      var aeTrSh = Math.max(mag.trShareAe || 3.5e-4, 1e-8);
-      var polTrStr = mag.trSharePol === 'additive' ? 'additive' : 'subtractive';
-      var polTr = polTrStr === 'additive' ? 1 : -1;
-      var dBdtShTr = new Float64Array(N);
-      var bShTr = 0, bShTrMin = 0, bShTrMax = 0;
-      for (j = 0; j < N; j++) {
-        var rateShTr = (dPhi1[j] + polTr * dPhi2[j]) / aeTrSh;
-        dBdtShTr[j] = rateShTr;
-        bShTr += rateShTr * cycle.dt;
-        if (bShTr < bShTrMin) bShTrMin = bShTr;
-        if (bShTr > bShTrMax) bShTrMax = bShTr;
-      }
-      var deltaBShTr = Math.max(bShTrMax - bShTrMin, 0);
-      var dPhiShTrPkPk = deltaBShTr * aeTrSh;
-      trSharedCoreInfo = computeIgseCoreLoss(dBdtShTr, deltaBShTr, aeTrSh, veTrSh, leTr, npTr, mag.steinK || 24.5, mag.steinAlpha || 1.42, mag.steinBeta || 2.68, fs, trTempEff.bsatEff, trMatLabel + ' (共用)');
-      trSharedCoreInfo.pCore *= fTrT;
-      trSharedCoreInfo.pGse *= fTrT;
-      trSharedCoreInfo.tCore = trTempEff.tCore;
-      trSharedCoreInfo.fTemp = fTrT;
-      trSharedCoreInfo.bsatRef = trTempEff.bsatRef;
-      trSharedCoreInfo.bsatEff = trTempEff.bsatEff;
-      trSharedCoreInfo.pol = polTrStr;
-      trSharedCoreInfo.phi1Pk = 0.5 * dPhi1PkPk;
-      trSharedCoreInfo.phi2Pk = 0.5 * dPhi2PkPk;
-      trSharedCoreInfo.phiShPk = 0.5 * dPhiShTrPkPk;
-      trSharedCoreInfo.cancelPct = (1 - dPhiShTrPkPk / Math.max(dPhi1PkPk + dPhi2PkPk, 1e-12)) * 100;
-      trSharedCoreInfo.veFromA = veTrSh1;
-      trSharedCoreInfo.veFromB = veTrSh2;
-      trSharedCoreInfo.veReq = veTrShReq;
-    }
-
-    // 2. Resonant Inductor Lr winding copper & iGSE core loss from ir(t)
+    // 2. Resonant Inductor Lr winding copper & iGSE core loss from ir(t) (computed before shared cores so dPhiLr/phiLrArr are available)
     var lrTcuVal = isCoupled ? tLrTemp : (mag.lrTcu || 90);
     var lrFr = resolveEdgeFringe(mag, 'lr', 'lr', lrTcuVal, fs);
     var lrCu = computeWindingCopper(cycle.ir, {
@@ -2152,7 +2144,8 @@
     lrCu.edgeAutoK2d = lrFr.auto; lrCu.edgeLg = lrFr.lgMm; lrCu.edgeNg = lrFr.nGaps; lrCu.edgeDgap = lrFr.dGapMm;
     lrCu.wireSpec = buildWireSpec(mag, 'lr', lrFr.k2d);
 
-    var irMin = 1e9, irMax = -1e9;
+    var irMin = 1e9, irMax = -1e9, phiLrPk = 0;
+    var phiLrArr = new Float64Array(N);
     var dPhiLr = new Float64Array(N);
     var dBdtLr = new Float64Array(N);
     var twoDt = 2 * cycle.dt;
@@ -2160,6 +2153,10 @@
       var irVal = cycle.ir[j];
       if (irVal < irMin) irMin = irVal;
       if (irVal > irMax) irMax = irVal;
+      var pLrInst = (params.lr * irVal) / nLr;
+      phiLrArr[j] = pLrInst;
+      var apLr = Math.abs(pLrInst);
+      if (apLr > phiLrPk) phiLrPk = apLr;
       var irNext = cycle.ir[(j + 1) % N];
       var irPrev = cycle.ir[(j - 1 + N) % N];
       var diDt = (irNext - irPrev) / twoDt;
@@ -2182,41 +2179,228 @@
     lrCoreInfo.coreModelName = mag.lrCoreModelName || '';
     lrCoreInfo.veFull = veLrFull;
     lrCoreInfo.veInd = veLrInd;
-    lrCoreInfo.phiPk = 0.5 * dPhiLrPkPk;
+    lrCoreInfo.phiPk = phiLrPk;
+    lrCoreInfo.bPk = phiLrPk / aeLr;
+    lrCoreInfo.satWarn = lrCoreInfo.bPk > 0.85 * lrTempEff.bsatEff;
 
-    // Shared Core ②: Lr + Tr(T1) flux superposition
+    // Shared-core magnetic flux split ratios (clamped 0..1)
+    var kA1 = clamp(typeof mag.trShareK1 === 'number' && isFinite(mag.trShareK1) ? mag.trShareK1 : 0.50, 0, 1);
+    var kA2 = clamp(typeof mag.trShareK2 === 'number' && isFinite(mag.trShareK2) ? mag.trShareK2 : 0.50, 0, 1);
+    var kALr = (useTrShared && useLrTrShared) ? clamp(typeof mag.trShareKLr === 'number' && isFinite(mag.trShareKLr) ? mag.trShareKLr : 0.20, 0, 1) : 0;
+    var kB1 = clamp(typeof mag.lrTrShareK1 === 'number' && isFinite(mag.lrTrShareK1) ? mag.lrTrShareK1 : 0.50, 0, 1);
+    var kBLr = clamp(typeof mag.lrTrShareKLr === 'number' && isFinite(mag.lrTrShareKLr) ? mag.lrTrShareKLr : 0.75, 0, 1);
+    var lrHasOuterLeg = !!mag.lrHasOuterLeg;
+    var polTrStr = mag.trSharePol === 'additive' ? 'additive' : 'subtractive';
+    var polTr = polTrStr === 'additive' ? 1 : -1;
+    var polLrStr = mag.lrTrSharePol === 'additive' ? 'additive' : 'subtractive';
+    var polLr = polLrStr === 'additive' ? 1 : -1;
+
+    // Shared Core ①: T1 + T2 (and optional Lr cross-flux) superposition on shared leg A
+    var trSharedCoreInfo = null;
+    if (useTrShared) {
+      var aeTrSh = Math.max(mag.trShareAe || 1.75e-4, 1e-8);
+      var dBdtShTr = new Float64Array(N);
+      var phiShAMin = 0, phiShAMax = 0, phiShAPk = 0, phi12Pk = 0;
+      for (j = 0; j < N; j++) {
+        var dPhiShA = kA1 * dPhi1[j] + polTr * kA2 * dPhi2[j] + polLr * kALr * dPhiLr[j];
+        var p12Inst = kA1 * phi1Arr[j] + polTr * kA2 * phi2Arr[j];
+        var phiShA = p12Inst + polLr * kALr * phiLrArr[j];
+        dBdtShTr[j] = dPhiShA / aeTrSh;
+        if (j === 0 || phiShA < phiShAMin) phiShAMin = phiShA;
+        if (j === 0 || phiShA > phiShAMax) phiShAMax = phiShA;
+        var aShA = Math.abs(phiShA);
+        if (aShA > phiShAPk) phiShAPk = aShA;
+        var a12 = Math.abs(p12Inst);
+        if (a12 > phi12Pk) phi12Pk = a12;
+      }
+      var deltaBShTr = Math.max(phiShAMax - phiShAMin, 0) / aeTrSh;
+      var bMaxShTr = phiShAPk / aeTrSh;
+      var phiShAEnv = phi12Pk + kALr * phiLrPk;
+      var bEnvShTr = (kALr > 0) ? (phiShAEnv / aeTrSh) : bMaxShTr;
+      var bsatShTr = tr2TempEff ? Math.min(trTempEff.bsatEff, tr2TempEff.bsatEff) : trTempEff.bsatEff;
+      trSharedCoreInfo = computeIgseCoreLoss(dBdtShTr, deltaBShTr, aeTrSh, veTrSh, leTr, npTr, mag.steinK || 24.5, mag.steinAlpha || 1.42, mag.steinBeta || 2.68, fs, bsatShTr, trMatLabel + ' (共用)');
+      trSharedCoreInfo.pCore *= fTrT;
+      trSharedCoreInfo.pGse *= fTrT;
+      trSharedCoreInfo.tCore = trTempEff.tCore;
+      trSharedCoreInfo.fTemp = fTrT;
+      trSharedCoreInfo.bsatRef = trTempEff.bsatRef;
+      trSharedCoreInfo.bsatEff = bsatShTr;
+      trSharedCoreInfo.bPk = bMaxShTr;
+      trSharedCoreInfo.bEnv = bEnvShTr;
+      trSharedCoreInfo.satWarn = bMaxShTr > 0.85 * bsatShTr;
+      trSharedCoreInfo.pol = polTrStr;
+      trSharedCoreInfo.polLr = polLrStr;
+      trSharedCoreInfo.k1 = kA1;
+      trSharedCoreInfo.k2 = kA2;
+      trSharedCoreInfo.kLr = kALr;
+      trSharedCoreInfo.phi1Pk = kA1 * phi1Pk;
+      trSharedCoreInfo.phi2Pk = kA2 * phi2Pk;
+      trSharedCoreInfo.phiLrPk = kALr * phiLrPk;
+      trSharedCoreInfo.phiShPk = phiShAPk;
+      trSharedCoreInfo.cancelPct = (1 - phiShAPk / Math.max(kA1 * phi1Pk + kA2 * phi2Pk + kALr * phiLrPk, 1e-12)) * 100;
+      trSharedCoreInfo.veFromA = veTrSh1;
+      trSharedCoreInfo.veFromB = veTrSh2;
+      trSharedCoreInfo.veReq = veTrShReq;
+    }
+
+    // Shared Core ②: Lr + Tr(T1) flux superposition on shared leg B
     var lrTrSharedCoreInfo = null;
     if (useLrTrShared) {
-      var aeLrTrSh = Math.max(mag.lrTrShareAe || 3.0e-4, 1e-8);
-      var polLrStr = mag.lrTrSharePol === 'additive' ? 'additive' : 'subtractive';
-      var polLr = polLrStr === 'additive' ? 1 : -1;
+      var aeLrTrSh = Math.max(mag.lrTrShareAe || 2.0e-4, 1e-8);
       var dBdtShLr = new Float64Array(N);
-      var bShLr = 0, bShLrMin = 0, bShLrMax = 0;
+      var phiShBMin = 0, phiShBMax = 0, phiShBPk = 0;
       for (j = 0; j < N; j++) {
-        var rateShLr = (dPhi1[j] + polLr * dPhiLr[j]) / aeLrTrSh;
-        dBdtShLr[j] = rateShLr;
-        bShLr += rateShLr * cycle.dt;
-        if (bShLr < bShLrMin) bShLrMin = bShLr;
-        if (bShLr > bShLrMax) bShLrMax = bShLr;
+        var dPhiShB = kB1 * dPhi1[j] + polLr * kBLr * dPhiLr[j];
+        var phiShB = kB1 * phi1Arr[j] + polLr * kBLr * phiLrArr[j];
+        dBdtShLr[j] = dPhiShB / aeLrTrSh;
+        if (j === 0 || phiShB < phiShBMin) phiShBMin = phiShB;
+        if (j === 0 || phiShB > phiShBMax) phiShBMax = phiShB;
+        var aShB = Math.abs(phiShB);
+        if (aShB > phiShBPk) phiShBPk = aShB;
       }
-      var deltaBShLr = Math.max(bShLrMax - bShLrMin, 0);
-      var dPhiShLrPkPk = deltaBShLr * aeLrTrSh;
-      lrTrSharedCoreInfo = computeIgseCoreLoss(dBdtShLr, deltaBShLr, aeLrTrSh, veLrTrSh, leTr, npTr, mag.steinK || 24.5, mag.steinAlpha || 1.42, mag.steinBeta || 2.68, fs, trTempEff.bsatEff, trMatLabel + ' (集成)');
+      var deltaBShLr = Math.max(phiShBMax - phiShBMin, 0) / aeLrTrSh;
+      var bMaxShLr = phiShBPk / aeLrTrSh;
+      var phiShBEnv = kB1 * phi1Pk + kBLr * phiLrPk;
+      var bEnvShLr = phiShBEnv / aeLrTrSh;
+      var bsatShLr = Math.min(trTempEff.bsatEff, lrTempEff.bsatEff);
+      lrTrSharedCoreInfo = computeIgseCoreLoss(dBdtShLr, deltaBShLr, aeLrTrSh, veLrTrSh, leTr, npTr, mag.steinK || 24.5, mag.steinAlpha || 1.42, mag.steinBeta || 2.68, fs, bsatShLr, trMatLabel + ' (集成)');
       lrTrSharedCoreInfo.pCore *= fTrT;
       lrTrSharedCoreInfo.pGse *= fTrT;
       lrTrSharedCoreInfo.tCore = trTempEff.tCore;
       lrTrSharedCoreInfo.fTemp = fTrT;
       lrTrSharedCoreInfo.bsatRef = trTempEff.bsatRef;
-      lrTrSharedCoreInfo.bsatEff = trTempEff.bsatEff;
+      lrTrSharedCoreInfo.bsatEff = bsatShLr;
+      lrTrSharedCoreInfo.bPk = bMaxShLr;
+      lrTrSharedCoreInfo.bEnv = bEnvShLr;
+      lrTrSharedCoreInfo.satWarn = bMaxShLr > 0.85 * bsatShLr;
       lrTrSharedCoreInfo.pol = polLrStr;
-      lrTrSharedCoreInfo.phi1Pk = 0.5 * dPhi1PkPk;
-      lrTrSharedCoreInfo.phi2Pk = 0.5 * dPhiLrPkPk;
-      lrTrSharedCoreInfo.phiShPk = 0.5 * dPhiShLrPkPk;
-      lrTrSharedCoreInfo.cancelPct = (1 - dPhiShLrPkPk / Math.max(dPhi1PkPk + dPhiLrPkPk, 1e-12)) * 100;
+      lrTrSharedCoreInfo.k1 = kB1;
+      lrTrSharedCoreInfo.k2 = kBLr;
+      lrTrSharedCoreInfo.kLr = kBLr;
+      lrTrSharedCoreInfo.phi1Pk = kB1 * phi1Pk;
+      lrTrSharedCoreInfo.phi2Pk = kBLr * phiLrPk;
+      lrTrSharedCoreInfo.phiShPk = phiShBPk;
+      lrTrSharedCoreInfo.cancelPct = (1 - phiShBPk / Math.max(kB1 * phi1Pk + kBLr * phiLrPk, 1e-12)) * 100;
       lrTrSharedCoreInfo.veFromA = veLrShA;
       lrTrSharedCoreInfo.veFromB = veLrShB;
       lrTrSharedCoreInfo.veReq = veLrTrShReq;
     }
+
+    // Per-leg Bmax saturation verification (center legs, shared legs, and outer return legs)
+    var curTheta = (cycle.mod && typeof cycle.mod.thetaDeg === 'number') ? cycle.mod.thetaDeg : 90;
+    function makeLegCheck(id, name, group, formula, aeM2, phiPkWb, bMaxT, bEnvT, bsatEffT, tCoreC) {
+      var bsSafe = Math.max(bsatEffT, 0.01);
+      var utilPct = (bMaxT / bsSafe) * 100;
+      var envUtilPct = (bEnvT / bsSafe) * 100;
+      var marginMt = (bsatEffT - bMaxT) * 1000;
+      var status = utilPct >= 100 ? 'SAT' : ((utilPct >= 80 || envUtilPct >= 95) ? 'WARN' : 'OK');
+      return {
+        id: id,
+        name: name,
+        group: group,
+        formula: formula,
+        aeMm2: aeM2 * 1e6,
+        phiPkUwb: phiPkWb * 1e6,
+        bMax: bMaxT,
+        bEnv: bEnvT,
+        bsatEff: bsatEffT,
+        tCore: tCoreC,
+        utilPct: utilPct,
+        envUtilPct: envUtilPct,
+        marginMt: marginMt,
+        worstTheta: curTheta,
+        worstEnvTheta: curTheta,
+        status: status
+      };
+    }
+    function calcComboFluxPk(c1, c2, cLr) {
+      var pk = 0;
+      for (var jj = 0; jj < N; jj++) {
+        var f = Math.abs(c1 * phi1Arr[jj] + c2 * phi2Arr[jj] + cLr * phiLrArr[jj]);
+        if (f > pk) pk = f;
+      }
+      var env = Math.abs(c1) * phi1Pk + Math.abs(c2) * phi2Pk + Math.abs(cLr) * phiLrPk;
+      return { pk: pk, env: env };
+    }
+
+    var magLegs = [];
+    magLegs.push(makeLegCheck('tr1_center', isIpos ? 'T1 中柱' : 'Tr 中柱', 'center', '1.00·Φ1 (vab伏秒)', aeTr, phi1Pk, phi1Pk / aeTr, phi1Pk / aeTr, trTempEff.bsatEff, tCoreTr));
+    if (isIpos) {
+      magLegs.push(makeLegCheck('tr2_center', 'T2 中柱', 'center', '1.00·Φ2 (vab伏秒)', aeTr2, phi2Pk, phi2Pk / aeTr2, phi2Pk / aeTr2, tr2TempEff.bsatEff, tCoreTr2));
+    }
+    magLegs.push(makeLegCheck('lr_center', 'Lr 中柱', 'center', '1.00·ΦLr (Lr·ir/NLr)', aeLr, phiLrPk, phiLrPk / aeLr, phiLrPk / aeLr, lrTempEff.bsatEff, tCoreLr));
+
+    if (useTrShared && trSharedCoreInfo) {
+      var fA = kA1.toFixed(2) + '·Φ1 ' + (polTr > 0 ? '+ ' : '− ') + kA2.toFixed(2) + '·Φ2' + (kALr > 0.001 ? (' ' + (polLr > 0 ? '+ ' : '− ') + kALr.toFixed(2) + '·ΦLr') : '');
+      magLegs.push(makeLegCheck('shared_t1_t2', '共用边柱 A (T1/T2)', 'shared', fA, trSharedCoreInfo.ae, trSharedCoreInfo.phiShPk, trSharedCoreInfo.bPk, trSharedCoreInfo.bEnv, trSharedCoreInfo.bsatEff, trSharedCoreInfo.tCore));
+    }
+    if (useLrTrShared && lrTrSharedCoreInfo) {
+      var fB = kB1.toFixed(2) + '·Φ1 ' + (polLr > 0 ? '+ ' : '− ') + kBLr.toFixed(2) + '·ΦLr';
+      magLegs.push(makeLegCheck('shared_t1_lr', isIpos ? '共用边柱 B (T1/Lr)' : '共用边柱 (Tr/Lr)', 'shared', fB, lrTrSharedCoreInfo.ae, lrTrSharedCoreInfo.phiShPk, lrTrSharedCoreInfo.bPk, lrTrSharedCoreInfo.bEnv, lrTrSharedCoreInfo.bsatEff, lrTrSharedCoreInfo.tCore));
+    }
+
+    // Outer return legs from exact flux conservation
+    var kRemLr = useLrTrShared ? Math.max(1 - kBLr - (useTrShared ? kALr : 0), 0) : 0;
+    if (isIpos && useTrShared) {
+      var kOut2 = Math.max(1 - kA2, 0);
+      var kOut2Lr = (useLrTrShared && !lrHasOuterLeg) ? kRemLr : 0;
+      if (kOut2 > 0.01 || kOut2Lr > 0.01) {
+        var o2 = calcComboFluxPk(0, kOut2, kOut2Lr > 0 ? polLr * kOut2Lr : 0);
+        var o2Ae = 0.5 * aeTr2;
+        var o2Form = kOut2.toFixed(2) + '·Φ2' + (kOut2Lr > 0.005 ? (' ' + (polLr > 0 ? '+ ' : '− ') + kOut2Lr.toFixed(2) + '·ΦLr') : '');
+        magLegs.push(makeLegCheck('tr2_outer', 'T2 独立外边柱', 'outer', o2Form, o2Ae, o2.pk, o2.pk / o2Ae, o2.env / o2Ae, tr2TempEff.bsatEff, tCoreTr2));
+      }
+      var kOut1 = Math.max(1 - kA1 - (useLrTrShared ? kB1 : 0), 0);
+      if (kOut1 > 0.01) {
+        var o1 = calcComboFluxPk(kOut1, 0, 0);
+        var o1Ae = 0.5 * aeTr;
+        magLegs.push(makeLegCheck('tr1_outer', 'T1 独立外边柱', 'outer', kOut1.toFixed(2) + '·Φ1', o1Ae, o1.pk, o1.pk / o1Ae, o1.env / o1Ae, trTempEff.bsatEff, tCoreTr));
+      }
+    } else if (!useTrShared && useLrTrShared) {
+      var kOut1s = Math.max(1 - kB1, 0);
+      var kOut1Lr = !lrHasOuterLeg ? kRemLr : 0;
+      if (kOut1s > 0.01 || kOut1Lr > 0.01) {
+        var o1s = calcComboFluxPk(kOut1s, 0, kOut1Lr > 0 ? polLr * kOut1Lr : 0);
+        var o1sAe = 0.5 * aeTr;
+        var o1sForm = kOut1s.toFixed(2) + '·Φ1' + (kOut1Lr > 0.005 ? (' ' + (polLr > 0 ? '+ ' : '− ') + kOut1Lr.toFixed(2) + '·ΦLr') : '');
+        magLegs.push(makeLegCheck('tr1_outer', isIpos ? 'T1 独立外边柱' : 'Tr 独立外边柱', 'outer', o1sForm, o1sAe, o1s.pk, o1s.pk / o1sAe, o1s.env / o1sAe, trTempEff.bsatEff, tCoreTr));
+      }
+    }
+    if (useLrTrShared && lrHasOuterLeg && kRemLr > 0.01) {
+      var oLr = calcComboFluxPk(0, 0, kRemLr);
+      var oLrAe = 0.5 * aeLr;
+      magLegs.push(makeLegCheck('lr_outer', 'Lr 独立右外边柱', 'outer', kRemLr.toFixed(2) + '·ΦLr', oLrAe, oLr.pk, oLr.pk / oLrAe, oLr.env / oLrAe, lrTempEff.bsatEff, tCoreLr));
+    }
+
+    var fluxWarnings = [];
+    if (useTrShared && useLrTrShared && (kA1 + kB1 > 1.005)) {
+      fluxWarnings.push('T1 分流系数之和 (kA1+kB1=' + (kA1 + kB1).toFixed(2) + ') 超过 1.00，请核对双边柱磁通分配');
+    }
+    if (useLrTrShared && (kBLr + (useTrShared ? kALr : 0) > 1.005)) {
+      fluxWarnings.push('Lr 分流系数之和 (' + (kBLr + (useTrShared ? kALr : 0)).toFixed(2) + ') 超过 1.00，请核对 Lr 磁通回流比例');
+    }
+
+    function buildMagSatSummary(legs, warns) {
+      var worst = legs[0] || null;
+      var maxEnv = 0;
+      var anySat = false, anyWarn = false;
+      for (var li = 0; li < legs.length; li++) {
+        var lg = legs[li];
+        if (!worst || lg.utilPct > worst.utilPct) worst = lg;
+        if (lg.envUtilPct > maxEnv) maxEnv = lg.envUtilPct;
+        if (lg.status === 'SAT') anySat = true;
+        else if (lg.status === 'WARN') anyWarn = true;
+      }
+      return {
+        worstLeg: worst,
+        worstUtilPct: worst ? worst.utilPct : 0,
+        worstEnvUtilPct: maxEnv,
+        anySat: anySat,
+        anyWarn: anyWarn,
+        warnings: warns || []
+      };
+    }
+    var magSatSummary = buildMagSatSummary(magLegs, fluxWarnings);
 
     // 3. Capacitors (Cdc, Cr, Cac), 40V Bus Stray Resistance (Rbus) & 2-Stage Output LC Filter (Lf1, Cf1, Lf2, Cf2)
     var cfData = computeCapacitorAndFilterLosses(cycle, params);
@@ -2351,7 +2535,9 @@
         trSharedCore: trSharedCoreInfo,
         lrCore: lrCoreInfo,
         lrCu: lrCu,
-        lrTrSharedCore: lrTrSharedCoreInfo
+        lrTrSharedCore: lrTrSharedCoreInfo,
+        magLegs: magLegs,
+        magSatSummary: magSatSummary
       },
       capDetails: {
         cdc: cfData.cdc,
@@ -2658,7 +2844,7 @@
     }
     function makeCoreAcc() {
       return {
-        deltaB: 0, deltaBMax: 0, bPkMax: 0, pCore: 0, pGse: 0, kiSum: 0, kiCnt: 0,
+        deltaB: 0, deltaBMax: 0, bPkMax: 0, bEnvMax: 0, pCore: 0, pGse: 0, kiSum: 0, kiCnt: 0,
         phi1PkMax: 0, phi2PkMax: 0, phiShPkMax: 0, cancelPctSum: 0, cancelCnt: 0,
         samples: []
       };
@@ -2700,6 +2886,7 @@
       acc.deltaB += info.deltaB;
       if (info.deltaB > acc.deltaBMax) acc.deltaBMax = info.deltaB;
       if (info.bPk > acc.bPkMax) acc.bPkMax = info.bPk;
+      if (typeof info.bEnv === 'number' && info.bEnv > acc.bEnvMax) acc.bEnvMax = info.bEnv;
       acc.pCore += info.pCore;
       acc.pGse += info.pGse * bd;
       if (info.ki > 0) { acc.kiSum += info.ki; acc.kiCnt++; }
@@ -2720,6 +2907,36 @@
       acc.loss += item.loss;
       if (takeSample) {
         acc.samples.push({ theta: theta, vac: vac, iLf: item.iLf || 0, iHf: item.iHf || 0, iRms: item.iRms, loss: item.loss });
+      }
+    }
+
+    var legMaxMap = {};
+    var legOrder = [];
+    var fluxWarnSet = {};
+    function accMagLegs(mdObj, theta) {
+      if (!mdObj || !mdObj.magLegs) return;
+      for (var li = 0; li < mdObj.magLegs.length; li++) {
+        var lg = mdObj.magLegs[li];
+        if (!legMaxMap[lg.id]) {
+          legOrder.push(lg.id);
+          legMaxMap[lg.id] = JSON.parse(JSON.stringify(lg));
+        } else {
+          var cur = legMaxMap[lg.id];
+          if (lg.bMax > cur.bMax) {
+            cur.bMax = lg.bMax;
+            cur.phiPkUwb = lg.phiPkUwb;
+            cur.worstTheta = theta;
+          }
+          if (lg.bEnv > cur.bEnv) {
+            cur.bEnv = lg.bEnv;
+            cur.worstEnvTheta = theta;
+          }
+        }
+      }
+      if (mdObj.magSatSummary && mdObj.magSatSummary.warnings) {
+        for (var wi = 0; wi < mdObj.magSatSummary.warnings.length; wi++) {
+          fluxWarnSet[mdObj.magSatSummary.warnings[wi]] = true;
+        }
       }
     }
 
@@ -2832,6 +3049,7 @@
         accCore(coreAccs.lrCore, loss.magDetails.lrCore, bd, theta, cyc.mod.vac, takeSample);
         accCore(coreAccs.trSharedCore, loss.magDetails.trSharedCore, bd, theta, cyc.mod.vac, takeSample);
         accCore(coreAccs.lrTrSharedCore, loss.magDetails.lrTrSharedCore, bd, theta, cyc.mod.vac, takeSample);
+        accMagLegs(loss.magDetails, theta);
       }
 
       if (loss.capDetails) {
@@ -3012,6 +3230,7 @@
       out.deltaBMax = acc.deltaBMax;
       out.bPk = bPkAvg;
       out.bPkMax = acc.bPkMax;
+      if (typeof acc.bEnvMax === 'number' && acc.bEnvMax > 0) out.bEnvMax = acc.bEnvMax;
       out.satWarn = acc.bPkMax > 0.85 * (out.bsat || 0.40);
       out.ki = acc.kiCnt > 0 ? (acc.kiSum / acc.kiCnt) : 0;
       out.pCore = acc.pCore * inv;
@@ -3025,6 +3244,36 @@
       out.angleSamples = acc.samples;
       return out;
     }
+
+    function finalizeMagLegs() {
+      var legs = [];
+      var worst = null, maxEnv = 0, anySat = false, anyWarn = false;
+      for (var li = 0; li < legOrder.length; li++) {
+        var lg = legMaxMap[legOrder[li]];
+        var bsSafe = Math.max(lg.bsatEff || 0.40, 0.01);
+        lg.utilPct = (lg.bMax / bsSafe) * 100;
+        lg.envUtilPct = (lg.bEnv / bsSafe) * 100;
+        lg.marginMt = (lg.bsatEff - lg.bMax) * 1000;
+        lg.status = lg.utilPct >= 100 ? 'SAT' : ((lg.utilPct >= 80 || lg.envUtilPct >= 95) ? 'WARN' : 'OK');
+        if (!worst || lg.utilPct > worst.utilPct) worst = lg;
+        if (lg.envUtilPct > maxEnv) maxEnv = lg.envUtilPct;
+        if (lg.status === 'SAT') anySat = true;
+        else if (lg.status === 'WARN') anyWarn = true;
+        legs.push(lg);
+      }
+      return {
+        legs: legs,
+        summary: {
+          worstLeg: worst,
+          worstUtilPct: worst ? worst.utilPct : 0,
+          worstEnvUtilPct: maxEnv,
+          anySat: anySat,
+          anyWarn: anyWarn,
+          warnings: Object.keys(fluxWarnSet)
+        }
+      };
+    }
+    var finalMagSat = finalizeMagLegs();
 
     function finalizeCf(repItem, acc) {
       if (!repItem) return null;
@@ -3052,7 +3301,9 @@
       trSharedCore: finalizeCore(repLoss.magDetails.trSharedCore, coreAccs.trSharedCore),
       lrCore: finalizeCore(repLoss.magDetails.lrCore, coreAccs.lrCore),
       lrCu: finalizeCu(repLoss.magDetails.lrCu, cuAccs.lrCu),
-      lrTrSharedCore: finalizeCore(repLoss.magDetails.lrTrSharedCore, coreAccs.lrTrSharedCore)
+      lrTrSharedCore: finalizeCore(repLoss.magDetails.lrTrSharedCore, coreAccs.lrTrSharedCore),
+      magLegs: finalMagSat.legs,
+      magSatSummary: finalMagSat.summary
     } : null;
 
     var avgCapDetails = repLoss && repLoss.capDetails ? {

@@ -298,13 +298,19 @@
 
     if ($('chk-tr-shared-core')) $('chk-tr-shared-core').checked = !!m.trSharedCore;
     if ($('sel-tr-share-pol')) $('sel-tr-share-pol').value = m.trSharePol || 'subtractive';
-    setVal('num-tr-share-ae', (m.trShareAe || 3.5e-4) * 1e6, 0);
+    setVal('num-tr-share-ae', (m.trShareAe || 1.75e-4) * 1e6, 0);
     setVal('num-tr-share-ve', (m.trShareVe || 1.6e-5) * 1e6, 0);
+    setVal('num-tr-share-k1', (typeof m.trShareK1 === 'number' ? m.trShareK1 : 0.50), 2);
+    setVal('num-tr-share-k2', (typeof m.trShareK2 === 'number' ? m.trShareK2 : 0.50), 2);
+    setVal('num-tr-share-klr', (typeof m.trShareKLr === 'number' ? m.trShareKLr : 0.20), 2);
 
     if ($('chk-lr-tr-shared')) $('chk-lr-tr-shared').checked = !!m.lrTrSharedCore;
     if ($('sel-lr-tr-share-pol')) $('sel-lr-tr-share-pol').value = m.lrTrSharePol || 'subtractive';
-    setVal('num-lr-tr-share-ae', (m.lrTrShareAe || 3.0e-4) * 1e6, 0);
+    setVal('num-lr-tr-share-ae', (m.lrTrShareAe || 2.0e-4) * 1e6, 0);
     setVal('num-lr-tr-share-ve', (m.lrTrShareVe || 1.4e-5) * 1e6, 0);
+    setVal('num-lr-tr-share-k1', (typeof m.lrTrShareK1 === 'number' ? m.lrTrShareK1 : 0.50), 2);
+    setVal('num-lr-tr-share-klr', (typeof m.lrTrShareKLr === 'number' ? m.lrTrShareKLr : 0.75), 2);
+    if ($('chk-lr-has-outer-leg')) $('chk-lr-has-outer-leg').checked = !!m.lrHasOuterLeg;
     syncTrConfigUI();
 
     setVal('num-cdc-uf', (m.cdc || 680e-6) * 1e6, 0);
@@ -744,6 +750,13 @@
     if ($('wrap-tr-shared-opt')) $('wrap-tr-shared-opt').classList.toggle('hidden', !isIpos);
     if ($('row-tr-shared-params')) $('row-tr-shared-params').classList.toggle('hidden', !isIpos || !m.trSharedCore);
     if ($('row-lr-tr-shared-params')) $('row-lr-tr-shared-params').classList.toggle('hidden', !m.lrTrSharedCore);
+    if ($('row-share-presets')) $('row-share-presets').classList.toggle('hidden', !((isIpos && m.trSharedCore) || m.lrTrSharedCore));
+    if ($('num-tr-share-klr')) {
+      $('num-tr-share-klr').disabled = !m.lrTrSharedCore;
+      $('num-tr-share-klr').title = m.lrTrSharedCore
+        ? '当同时勾选 Lr/T1 共用磁芯时，Lr 经磁轭串入共用边柱 A 的分流比例'
+        : '仅在同时勾选「Lr 与 Tr/T1 共用磁芯」时生效';
+    }
     if ($('badge-ipos-ratio')) {
       var w1 = typeof m.tr1RatioShare === 'number' ? m.tr1RatioShare : 0.5;
       var tot = 1 / Math.max(p.n, 0.05);
@@ -1042,6 +1055,21 @@
       syncCoreT(md.trCore, 'num-tr-tcore', 'tr-core-temp-readout');
       syncCoreT(md.tr2Core, 'num-tr2-tcore', 'tr2-core-temp-readout');
       syncCoreT(md.lrCore, 'num-lr-tcore', 'lr-core-temp-readout');
+      if (md.magSatSummary && $('badge-mag-sat-live')) {
+        var satBadge = $('badge-mag-sat-live');
+        var ss = md.magSatSummary;
+        var wName = ss.worstLeg ? ss.worstLeg.name : '磁柱';
+        if (ss.anySat) {
+          satBadge.textContent = '⚠ ' + wName + ' 饱和 (' + ss.worstUtilPct.toFixed(0) + '%)';
+          satBadge.style.color = '#f43f5e';
+        } else if (ss.anyWarn) {
+          satBadge.textContent = '⚠ ' + wName + ' 裕量偏紧 (' + ss.worstUtilPct.toFixed(0) + '%)';
+          satBadge.style.color = '#f59e0b';
+        } else {
+          satBadge.textContent = '✓ 全部磁柱安全 (峰值 ' + ss.worstUtilPct.toFixed(0) + '%)';
+          satBadge.style.color = '#10b981';
+        }
+      }
       // Keep auto-calculated edge-wound k2D display synced when fs, Tcu, Le or coreCat changes
       var cuByPx = { trp: md.trPriCu, trs: md.trSecCu, tr2p: md.tr2PriCu, tr2s: md.tr2SecCu, lr: md.lrCu };
       DAB_WINDING_PREFIXES.forEach(function (w) {
@@ -2925,6 +2953,19 @@
     }
 
     // Shared Core ① (T1/T2) & Shared Core ② (Lr/Tr)
+    function bindRatioInput(id, field) {
+      var el = $(id);
+      if (!el) return;
+      var handler = function () {
+        var v = parseFloat(el.value);
+        if (!isFinite(v)) return;
+        v = Math.max(0, Math.min(1, v));
+        state.params.mag[field] = v;
+        scheduleRecompute();
+      };
+      el.addEventListener('input', handler);
+      el.addEventListener('change', handler);
+    }
     if ($('chk-tr-shared-core')) {
       $('chk-tr-shared-core').addEventListener('change', function () {
         state.params.mag.trSharedCore = !!this.checked;
@@ -2935,6 +2976,9 @@
     bindSelectInput('sel-tr-share-pol', 'mag', 'trSharePol');
     bindDevInput('num-tr-share-ae', 'mag', 'trShareAe', 1e-6);
     bindDevInput('num-tr-share-ve', 'mag', 'trShareVe', 1e-9);
+    bindRatioInput('num-tr-share-k1', 'trShareK1');
+    bindRatioInput('num-tr-share-k2', 'trShareK2');
+    bindRatioInput('num-tr-share-klr', 'trShareKLr');
 
     if ($('chk-lr-tr-shared')) {
       $('chk-lr-tr-shared').addEventListener('change', function () {
@@ -2946,6 +2990,32 @@
     bindSelectInput('sel-lr-tr-share-pol', 'mag', 'lrTrSharePol');
     bindDevInput('num-lr-tr-share-ae', 'mag', 'lrTrShareAe', 1e-6);
     bindDevInput('num-lr-tr-share-ve', 'mag', 'lrTrShareVe', 1e-9);
+    bindRatioInput('num-lr-tr-share-k1', 'lrTrShareK1');
+    bindRatioInput('num-lr-tr-share-klr', 'lrTrShareKLr');
+    if ($('chk-lr-has-outer-leg')) {
+      $('chk-lr-has-outer-leg').addEventListener('change', function () {
+        state.params.mag.lrHasOuterLeg = !!this.checked;
+        recomputeAll();
+      });
+    }
+    if ($('btn-share-preset-pq')) {
+      $('btn-share-preset-pq').addEventListener('click', function () {
+        var m = state.params.mag;
+        m.trShareK1 = 0.50; m.trShareK2 = 0.50; m.trShareKLr = 0.20;
+        m.lrTrShareK1 = 0.50; m.lrTrShareKLr = 0.75; m.lrHasOuterLeg = false;
+        syncInputsFromParams();
+        recomputeAll();
+      });
+    }
+    if ($('btn-share-preset-ui')) {
+      $('btn-share-preset-ui').addEventListener('click', function () {
+        var m = state.params.mag;
+        m.trShareK1 = 1.00; m.trShareK2 = 1.00; m.trShareKLr = 0.00;
+        m.lrTrShareK1 = 1.00; m.lrTrShareKLr = 1.00; m.lrHasOuterLeg = false;
+        syncInputsFromParams();
+        recomputeAll();
+      });
+    }
 
     // Capacitors & 2-Stage Output LC Filter
     bindDevInput('num-cdc-uf', 'mag', 'cdc', 1e-6);

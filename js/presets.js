@@ -533,16 +533,22 @@
     tr2sRoundD: 0.90, tr2sRoundNpar: 4, tr2sRoundLayers: 2,
     tr2sPcbOz: 2, tr2sPcbWidth: 9.0, tr2sPcbLayers: 4,
     rTrs2: 0.010,
-    // Shared Core ①: T1 & T2 magnetic integration
+    // Shared Core ①: T1 & T2 magnetic integration (PQ side leg A defaults)
     trSharedCore: false,
     trSharePol: 'subtractive', // subtractive | additive
-    trShareAe: 3.5e-4,         // m^2
+    trShareAe: 1.75e-4,        // m^2 (single PQ side leg = 0.5 * 350mm^2)
     trShareVe: 1.6e-5,         // m^3
-    // Shared Core ②: Lr & Tr magnetic integration
+    trShareK1: 0.50,           // T1 -> shared leg A flux split ratio
+    trShareK2: 0.50,           // T2 -> shared leg A flux split ratio
+    trShareKLr: 0.20,          // Lr -> shared leg A cross-flux ratio (when lrTrSharedCore also enabled)
+    // Shared Core ②: Lr & Tr magnetic integration (PQ side leg B defaults)
     lrTrSharedCore: false,
     lrTrSharePol: 'subtractive', // subtractive | additive
-    lrTrShareAe: 3.0e-4,         // m^2
+    lrTrShareAe: 2.0e-4,         // m^2 (PQ shared side leg B)
     lrTrShareVe: 1.4e-5,         // m^3
+    lrTrShareK1: 0.50,           // Tr/T1 -> shared leg B flux split ratio
+    lrTrShareKLr: 0.75,          // Lr -> shared leg B flux split ratio
+    lrHasOuterLeg: false,        // false = Lr has no far-right outer leg (remainder returns via left outer leg)
     // Secondary Resonant Inductor Lr (Default: Powder Core 铂科 NPV)
     lrCoreId: 'etd49',
     lrCoreModelName: 'ETD49/25/16',

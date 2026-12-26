@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>副边谐振型全桥 DAB 周波变换器仿真与损耗分析工作台</title>
-  <link rel="stylesheet" href="styles.css?v=20261225h">
+  <link rel="stylesheet" href="styles.css?v=20261226a">
 </head>
 <body>
   <!-- Header -->
@@ -539,11 +539,15 @@
             </div>
           </div>
           <div class="mag-int-box">
-            <div class="mag-sub-title">磁芯共用 / 磁集成选项 (共用柱按磁通矢量叠加计算)</div>
+            <div class="mag-sub-title">磁芯共用 / 磁集成选项 <span class="mag-live-badge" id="badge-mag-sat-live">✓ 磁柱安全</span></div>
+            <div class="core-actions-row hidden" id="row-share-presets" style="margin-top:4px; margin-bottom:4px;">
+              <button type="button" class="btn-mini" id="btn-share-preset-pq">PQ 共用边柱 (0.5/0.75)</button>
+              <button type="button" class="btn-mini" id="btn-share-preset-ui">UI 单回路全磁通 (1.0)</button>
+            </div>
             <div id="wrap-tr-shared-opt" class="hidden">
               <label class="checkbox-line">
                 <input type="checkbox" id="chk-tr-shared-core">
-                <span>T1 与 T2 共用部分磁芯 (共用磁柱)</span>
+                <span>T1 与 T2 共用部分磁芯 (共用边柱 A)</span>
               </label>
               <div id="row-tr-shared-params" class="hidden">
                 <div class="mag-grid-3" style="margin-top:5px;">
@@ -553,15 +557,20 @@
                       <option value="additive">同向叠磁 (+)</option>
                     </select>
                   </label>
-                  <label class="mag-cell"><span>共用 Ae (mm²)</span><input class="param-num" id="num-tr-share-ae" type="number" min="20" max="3000" step="5" value="350"></label>
+                  <label class="mag-cell"><span>共用 Ae (mm²)</span><input class="param-num" id="num-tr-share-ae" type="number" min="20" max="3000" step="5" value="175"></label>
                   <label class="mag-cell"><span>共用 Ve (mm³)</span><input class="param-num" id="num-tr-share-ve" type="number" min="500" max="200000" step="500" value="16000"></label>
+                </div>
+                <div class="mag-grid-3" style="margin-top:5px;">
+                  <label class="mag-cell"><span>T1 分流 k1</span><input class="param-num" id="num-tr-share-k1" type="number" min="0" max="1" step="0.05" value="0.50"></label>
+                  <label class="mag-cell"><span>T2 分流 k2</span><input class="param-num" id="num-tr-share-k2" type="number" min="0" max="1" step="0.05" value="0.50"></label>
+                  <label class="mag-cell"><span>Lr 串入 kLr</span><input class="param-num" id="num-tr-share-klr" type="number" min="0" max="1" step="0.05" value="0.20"></label>
                 </div>
               </div>
             </div>
             <div>
               <label class="checkbox-line">
                 <input type="checkbox" id="chk-lr-tr-shared">
-                <span>谐振电感 Lr 与变压器 Tr/T1 共用部分磁芯</span>
+                <span>谐振电感 Lr 与变压器 Tr/T1 共用部分磁芯 (共用边柱 B)</span>
               </label>
               <div id="row-lr-tr-shared-params" class="hidden">
                 <div class="mag-grid-3" style="margin-top:5px;">
@@ -571,9 +580,17 @@
                       <option value="additive">同向叠磁 (+)</option>
                     </select>
                   </label>
-                  <label class="mag-cell"><span>共用 Ae (mm²)</span><input class="param-num" id="num-lr-tr-share-ae" type="number" min="20" max="3000" step="5" value="300"></label>
+                  <label class="mag-cell"><span>共用 Ae (mm²)</span><input class="param-num" id="num-lr-tr-share-ae" type="number" min="20" max="3000" step="5" value="200"></label>
                   <label class="mag-cell"><span>共用 Ve (mm³)</span><input class="param-num" id="num-lr-tr-share-ve" type="number" min="500" max="200000" step="500" value="14000"></label>
                 </div>
+                <div class="mag-grid-2" style="margin-top:5px;">
+                  <label class="mag-cell"><span>Tr/T1 分流 k1</span><input class="param-num" id="num-lr-tr-share-k1" type="number" min="0" max="1" step="0.05" value="0.50"></label>
+                  <label class="mag-cell"><span>Lr 分流 kLr</span><input class="param-num" id="num-lr-tr-share-klr" type="number" min="0" max="1" step="0.05" value="0.75"></label>
+                </div>
+                <label class="checkbox-line" style="margin-top:4px;">
+                  <input type="checkbox" id="chk-lr-has-outer-leg">
+                  <span>Lr 含独立右侧外边柱 (不勾选=剩余磁通走左端外边柱回流)</span>
+                </label>
               </div>
             </div>
           </div>
@@ -1405,6 +1422,26 @@
               </tr>
             </thead>
             <tbody id="loss-mag-body"></tbody>
+          </table>
+        </div>
+
+        <h3 class="sub-section-title">②-B 各磁柱全工频周期 Bmax 饱和校核 — 防止磁通叠加饱和 (0°–360° 最恶劣相角)</h3>
+        <div id="mag-sat-banner" class="calc-note" style="margin-bottom:6px;"></div>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>磁柱名称</th>
+                <th>磁通叠加关系</th>
+                <th>截面积 Ae</th>
+                <th>峰值磁通 Φpk</th>
+                <th>波形峰值 Bmax (最恶劣相角)</th>
+                <th>最坏同向包络 Benv</th>
+                <th>Bsat(Tcore)</th>
+                <th>利用率 / 饱和判定</th>
+              </tr>
+            </thead>
+            <tbody id="loss-mag-bmax-body"></tbody>
           </table>
         </div>
 
@@ -3686,31 +3723,31 @@ min Ptot (效率最优)   vs   min BOM_Cost (成本最优)   vs   Pareto Knee (�
 
   <div id="app-toast" class="app-toast hidden"></div>
 
-  <script src="js/presets.js?v=20261225h"></script>
-  <script src="js/mag-catalog.js?v=20261225h"></script>
-  <script src="js/vendor/pdf.min.js?v=20261225h"></script>
-  <script src="js/vendor/pdf.worker.min.js?v=20261225h"></script>
-  <script src="js/datasheet-parser.js?v=20261225h"></script>
-  <script src="js/physics.js?v=20261225h"></script>
-  <script src="js/topology.js?v=20261225h"></script>
-  <script src="js/waveforms.js?v=20261225h"></script>
-  <script src="js/losses.js?v=20261225h"></script>
-  <script src="js/analysis.js?v=20261225h"></script>
-  <script src="js/app.js?v=20261225h"></script>
-  <script src="js/bb-presets.js?v=20261225h"></script>
-  <script src="js/bb-physics.js?v=20261225h"></script>
-  <script src="js/bb-topology.js?v=20261225h"></script>
-  <script src="js/bb-waveforms.js?v=20261225h"></script>
-  <script src="js/bb-losses.js?v=20261225h"></script>
-  <script src="js/bb-analysis.js?v=20261225h"></script>
-  <script src="js/bb-app.js?v=20261225h"></script>
-  <script src="js/sys-optimizer.js?v=20261225h"></script>
-  <script src="js/sys-visuals.js?v=20261225h"></script>
-  <script src="js/sys-app.js?v=20261225h"></script>
-  <script src="js/mag-mesh.js?v=20261225h"></script>
-  <script src="js/mag-physics.js?v=20261225h"></script>
-  <script src="js/mag-3d.js?v=20261225h"></script>
-  <script src="js/mag-visuals.js?v=20261225h"></script>
-  <script src="js/mag-app.js?v=20261225h"></script>
+  <script src="js/presets.js?v=20261226a"></script>
+  <script src="js/mag-catalog.js?v=20261226a"></script>
+  <script src="js/vendor/pdf.min.js?v=20261226a"></script>
+  <script src="js/vendor/pdf.worker.min.js?v=20261226a"></script>
+  <script src="js/datasheet-parser.js?v=20261226a"></script>
+  <script src="js/physics.js?v=20261226a"></script>
+  <script src="js/topology.js?v=20261226a"></script>
+  <script src="js/waveforms.js?v=20261226a"></script>
+  <script src="js/losses.js?v=20261226a"></script>
+  <script src="js/analysis.js?v=20261226a"></script>
+  <script src="js/app.js?v=20261226a"></script>
+  <script src="js/bb-presets.js?v=20261226a"></script>
+  <script src="js/bb-physics.js?v=20261226a"></script>
+  <script src="js/bb-topology.js?v=20261226a"></script>
+  <script src="js/bb-waveforms.js?v=20261226a"></script>
+  <script src="js/bb-losses.js?v=20261226a"></script>
+  <script src="js/bb-analysis.js?v=20261226a"></script>
+  <script src="js/bb-app.js?v=20261226a"></script>
+  <script src="js/sys-optimizer.js?v=20261226a"></script>
+  <script src="js/sys-visuals.js?v=20261226a"></script>
+  <script src="js/sys-app.js?v=20261226a"></script>
+  <script src="js/mag-mesh.js?v=20261226a"></script>
+  <script src="js/mag-physics.js?v=20261226a"></script>
+  <script src="js/mag-3d.js?v=20261226a"></script>
+  <script src="js/mag-visuals.js?v=20261226a"></script>
+  <script src="js/mag-app.js?v=20261226a"></script>
 </body>
 </html>
