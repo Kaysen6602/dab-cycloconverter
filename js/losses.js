@@ -346,8 +346,8 @@
     var matTag = info.matLabel ? ('材料 <strong>' + info.matLabel + '</strong> (Tcore=' + tCoreVal.toFixed(0) + '°C, Bsat(T)=' + bsatShow.toFixed(2) + 'T) · ') : '';
     var warnTag = info.satWarn ? ' <span class="badge badge-hard">⚠ 峰值接近饱和 (&gt;0.85·Bsat)</span>' : '';
     var veNote = (typeof info.veFull === 'number' && info.ve < info.veFull * 0.999)
-      ? ('Ve=' + (info.ve * 1e6).toFixed(0) + 'mm³ (独立腿, 总Ve=' + (info.veFull * 1e6).toFixed(0) + 'mm³)')
-      : ('Ve=' + (info.ve * 1e6).toFixed(0) + 'mm³');
+      ? ('Ve=' + (info.ve * 1e9).toFixed(0) + 'mm³ (独立腿, 总Ve=' + (info.veFull * 1e9).toFixed(0) + 'mm³)')
+      : ('Ve=' + (info.ve * 1e9).toFixed(0) + 'mm³');
     var bPkMax = typeof info.bPkMax === 'number' ? info.bPkMax : info.bPk;
     var dBMax = typeof info.deltaBMax === 'number' ? info.deltaBMax : info.deltaB;
 
@@ -424,8 +424,8 @@
     }
 
     return avgNote + '<div class="calc-grid">' +
-      stepCard('1. 共用磁柱几何与体积归属', '极性: ' + polTxt + ' · Ae,sh=' + (info.ae * 1e6).toFixed(0) + 'mm², Ve,sh=' + (info.ve * 1e6).toFixed(0) + 'mm³',
-        '从 ' + labelA + ' 划拨 ' + ((info.veFromA || 0) * 1e6).toFixed(0) + 'mm³ + ' + labelB + ' 划拨 ' + ((info.veFromB || 0) * 1e6).toFixed(0) + 'mm³ (无重复计损)') +
+      stepCard('1. 共用磁柱几何与体积归属', '极性: ' + polTxt + ' · Ae,sh=' + (info.ae * 1e6).toFixed(0) + 'mm², Ve,sh=' + (info.ve * 1e9).toFixed(0) + 'mm³',
+        '从 ' + labelA + ' 划拨 ' + ((info.veFromA || 0) * 1e9).toFixed(0) + 'mm³ + ' + labelB + ' 划拨 ' + ((info.veFromB || 0) * 1e9).toFixed(0) + 'mm³ (无重复计损)') +
       stepCard('2. 瞬时磁通分流矢量叠加 (全周期峰值)', 'Φsh(t) = ' + supFormula + warnTag,
         'Φ1,pk=' + (p1Pk * 1e6).toFixed(1) + 'µWb, Φ2,pk=' + (p2Pk * 1e6).toFixed(1) + 'µWb → <strong>Φsh,pk=' + (psPk * 1e6).toFixed(1) + 'µWb</strong> (' + cancelTxt + ') · Bmax=' + (bPkMax * 1000).toFixed(1) + 'mT / 包络 Benv=' + (bEnvShow * 1000).toFixed(1) + 'mT (Bsat=' + (bsatShow * 1000).toFixed(0) + 'mT)') +
       stepCard('3. 共用磁柱全周期 iGSE 铁损', 'ΔBsh,avg=' + (info.deltaB * 1000).toFixed(1) + 'mT, Bmax=' + (bPkMax * 1000).toFixed(1) + 'mT, ki=' + info.ki.toFixed(4) + ' · Tcore=' + ((typeof info.tCore === 'number') ? info.tCore : 90).toFixed(0) + '°C (fT=' + ((typeof info.fTemp === 'number') ? info.fTemp : 1.0).toFixed(3) + ')',

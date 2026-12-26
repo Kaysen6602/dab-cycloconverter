@@ -240,7 +240,7 @@
     };
     populateAllCoreModelSelects();
     setVal('num-ae-tr', m.aeTr * 1e6, 0);
-    setVal('num-ve-tr', m.veTr * 1e6, 0);
+    setVal('num-ve-tr', m.veTr * 1e9, 0);
     setVal('num-le-tr', m.leTr * 1e3, 1);
     setVal('num-np-tr', m.np, 0);
     setVal('num-stein-k', m.steinK, 1);
@@ -259,7 +259,7 @@
     setVal('num-trs-tcu', m.trsTcu, 0);
 
     setVal('num-ae-lr', m.aeLr * 1e6, 0);
-    setVal('num-ve-lr', m.veLr * 1e6, 0);
+    setVal('num-ve-lr', m.veLr * 1e9, 0);
     setVal('num-le-lr', m.leLr * 1e3, 1);
     setVal('num-n-lr', m.nLr, 0);
     setVal('num-lr-k', m.lrSteinK, 1);
@@ -276,7 +276,7 @@
     // IPOS Dual-Transformer (T2) & Shared Cores
     setVal('num-tr1-share', typeof m.tr1RatioShare === 'number' ? m.tr1RatioShare : 0.5, 2);
     setVal('num-ae-tr2', (m.aeTr2 || 3.5e-4) * 1e6, 0);
-    setVal('num-ve-tr2', (m.veTr2 || 4.2e-5) * 1e6, 0);
+    setVal('num-ve-tr2', (m.veTr2 || 4.2e-5) * 1e9, 0);
     setVal('num-le-tr2', (m.leTr2 || 0.120) * 1e3, 1);
     setVal('num-np-tr2', m.np2 || 3, 0);
     setVal('num-stein2-k', m.steinK2 || 24.5, 1);
@@ -299,7 +299,7 @@
     if ($('chk-tr-shared-core')) $('chk-tr-shared-core').checked = !!m.trSharedCore;
     if ($('sel-tr-share-pol')) $('sel-tr-share-pol').value = m.trSharePol || 'subtractive';
     setVal('num-tr-share-ae', (m.trShareAe || 1.75e-4) * 1e6, 0);
-    setVal('num-tr-share-ve', (m.trShareVe || 1.6e-5) * 1e6, 0);
+    setVal('num-tr-share-ve', (m.trShareVe || 1.6e-5) * 1e9, 0);
     setVal('num-tr-share-k1', (typeof m.trShareK1 === 'number' ? m.trShareK1 : 0.50), 2);
     setVal('num-tr-share-k2', (typeof m.trShareK2 === 'number' ? m.trShareK2 : 0.50), 2);
     setVal('num-tr-share-klr', (typeof m.trShareKLr === 'number' ? m.trShareKLr : 0.20), 2);
@@ -307,7 +307,7 @@
     if ($('chk-lr-tr-shared')) $('chk-lr-tr-shared').checked = !!m.lrTrSharedCore;
     if ($('sel-lr-tr-share-pol')) $('sel-lr-tr-share-pol').value = m.lrTrSharePol || 'subtractive';
     setVal('num-lr-tr-share-ae', (m.lrTrShareAe || 2.0e-4) * 1e6, 0);
-    setVal('num-lr-tr-share-ve', (m.lrTrShareVe || 1.4e-5) * 1e6, 0);
+    setVal('num-lr-tr-share-ve', (m.lrTrShareVe || 1.4e-5) * 1e9, 0);
     setVal('num-lr-tr-share-k1', (typeof m.lrTrShareK1 === 'number' ? m.lrTrShareK1 : 0.50), 2);
     setVal('num-lr-tr-share-klr', (typeof m.lrTrShareKLr === 'number' ? m.lrTrShareKLr : 0.75), 2);
     if ($('chk-lr-has-outer-leg')) $('chk-lr-has-outer-leg').checked = !!m.lrHasOuterLeg;
@@ -2164,12 +2164,14 @@
     function bindDevInput(id, targetKey, field, scale) {
       var el = $(id);
       if (!el) return;
-      el.addEventListener('input', function () {
+      var handler = function () {
         var v = parseFloat(el.value);
         if (!isFinite(v) || v < 0) return;
         state.params[targetKey][field] = v * scale;
         scheduleRecompute();
-      });
+      };
+      el.addEventListener('input', handler);
+      el.addEventListener('change', handler);
     }
     function bindSelectInput(id, targetKey, field) {
       var el = $(id);
@@ -3383,7 +3385,9 @@
             } else if (br === 'magnetics_3d_studio' || (DABCyclo.activeBranch === 'magnetics' && !br)) {
               if (DABCyclo.MagApp && DABCyclo.MagApp.importJson) DABCyclo.MagApp.importJson(data, file.name);
             } else if (data.params) {
-              state.params = Object.assign({}, Presets.createParams(state.activePresetId), data.params);
+              var baseP = Presets.createParams(state.activePresetId);
+              state.params = Object.assign({}, baseP, data.params);
+              state.params.mag = Object.assign({}, baseP.mag, data.params.mag || {});
               populateDeviceSelects();
               syncInputsFromParams();
               recomputeAll();
