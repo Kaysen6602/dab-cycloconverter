@@ -5,12 +5,15 @@
 
   var state = {
     provider: null,
+    bbProvider: null,
+    activeSheet: 'dab', // 'dab' | 'buckboost'
     isModalOpen: false,
     popupWin: null,
     selectedSw: 'S1',
+    selectedBbSw: 'QH', // 'QH' | 'QL'
     selectedWinding: 'trPriCu',
-    paperTheme: 'paper', // 'paper' (Mathcad light grid) | 'dark'
-    baseline: null,
+    paperTheme: 'paper', // 'paper' (Mathcad warm eye-care grid) | 'dark'
+    baselines: { dab: null, buckboost: null },
     rafPending: false
   };
 
@@ -105,9 +108,42 @@
     };
   }
 
-  function deltaBadge(key, curVal, unit, dec, lowerIsBetter) {
-    if (!state.baseline || !state.baseline.metrics) return '';
-    var baseVal = state.baseline.metrics[key];
+  function extractBbBaselineMetrics(data) {
+    if (!data || !data.sol || !data.sol.cycle || !data.sol.losses) return {};
+    var cyc = data.sol.cycle;
+    var los = data.sol.losses;
+    return {
+      fsKhz: cyc.fs / 1e3,
+      dutyEff: cyc.dutyEff * 100,
+      iLPhDc: Math.abs(cyc.iLPhDc),
+      deltaILPh: cyc.deltaILPh,
+      deltaILTot: cyc.deltaILTot,
+      kCancel: cyc.kCancel,
+      iLPhRms: cyc.iLPhRms,
+      mosTot: los.mosTot,
+      coreTot: los.coreTot,
+      copperTot: los.copperTot,
+      indTot: los.indTot,
+      shuntTot: los.pShuntTot,
+      capTot: los.capTot,
+      lineBusTot: (los.pLineTot || 0) + los.pBusTot,
+      totalLoss: los.totalLoss,
+      efficiency: los.efficiency,
+      bPkMt: cyc.bPkTot * 1e3,
+      deltaVLmv: cyc.deltaVLpp * 1e3,
+      deltaVHmv: cyc.deltaVHpp * 1e3
+    };
+  }
+
+  function getActiveBaseline(branchOverride) {
+    var br = branchOverride || state.activeSheet || 'dab';
+    return state.baselines[br] || null;
+  }
+
+  function deltaBadge(key, curVal, unit, dec, lowerIsBetter, branchOverride) {
+    var base = getActiveBaseline(branchOverride);
+    if (!base || !base.metrics) return '';
+    var baseVal = base.metrics[key];
     if (typeof baseVal !== 'number' || !isFinite(baseVal) || typeof curVal !== 'number' || !isFinite(curVal)) return '';
     var diff = curVal - baseVal;
     var tol = Math.pow(10, -(dec !== undefined ? dec : 2)) * 0.6;
@@ -126,7 +162,7 @@
     var opDef = opts.opDef !== undefined ? opts.opDef : ':=';
     var opSub = opts.opSub !== undefined ? opts.opSub : '=';
     var opRes = opts.opRes !== undefined ? opts.opRes : '=';
-    var delta = opts.deltaKey ? deltaBadge(opts.deltaKey, opts.val, opts.unit, opts.dec, opts.lowerIsBetter) : '';
+    var delta = opts.deltaKey ? deltaBadge(opts.deltaKey, opts.val, opts.unit, opts.dec, opts.lowerIsBetter, opts.branch) : '';
     var tag = opts.badgeHtml ? (' ' + opts.badgeHtml) : '';
     var note = opts.note ? ('<div class="cs-eq-note">' + opts.note + '</div>') : '';
     return '<div class="cs-eq">' +
@@ -140,7 +176,7 @@
   // Structured non-equality block for governing ODE sets, logical criteria, and parameter tuples (no bogus := / =)
   function infoRow(labelHtml, leftHtml, midHtml, rightHtml, opts) {
     opts = opts || {};
-    var delta = opts.deltaKey ? deltaBadge(opts.deltaKey, opts.val, opts.unit, opts.dec, opts.lowerIsBetter) : '';
+    var delta = opts.deltaKey ? deltaBadge(opts.deltaKey, opts.val, opts.unit, opts.dec, opts.lowerIsBetter, opts.branch) : '';
     var tag = opts.badgeHtml ? (' ' + opts.badgeHtml) : '';
     var note = opts.note ? ('<div class="cs-eq-note">' + opts.note + '</div>') : '';
     return '<div class="cs-eq cs-info-eq">' +
@@ -593,9 +629,10 @@
       return '<a href="#cs-ch' + ck.chapter + '" class="cs-audit-pill ' + pCls + '" title="' + esc(ck.detail) + '">' + sym + ' ' + esc(ck.title.replace(/^\d+\.\s*/, '')) + '</a>';
     }).join('');
 
+    var dabBase = getActiveBaseline('dab');
     var auditBanner = '<div class="cs-audit-bar ' + stripCls + '">' +
       '<div class="cs-audit-head"><strong>' + stripHead + '</strong>' +
-      (state.baseline ? ('<span class="cs-base-chip">📌 正在对比基准 A (' + esc(state.baseline.label) + ')</span>') : '') +
+      (dabBase ? ('<span class="cs-base-chip">📌 正在对比基准 A (' + esc(dabBase.label) + ')</span>') : '') +
       '</div><div class="cs-audit-pills">' + auditPills + '</div></div>';
 
     // ==================== Chapter 1: Given Inputs ====================
@@ -967,7 +1004,539 @@
     return auditBanner + ch1 + ch2 + ch3 + ch4 + ch5 + ch6 + ch7 + ch8;
   }
 
+  // ==================== Buck/Boost Inline Vector SVG Charts ====================
+
+  // BB SVG Chart 1 (Ch.3): Switching Node vSW1/vL1 + Multi-Phase Interleaved Inductor Currents & Total Sum
+  function buildBbInterleavedSvg(cyc, isDark) {
+    var C = svgColors(isDark);
+    var W = 880, H = 310;
+    var x0 = 64, x1 = W - 64, pw = x1 - x0;
+    var topY = 28, topH = 108, botY = 166, botH = 114;
+    var TsUs = cyc.Ts * 1e6;
+    var nAct = cyc.nActive;
+
+    var vLim = Math.max(cyc.vCapH * 1.18, 20);
+    var vMin = -Math.max(cyc.vCapH - cyc.vCapL, 10) * 1.18;
+    var phCols = [C.c4, C.c1, C.c2, C.c3];
+
+    var iMinP = 0, iMaxP = 1;
+    for (var ph = 0; ph < nAct; ph++) {
+      for (var k = 0; k < cyc.iPh[ph].length; k++) {
+        var v = cyc.iPh[ph][k];
+        if (v < iMinP) iMinP = v;
+        if (v > iMaxP) iMaxP = v;
+      }
+    }
+    var padP = Math.max((iMaxP - iMinP) * 0.16, 2);
+    iMinP -= padP; iMaxP += padP;
+
+    var iMinT = cyc.iLTotArr[0], iMaxT = cyc.iLTotArr[0];
+    for (k = 0; k < cyc.iLTotArr.length; k++) {
+      if (cyc.iLTotArr[k] < iMinT) iMinT = cyc.iLTotArr[k];
+      if (cyc.iLTotArr[k] > iMaxT) iMaxT = cyc.iLTotArr[k];
+    }
+    var padT = Math.max((iMaxT - iMinT) * 0.35, Math.abs(cyc.iLTotDc) * 0.08, 2);
+    iMinT -= padT; iMaxT += padT;
+
+    var s = '<svg class="cs-svg" viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">';
+    s += '<rect x="0" y="0" width="' + W + '" height="' + H + '" rx="6" fill="' + C.bg + '"/>';
+
+    // Top panel: vSW1 & vL1
+    s += '<rect x="' + x0 + '" y="' + topY + '" width="' + pw + '" height="' + topH + '" fill="none" stroke="' + C.axis + '" stroke-width="0.9"/>';
+    var y0Top = topY + topH - ((0 - vMin) / Math.max(vLim - vMin, 1)) * topH;
+    s += '<line x1="' + x0 + '" y1="' + y0Top.toFixed(1) + '" x2="' + x1 + '" y2="' + y0Top.toFixed(1) + '" stroke="' + C.axis + '" stroke-dasharray="4,3" stroke-width="0.8"/>';
+    s += '<path d="' + makePath(cyc.vSwPh[0], x0, topY, pw, topH, vMin, vLim) + '" fill="none" stroke="' + C.c1 + '" stroke-width="1.8"/>';
+    s += '<path d="' + makePath(cyc.vLPh[0], x0, topY, pw, topH, vMin, vLim) + '" fill="none" stroke="' + C.c2 + '" stroke-width="1.5" stroke-dasharray="5,3"/>';
+    s += '<text x="' + (x0 - 6) + '" y="' + (topY + 9) + '" text-anchor="end" font-size="9.5" fill="' + C.c1 + '">+' + vLim.toFixed(0) + 'V</text>';
+    s += '<text x="' + (x0 - 6) + '" y="' + (y0Top + 3) + '" text-anchor="end" font-size="9" fill="' + C.muted + '">0V</text>';
+    s += '<text x="' + (x0 - 6) + '" y="' + (topY + topH) + '" text-anchor="end" font-size="9.5" fill="' + C.c2 + '">' + vMin.toFixed(0) + 'V</text>';
+    s += '<text x="' + (x0 + 6) + '" y="' + (topY + 12) + '" font-size="10" font-weight="700" fill="' + C.text + '">第 1 相开关节点 vSW1 与电感电压 vL1</text>';
+
+    // Bottom panel: active phase currents iL1..iLN (left) + total iL,tot (right)
+    s += '<rect x="' + x0 + '" y="' + botY + '" width="' + pw + '" height="' + botH + '" fill="none" stroke="' + C.axis + '" stroke-width="0.9"/>';
+    if (iMinP < 0 && iMaxP > 0) {
+      var y0Bot = botY + botH - ((0 - iMinP) / Math.max(iMaxP - iMinP, 1)) * botH;
+      s += '<line x1="' + x0 + '" y1="' + y0Bot.toFixed(1) + '" x2="' + x1 + '" y2="' + y0Bot.toFixed(1) + '" stroke="' + C.axis + '" stroke-dasharray="4,3" stroke-width="0.8"/>';
+    }
+    for (ph = 0; ph < nAct; ph++) {
+      s += '<path d="' + makePath(cyc.iPh[ph], x0, botY, pw, botH, iMinP, iMaxP) + '" fill="none" stroke="' + phCols[ph % 4] + '" stroke-width="' + (ph === 0 ? '2.0' : '1.2') + '"' + (ph > 0 ? ' opacity="0.72"' : '') + '/>';
+    }
+    s += '<path d="' + makePath(cyc.iLTotArr, x0, botY, pw, botH, iMinT, iMaxT) + '" fill="none" stroke="' + C.c5 + '" stroke-width="2.1"/>';
+    s += '<text x="' + (x0 - 6) + '" y="' + (botY + 9) + '" text-anchor="end" font-size="9.5" fill="' + C.c4 + '">' + iMaxP.toFixed(1) + 'A</text>';
+    s += '<text x="' + (x0 - 6) + '" y="' + (botY + botH) + '" text-anchor="end" font-size="9.5" fill="' + C.c4 + '">' + iMinP.toFixed(1) + 'A</text>';
+    s += '<text x="' + (x1 + 6) + '" y="' + (botY + 9) + '" text-anchor="start" font-size="9.5" fill="' + C.c5 + '">' + iMaxT.toFixed(1) + 'A</text>';
+    s += '<text x="' + (x1 + 6) + '" y="' + (botY + botH) + '" text-anchor="start" font-size="9.5" fill="' + C.c5 + '">' + iMinT.toFixed(1) + 'A</text>';
+    s += '<text x="' + (x0 + 6) + '" y="' + (botY + 12) + '" font-size="10" font-weight="700" fill="' + C.text + '">多相电感电流 iL1..iL' + nAct + ' (左轴) 与交错总电流 iL,tot (右轴 · K_cancel=' + cyc.kCancel.toFixed(3) + ')</text>';
+
+    for (var ti = 0; ti <= 4; ti++) {
+      var tx = x0 + (ti / 4) * pw;
+      s += '<text x="' + tx.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="9.5" fill="' + C.muted + '">' + (ti * 0.25 * TsUs).toFixed(2) + ' µs (' + (ti * 0.25).toFixed(2) + 'Ts)</text>';
+    }
+
+    s += '<g font-size="10" font-weight="600">';
+    s += '<line x1="64" y1="12" x2="80" y2="12" stroke="' + C.c1 + '" stroke-width="2"/><text x="84" y="16" fill="' + C.text + '">vSW1</text>';
+    s += '<line x1="130" y1="12" x2="146" y2="12" stroke="' + C.c2 + '" stroke-width="2" stroke-dasharray="4,2"/><text x="150" y="16" fill="' + C.text + '">vL1</text>';
+    s += '<line x1="190" y1="12" x2="206" y2="12" stroke="' + C.c4 + '" stroke-width="2"/><text x="210" y="16" fill="' + C.text + '">iL1 (主相)</text>';
+    s += '<line x1="286" y1="12" x2="302" y2="12" stroke="' + C.c5 + '" stroke-width="2.2"/><text x="306" y="16" fill="' + C.text + '">iL,tot 合成电流 (ΔIL,tot=' + cyc.deltaILTot.toFixed(2) + ' A)</text>';
+    s += '</g></svg>';
+    return s;
+  }
+
+  // BB SVG Chart 2 (Ch.4): Side-by-side Nonlinear L-Coss Dead-Time Voltage Trajectories (QH & QL Turn-On)
+  function buildBbDeadtimeSvg(cyc, isDark) {
+    var C = svgColors(isDark);
+    var W = 880, H = 195;
+    var tdNs = cyc.td * 1e9;
+    var vHi = Math.max(cyc.vCapH * 1.12, 10);
+    var vLo = -Math.max(cyc.vCapH * 0.10, 2);
+
+    function drawPane(x0, pw, title, zi, targetV, strokeCol) {
+      var y0 = 30, ph = 132;
+      var tr = (zi && zi.vTrace && zi.vTrace.length) ? zi.vTrace : [cyc.vCapH * 0.5, cyc.vCapH * 0.5];
+      var out = '<rect x="' + x0 + '" y="' + y0 + '" width="' + pw + '" height="' + ph + '" fill="none" stroke="' + C.axis + '" stroke-width="0.9"/>';
+      var y0V = y0 + ph - ((0 - vLo) / (vHi - vLo)) * ph;
+      var yBus = y0 + ph - ((cyc.vCapH - vLo) / (vHi - vLo)) * ph;
+      out += '<line x1="' + x0 + '" y1="' + y0V.toFixed(1) + '" x2="' + (x0 + pw) + '" y2="' + y0V.toFixed(1) + '" stroke="' + C.axis + '" stroke-dasharray="3,3" stroke-width="0.8"/>';
+      out += '<line x1="' + x0 + '" y1="' + yBus.toFixed(1) + '" x2="' + (x0 + pw) + '" y2="' + yBus.toFixed(1) + '" stroke="' + C.axis + '" stroke-dasharray="3,3" stroke-width="0.8"/>';
+      out += '<path d="' + makePath(tr, x0, y0, pw, ph, vLo, vHi, 1) + '" fill="none" stroke="' + strokeCol + '" stroke-width="2.2"/>';
+      var vEnd = tr[tr.length - 1];
+      var yEnd = y0 + ph - ((vEnd - vLo) / (vHi - vLo)) * ph;
+      out += '<circle cx="' + (x0 + pw).toFixed(1) + '" cy="' + yEnd.toFixed(1) + '" r="4" fill="' + (zi.status === 'ZVS' ? C.c4 : C.c5) + '"/>';
+      out += '<text x="' + (x0 + 6) + '" y="18" font-size="10.5" font-weight="700" fill="' + C.text + '">' + esc(title) + ' — ' + esc(statusLabel(zi.status)) + ' (Vrem=' + (zi.vRem || 0).toFixed(1) + 'V, tslew=' + ((zi.tSlew || 0) * 1e9).toFixed(0) + 'ns)</text>';
+      out += '<text x="' + (x0 - 5) + '" y="' + (yBus + 3).toFixed(1) + '" text-anchor="end" font-size="9" fill="' + C.muted + '">' + cyc.vCapH.toFixed(0) + 'V</text>';
+      out += '<text x="' + (x0 - 5) + '" y="' + (y0V + 3).toFixed(1) + '" text-anchor="end" font-size="9" fill="' + C.muted + '">0V</text>';
+      out += '<text x="' + (x0 + pw / 2) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="9.5" fill="' + C.muted + '">死区窗口 0 → td = ' + tdNs.toFixed(0) + ' ns (目标 ' + targetV + ')</text>';
+      return out;
+    }
+
+    var s = '<svg class="cs-svg" viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">';
+    s += '<rect x="0" y="0" width="' + W + '" height="' + H + '" rx="6" fill="' + C.bg + '"/>';
+    s += drawPane(54, 370, '死区 A · QH 开通前 vSW(t)', cyc.zvs.qh, 'VCH=' + cyc.vCapH.toFixed(0) + 'V', C.c1);
+    s += drawPane(486, 370, '死区 B · QL 开通前 vSW(t)', cyc.zvs.ql, '0 V', C.c3);
+    s += '</svg>';
+    return s;
+  }
+
+  // BB SVG Chart 3 (Ch.5): Phase-1 Inductor Instantaneous B(t) (DC Bias + AC Ripple) vs Bsat(Tcore)
+  function buildBbFluxSvg(cyc, audit, los, isDark) {
+    var C = svgColors(isDark);
+    var bw = audit && audit.bWaveMt;
+    if (!bw) return '';
+    var bsatMt = (los.corePh.bsatEff || los.corePh.bsat || 0.41) * 1000;
+    var bDcMt = (cyc.isBoost ? 1 : -1) * cyc.bDc * 1000;
+    var bMin = 0, bMax = 0;
+    for (var i = 0; i < bw.length; i++) {
+      if (bw[i] < bMin) bMin = bw[i];
+      if (bw[i] > bMax) bMax = bw[i];
+    }
+    var absLim = Math.max(Math.abs(bMin), Math.abs(bMax), bsatMt) * 1.14;
+    var yMin = cyc.isBoost ? Math.min(bMin * 1.15, -absLim * 0.15) : -absLim;
+    var yMax = cyc.isBoost ? absLim : Math.max(bMax * 1.15, absLim * 0.15);
+
+    var W = 880, H = 205;
+    var x0 = 64, x1 = W - 26, pw = x1 - x0, y0 = 28, ph = 144;
+    var TsUs = cyc.Ts * 1e6;
+    var yOf = function (v) { return y0 + ph - ((v - yMin) / Math.max(yMax - yMin, 1)) * ph; };
+
+    var s = '<svg class="cs-svg" viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">';
+    s += '<rect x="0" y="0" width="' + W + '" height="' + H + '" rx="6" fill="' + C.bg + '"/>';
+    s += '<rect x="' + x0 + '" y="' + y0 + '" width="' + pw + '" height="' + ph + '" fill="none" stroke="' + C.axis + '" stroke-width="0.9"/>';
+
+    var yZero = yOf(0);
+    s += '<line x1="' + x0 + '" y1="' + yZero.toFixed(1) + '" x2="' + x1 + '" y2="' + yZero.toFixed(1) + '" stroke="' + C.axis + '" stroke-dasharray="3,3" stroke-width="0.8"/>';
+    var yDc = yOf(bDcMt);
+    s += '<line x1="' + x0 + '" y1="' + yDc.toFixed(1) + '" x2="' + x1 + '" y2="' + yDc.toFixed(1) + '" stroke="' + C.c2 + '" stroke-dasharray="5,3" stroke-width="1.2"/>';
+    s += '<text x="' + (x0 + 6) + '" y="' + (yDc - 4).toFixed(1) + '" font-size="9.5" font-weight="700" fill="' + C.c2 + '">直流偏置 Bdc = ' + bDcMt.toFixed(1) + ' mT</text>';
+
+    var satSigned = cyc.isBoost ? bsatMt : -bsatMt;
+    var ySat = yOf(satSigned);
+    s += '<line x1="' + x0 + '" y1="' + ySat.toFixed(1) + '" x2="' + x1 + '" y2="' + ySat.toFixed(1) + '" stroke="' + C.c5 + '" stroke-dasharray="6,3" stroke-width="1.4"/>';
+    s += '<text x="' + (x1 - 6) + '" y="' + (cyc.isBoost ? (ySat - 4) : (ySat + 11)).toFixed(1) + '" text-anchor="end" font-size="9.5" font-weight="700" fill="' + C.c5 + '">Bsat(' + Math.round(los.corePh.tCore || 90) + '°C) = ' + satSigned.toFixed(0) + ' mT</text>';
+
+    s += '<path d="' + makePath(bw, x0, y0, pw, ph, yMin, yMax) + '" fill="none" stroke="' + C.c1 + '" stroke-width="2.1"/>';
+
+    s += '<text x="' + (x0 - 6) + '" y="' + (y0 + 9) + '" text-anchor="end" font-size="9.5" fill="' + C.muted + '">' + yMax.toFixed(0) + 'mT</text>';
+    s += '<text x="' + (x0 - 6) + '" y="' + (yZero + 3).toFixed(1) + '" text-anchor="end" font-size="9" fill="' + C.muted + '">0</text>';
+    s += '<text x="' + (x0 - 6) + '" y="' + (y0 + ph) + '" text-anchor="end" font-size="9.5" fill="' + C.muted + '">' + yMin.toFixed(0) + 'mT</text>';
+    for (var ti = 0; ti <= 4; ti++) {
+      var tx = x0 + (ti / 4) * pw;
+      s += '<text x="' + tx.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="9.5" fill="' + C.muted + '">' + (ti * 0.25 * TsUs).toFixed(2) + ' µs</text>';
+    }
+    s += '<text x="' + x0 + '" y="16" font-size="10" font-weight="700" fill="' + C.text + '">单相储能电感瞬时磁密 B(t)：Bdc=' + (cyc.bDc * 1e3).toFixed(1) + 'mT · ΔB=' + (cyc.deltaB * 1e3).toFixed(1) + 'mT · 总峰值 Bpk,tot=' + (cyc.bPkTot * 1e3).toFixed(1) + 'mT (' + ((cyc.bPkTot / Math.max(los.corePh.bsatEff || 0.41, 0.01)) * 100).toFixed(1) + '% Bsat)</text>';
+    s += '</svg>';
+    return s;
+  }
+
+  // BB SVG Chart 5 (Ch.7): LV/HV Capacitor Ripple Currents & Voltage Ripples
+  function buildBbCapRippleSvg(cyc, isDark) {
+    var C = svgColors(isDark);
+    var W = 880, H = 220;
+    var x0 = 64, x1 = W - 64, pw = x1 - x0;
+    var topY = 26, topH = 78, botY = 122, botH = 74;
+    var TsUs = cyc.Ts * 1e6;
+
+    var iLim = niceSymLim([cyc.iClArr, cyc.iChArr], 1);
+    var vLMv = new Float64Array(cyc.vRippleLArr.length);
+    var vHMv = new Float64Array(cyc.vRippleHArr.length);
+    for (var i = 0; i < vLMv.length; i++) {
+      vLMv[i] = cyc.vRippleLArr[i] * 1000;
+      vHMv[i] = cyc.vRippleHArr[i] * 1000;
+    }
+    var vLim = niceSymLim([vLMv, vHMv], 5);
+
+    var s = '<svg class="cs-svg" viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">';
+    s += '<rect x="0" y="0" width="' + W + '" height="' + H + '" rx="6" fill="' + C.bg + '"/>';
+    s += '<rect x="' + x0 + '" y="' + topY + '" width="' + pw + '" height="' + topH + '" fill="none" stroke="' + C.axis + '" stroke-width="0.9"/>';
+    s += '<line x1="' + x0 + '" y1="' + (topY + topH / 2) + '" x2="' + x1 + '" y2="' + (topY + topH / 2) + '" stroke="' + C.axis + '" stroke-dasharray="3,3" stroke-width="0.8"/>';
+    s += '<path d="' + makePath(cyc.iClArr, x0, topY, pw, topH, -iLim, iLim) + '" fill="none" stroke="' + C.c4 + '" stroke-width="1.8"/>';
+    s += '<path d="' + makePath(cyc.iChArr, x0, topY, pw, topH, -iLim, iLim) + '" fill="none" stroke="' + C.c3 + '" stroke-width="1.6"/>';
+    s += '<text x="' + (x0 - 6) + '" y="' + (topY + 9) + '" text-anchor="end" font-size="9" fill="' + C.muted + '">+' + iLim.toFixed(1) + 'A</text>';
+    s += '<text x="' + (x0 - 6) + '" y="' + (topY + topH) + '" text-anchor="end" font-size="9" fill="' + C.muted + '">-' + iLim.toFixed(1) + 'A</text>';
+    s += '<text x="' + (x0 + 6) + '" y="' + (topY + 12) + '" font-size="9.5" font-weight="700" fill="' + C.text + '">电解电容高频纹波电流 iCL (绿) / iCH (紫)</text>';
+
+    s += '<rect x="' + x0 + '" y="' + botY + '" width="' + pw + '" height="' + botH + '" fill="none" stroke="' + C.axis + '" stroke-width="0.9"/>';
+    s += '<line x1="' + x0 + '" y1="' + (botY + botH / 2) + '" x2="' + x1 + '" y2="' + (botY + botH / 2) + '" stroke="' + C.axis + '" stroke-dasharray="3,3" stroke-width="0.8"/>';
+    s += '<path d="' + makePath(vLMv, x0, botY, pw, botH, -vLim, vLim) + '" fill="none" stroke="' + C.c4 + '" stroke-width="1.8"/>';
+    s += '<path d="' + makePath(vHMv, x0, botY, pw, botH, -vLim, vLim) + '" fill="none" stroke="' + C.c2 + '" stroke-width="1.6"/>';
+    s += '<text x="' + (x0 - 6) + '" y="' + (botY + 9) + '" text-anchor="end" font-size="9" fill="' + C.muted + '">+' + vLim.toFixed(0) + 'mV</text>';
+    s += '<text x="' + (x0 - 6) + '" y="' + (botY + botH) + '" text-anchor="end" font-size="9" fill="' + C.muted + '">-' + vLim.toFixed(0) + 'mV</text>';
+    s += '<text x="' + (x0 + 6) + '" y="' + (botY + 12) + '" font-size="9.5" font-weight="700" fill="' + C.text + '">端电压纹波 ΔvL (pp=' + (cyc.deltaVLpp * 1e3).toFixed(1) + 'mV) / ΔvH (pp=' + (cyc.deltaVHpp * 1e3).toFixed(1) + 'mV)</text>';
+
+    for (var ti = 0; ti <= 4; ti++) {
+      var tx = x0 + (ti / 4) * pw;
+      s += '<text x="' + tx.toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" font-size="9" fill="' + C.muted + '">' + (ti * 0.25 * TsUs).toFixed(2) + ' µs</text>';
+    }
+    s += '</svg>';
+    return s;
+  }
+
+  // ==================== Full 8-Chapter Buck/Boost HTML Builder ====================
+
+  function buildBbSheetHtml(data) {
+    if (!data || !data.params || !data.sol || !data.sol.cycle || !data.sol.losses) {
+      return '<div class="cs-empty">暂无 Buck/Boost 计算数据，请先切换至双向交错 Buck/Boost 界面完成求解。</div>';
+    }
+    var BBPhys = DABCyclo.BBPhysics;
+    var p = data.params;
+    var sol = data.sol;
+    var cyc = sol.cycle;
+    var los = sol.losses;
+    var isDark = state.paperTheme === 'dark';
+    var audit = BBPhys.buildCalcSheetAudit(sol, p);
+    var mag = p.mag || {};
+    var cap = p.cap || {};
+    var nAct = cyc.nActive;
+    var br = 'buckboost';
+
+    // Top Audit Banner
+    var aSum = audit.summary;
+    var stripCls = aSum.fail > 0 ? 'cs-audit-fail' : (aSum.warn > 0 ? 'cs-audit-warn' : 'cs-audit-pass');
+    var stripHead = aSum.fail > 0
+      ? ('⚠ 发现 ' + aSum.fail + ' 项守恒/越界异常，' + aSum.warn + ' 项预警（' + aSum.pass + '/' + aSum.total + ' 通过）')
+      : (aSum.warn > 0
+        ? ('✓ 守恒全部闭合 · ' + aSum.warn + ' 项设计预警（' + aSum.pass + '/' + aSum.total + ' 通过）')
+        : ('✓ 全部 ' + aSum.total + '/' + aSum.total + ' 项物理守恒与量纲审计通过'));
+    var auditPills = audit.checks.map(function (ck) {
+      var pCls = ck.status === 'PASS' ? 'cs-pill-pass' : (ck.status === 'WARN' ? 'cs-pill-warn' : 'cs-pill-fail');
+      var sym = ck.status === 'PASS' ? '✓' : (ck.status === 'WARN' ? '!' : '✕');
+      return '<a href="#cs-ch' + ck.chapter + '" class="cs-audit-pill ' + pCls + '" title="' + esc(ck.detail) + '">' + sym + ' ' + esc(ck.title.replace(/^\d+\.\s*/, '')) + '</a>';
+    }).join('');
+    var bbBase = getActiveBaseline(br);
+    var auditBanner = '<div class="cs-audit-bar ' + stripCls + '">' +
+      '<div class="cs-audit-head"><strong>' + stripHead + '</strong>' +
+      (bbBase ? ('<span class="cs-base-chip">📌 正在对比基准 A (' + esc(bbBase.label) + ')</span>') : '') +
+      '</div><div class="cs-audit-pills">' + auditPills + '</div></div>';
+
+    // Chapter 1: Given Inputs
+    var ch1 = '<section class="cs-chapter" id="cs-ch1">' +
+      '<h2 class="cs-ch-title"><span class="cs-ch-num">1</span> 设计输入与全局已知量 <code>Given (Buck/Boost)</code></h2>' +
+      '<div class="cs-given-grid">' +
+      '<div class="cs-given-card"><h4>① 主拓扑与多相交错规格</h4><table class="cs-kv-tbl">' +
+      '<tr><td>工作模式</td><td><strong>' + (cyc.isBoost ? 'Boost 升压 (LV → HV)' : 'Buck 降压 (HV → LV)') + '</strong></td></tr>' +
+      '<tr><td>控制策略</td><td><strong>' + esc(String(p.ctrlMode || 'ccm').toUpperCase()) + '</strong>' + (sol.optLabel ? (' · ' + esc(sol.optLabel)) : '') + '</td></tr>' +
+      '<tr><td>低压端 VL / 高压端 VH</td><td><strong>' + fmt(cyc.vL, 2) + ' V</strong> / <strong>' + fmt(cyc.vH, 2) + ' V</strong></td></tr>' +
+      '<tr><td>传输功率 Pout</td><td><strong>' + fmt(cyc.pOut, 0) + ' W</strong></td></tr>' +
+      '<tr><td>总相数 / 激活相数</td><td><strong>' + cyc.nPhasesTotal + ' 相设计 · ' + nAct + ' 相激活</strong> (相移 ' + fmt(360 / nAct, 0) + '°)</td></tr>' +
+      '<tr><td>单相电感 / 频率 / 死区</td><td><strong>L=' + fmt(cyc.L * 1e6, 2) + ' µH</strong> · <strong>fs=' + fmt(cyc.fs / 1e3, 1) + ' kHz</strong> · <strong>td=' + fmt(cyc.td * 1e9, 0) + ' ns</strong></td></tr>' +
+      '<tr><td>正负线路阻抗 RL / RH</td><td>LV: ' + fmt(cyc.rLvPos * 1e3, 2) + '+' + fmt(cyc.rLvNeg * 1e3, 2) + ' mΩ · HV: ' + fmt(cyc.rHvPos * 1e3, 2) + '+' + fmt(cyc.rHvNeg * 1e3, 2) + ' mΩ</td></tr>' +
+      '</table></div>' +
+
+      '<div class="cs-given-card"><h4>② 半桥 MOSFET (QH / QL) 器件参数</h4><table class="cs-kv-tbl">' +
+      '<tr><td>上管 QH 型号 / 并联</td><td><strong>' + esc(p.qhDev.name || 'QH') + '</strong> ×' + cyc.effH.nPar + ' 并 (' + cyc.effH.vdsMax + 'V)</td></tr>' +
+      '<tr><td>QH Rds25 / Coss / Qg</td><td>' + fmt(cyc.effH.rds25_1 * 1e3, 2) + ' mΩ (并 ' + fmt(cyc.effH.rds25Eff * 1e3, 2) + ' mΩ) · ' + fmt(cyc.effH.coss_1 * 1e12, 0) + ' pF · ' + fmt(cyc.effH.qg_1 * 1e9, 0) + ' nC</td></tr>' +
+      '<tr><td>QH 结温 Tj,H</td><td><strong>' + fmt(cyc.temps.tjH, 1) + ' °C</strong> (αT=' + fmt(cyc.effH.alphaT * 1e3, 2) + '×10⁻³/°C)</td></tr>' +
+      '<tr><td>下管 QL 型号 / 并联</td><td><strong>' + esc(p.qlDev.name || 'QL') + '</strong> ×' + cyc.effL.nPar + ' 并 (' + cyc.effL.vdsMax + 'V)</td></tr>' +
+      '<tr><td>QL Rds25 / Coss / Qg</td><td>' + fmt(cyc.effL.rds25_1 * 1e3, 2) + ' mΩ (并 ' + fmt(cyc.effL.rds25Eff * 1e3, 2) + ' mΩ) · ' + fmt(cyc.effL.coss_1 * 1e12, 0) + ' pF · ' + fmt(cyc.effL.qg_1 * 1e9, 0) + ' nC</td></tr>' +
+      '<tr><td>QL 结温 Tj,L</td><td><strong>' + fmt(cyc.temps.tjL, 1) + ' °C</strong> (热模式: ' + (p.thermalMode === 'coupled' ? '电-热闭环' : '手动定温') + ')</td></tr>' +
+      '</table></div>' +
+
+      '<div class="cs-given-card"><h4>③ 磁芯、电解电容与采样电阻</h4><table class="cs-kv-tbl">' +
+      '<tr><td>电感磁芯 (' + esc(los.corePh.coreModelName || '自定义') + ')</td><td>' + esc(los.corePh.matLabel || '铁氧体') + ' · N=<strong>' + los.corePh.turns + 'T</strong> · Tcore=<strong>' + fmt(los.corePh.tCore || 90, 0) + '°C</strong></td></tr>' +
+      '<tr><td>磁芯几何 Ae / Le / Ve</td><td>Ae=<strong>' + fmt(los.corePh.ae * 1e6, 0) + '</strong>mm², Le=<strong>' + fmt(los.corePh.le * 1e3, 1) + '</strong>mm, Ve=<strong>' + fmt(los.corePh.ve * 1e9, 0) + '</strong>mm³</td></tr>' +
+      '<tr><td>量纲防呆 Ve/(Ae·Le)</td><td><strong>' + fmt(audit.rhoV, 2) + '</strong> ' + ((audit.rhoV < 0.35 || audit.rhoV > 2.8) ? '<span class="cs-badge-fail">⚠ 单位异常</span>' : '<span class="cs-badge-pass">✓ 量纲正常</span>') + '</td></tr>' +
+      '<tr><td>绕组铜线</td><td>' + esc(wireLabel(los.copperPh.wireType, 'concentric')) + ' · Scu=' + fmt(los.copperPh.scu, 2) + 'mm² · Lcu=' + fmt(los.copperPh.lcu, 2) + 'm</td></tr>' +
+      '<tr><td>单相采样电阻 Rshunt</td><td>' + fmt(cyc.rShuntUnit * 1e3, 2) + ' mΩ / ' + cyc.rShuntNpar + '并 = <strong>' + fmt(cyc.rShunt * 1e3, 3) + ' mΩ</strong></td></tr>' +
+      '<tr><td>低压侧 CL / 高压侧 CH</td><td>CL=' + fmt(cyc.cLTot * 1e6, 0) + 'µF (ESR ' + fmt(cyc.esrLTot * 1e3, 2) + 'mΩ) · CH=' + fmt(cyc.cHTot * 1e6, 0) + 'µF (ESR ' + fmt(cyc.esrHTot * 1e3, 2) + 'mΩ)</td></tr>' +
+      '</table></div></div></section>';
+
+    // Chapter 2: Line Drop, Effective Duty & Interleaved Ripple Cancellation
+    var ch2 = '<section class="cs-chapter" id="cs-ch2">' +
+      '<h2 class="cs-ch-title"><span class="cs-ch-num">2</span> 直流工作点、线阻压降、占空比与交错纹波抵消</h2>' +
+      eqRow('I<sub>L,dc</sub>',
+        frac((cyc.isBoost ? '+' : '−') + 'P<sub>out</sub>', 'V<sub>L</sub>'),
+        frac((cyc.isBoost ? '+' : '−') + fmt(cyc.pOut, 0) + ' W', fmt(cyc.vL, 2) + ' V'),
+        fmtSigned(cyc.iLTotDc, 2) + ' A',
+        { note: '高压端直流电流 I<sub>H,dc</sub> = ' + (cyc.isBoost ? '+' : '−') + fmt(cyc.pOut, 0) + ' / ' + fmt(cyc.vH, 2) + ' = <strong>' + fmtSigned(cyc.iHTotDc, 2) + ' A</strong>' }) +
+      eqRow('I<sub>L,ph</sub>',
+        frac('I<sub>L,dc</sub>', 'N<sub>act</sub>'),
+        frac(fmtSigned(cyc.iLTotDc, 2) + ' A', String(nAct)),
+        fmtSigned(cyc.iLPhDc, 2) + ' A/相',
+        { branch: br, deltaKey: 'iLPhDc', val: Math.abs(cyc.iLPhDc), unit: 'A', dec: 2, lowerIsBetter: true, note: '当前 ' + nAct + ' 相均流激活（总设计 ' + cyc.nPhasesTotal + ' 相，相移 ' + fmt(360 / nAct, 0) + '°）' }) +
+      eqRow('V<sub>CL</sub>',
+        'V<sub>L</sub> − I<sub>L,dc</sub> · (R<sub>LV+</sub> + R<sub>LV−</sub>)',
+        fmt(cyc.vL, 2) + ' V − (' + fmtSigned(cyc.iLTotDc, 2) + ' A) × ' + fmt(cyc.rLineL * 1e3, 2) + ' mΩ',
+        fmt(cyc.vCapL, 3) + ' V',
+        { note: '高压侧电容端电压 V<sub>CH</sub> = V<sub>H</sub> + I<sub>H,dc</sub>·(R<sub>HV+</sub>+R<sub>HV−</sub>) = ' + fmt(cyc.vH, 2) + ' + (' + fmtSigned(cyc.iHTotDc, 2) + ')×' + fmt(cyc.rLineH * 1e3, 2) + 'mΩ = <strong>' + fmt(cyc.vCapH, 3) + ' V</strong>' }) +
+      eqRow('D<sub>eff</sub>',
+        frac('V<sub>CL</sub>', 'V<sub>CH</sub>'),
+        frac(fmt(cyc.vCapL, 3) + ' V', fmt(cyc.vCapH, 3) + ' V'),
+        fmt(cyc.dutyEff * 100, 2) + '%',
+        { branch: br, deltaKey: 'dutyEff', val: cyc.dutyEff * 100, unit: '%', dec: 2, lowerIsBetter: null, note: '含死区驱动占空比：D<sub>QH</sub> = ' + fmt(cyc.dutyH * 100, 2) + '%，D<sub>QL</sub> = ' + fmt(cyc.dutyL * 100, 2) + '%，开关频率 f<sub>s</sub> = <strong>' + fmt(cyc.fs / 1e3, 2) + ' kHz</strong> ' + deltaBadge('fsKhz', cyc.fs / 1e3, 'kHz', 1, null, br) }) +
+      eqRow('ΔI<sub>L,ph</sub> (解析基准)',
+        frac('V<sub>CL</sub> · (1 − D<sub>eff</sub>)', 'f<sub>s</sub> · L'),
+        frac(fmt(cyc.vCapL, 2) + ' V × ' + fmt(1 - cyc.dutyEff, 4), fmt(cyc.fs / 1e3, 2) + ' kHz × ' + fmt(cyc.L * 1e6, 2) + ' µH'),
+        fmt(audit.dIlAna, 2) + ' A',
+        { branch: br, deltaKey: 'deltaILPh', val: cyc.deltaILPh, unit: 'A', dec: 2, lowerIsBetter: true, note: '计入非线性死区换流后的实际波形纹波 ΔI<sub>L,ph</sub> = <strong>' + fmt(cyc.deltaILPh, 2) + ' A</strong>（谷值 I<sub>min</sub>=' + fmt(cyc.iMin, 2) + ' A，峰值 I<sub>max</sub>=' + fmt(cyc.iMax, 2) + ' A）' }) +
+      eqRow('K<sub>cancel</sub>',
+        frac('ΔI<sub>L,tot</sub>', 'ΔI<sub>L,ph</sub>'),
+        frac(fmt(cyc.deltaILTot, 2) + ' A', fmt(cyc.deltaILPh, 2) + ' A'),
+        fmt(cyc.kCancel, 3),
+        { branch: br, deltaKey: 'kCancel', val: cyc.kCancel, unit: '', dec: 3, lowerIsBetter: true, note: nAct + ' 相交错纹波抵消率 = (1 − K<sub>cancel</sub>) = <strong>' + fmt((1 - cyc.kCancel) * 100, 1) + '%</strong>（理想解析值 K<sub>ana</sub> = ' + fmt(audit.kAna, 3) + '）' }) +
+      '</section>';
+
+    // Chapter 3: Piecewise Inductor Waveform & Multi-Phase Interleaved Sum
+    var segRows = (cyc.iL1Segments || []).map(function (sg) {
+      return '<tr class="' + (sg.isDeadTime ? 'cs-row-dt' : '') + '">' +
+        '<td><strong>' + esc(sg.stage) + '</strong> ' + esc(sg.tag) + '</td>' +
+        '<td>' + fmt(sg.tStartUs, 3) + ' → ' + fmt(sg.tEndUs, 3) + ' (' + fmt(sg.durNs, 0) + 'ns)</td>' +
+        '<td>' + fmtSigned(sg.vL, 2) + ' V</td>' +
+        '<td>' + fmtSigned(sg.slopeApUs, 3) + ' A/µs</td>' +
+        '<td>' + fmtSigned(sg.iStart, 2) + ' → ' + fmtSigned(sg.iEnd, 2) + ' A</td>' +
+        '<td class="cs-dev-list">' + esc(sg.numEq) + '</td></tr>';
+    }).join('');
+
+    var ch3 = '<section class="cs-chapter" id="cs-ch3">' +
+      '<h2 class="cs-ch-title"><span class="cs-ch-num">3</span> 单相电感电流分段解析与多相交错叠加</h2>' +
+      infoRow('电感分段控制方程',
+        'L · ' + frac('di<sub>Lk</sub>', 'dt') + ' = v<sub>CL</sub> − v<sub>SW,k</sub>(t)',
+        'i<sub>L,tot</sub>(t) = ∑<sub>k=1</sub><sup>' + nAct + '</sup> i<sub>Lk</sub>(t − ' + frac('k−1', String(nAct)) + 'T<sub>s</sub>)',
+        '死区内：C<sub>leg</sub>(v<sub>SW</sub>)·' + frac('dv<sub>SW</sub>', 'dt') + ' = i<sub>L1</sub>(t)') +
+      '<div class="cs-tbl-wrap"><table class="cs-tbl"><thead><tr>' +
+      '<th>阶段</th><th>时刻 (µs · Δt)</th><th>电感电压 vL1</th><th>斜率 diL1/dt</th><th>电流起→终</th><th>闭式分段表达式</th>' +
+      '</tr></thead><tbody>' + segRows + '</tbody></table></div>' +
+      '<div class="cs-chart-card">' + buildBbInterleavedSvg(cyc, isDark) + '</div>' +
+      eqRow('I<sub>L,ph,rms</sub>',
+        sqrtHtml(frac('1', 'T<sub>s</sub>') + '∫<sub>0</sub><sup>T<sub>s</sub></sup> i<sub>L1</sub>²(t) dt'),
+        sqrtHtml(frac('1', String(cyc.iPh[0].length)) + '∑<sub>j</sub> i<sub>L1</sub>[j]²'),
+        fmt(cyc.iLPhRms, 2) + ' A',
+        { branch: br, deltaKey: 'iLPhRms', val: cyc.iLPhRms, unit: 'A', dec: 2, lowerIsBetter: true, note: '三角波解析近似 √(I<sub>L,ph,dc</sub>² + ΔI<sub>L,ph</sub>²/12) = ' + fmt(Math.sqrt(cyc.iLPhDc * cyc.iLPhDc + cyc.deltaILPh * cyc.deltaILPh / 12), 2) + ' A · 总低压母线 I<sub>L,tot,rms</sub> = <strong>' + fmt(cyc.iLTotRms, 2) + ' A</strong> · 总高压桥臂 I<sub>H,tot,rms</sub> = <strong>' + fmt(cyc.iHTotRms, 2) + ' A</strong>' }) +
+      '</section>';
+
+    // Chapter 4: Half-Bridge MOSFETs (QH / QL) Dead-Time ZVS & Loss Derivation
+    var isQh = state.selectedBbSw !== 'QL';
+    var swL = isQh ? los.qhPh : los.qlPh;
+    var swEff = isQh ? cyc.effH : cyc.effL;
+    var swZvs = isQh ? cyc.zvs.qh : cyc.zvs.ql;
+    var swLbl = isQh ? 'QH 上管' : 'QL 下管';
+
+    var ch4 = '<section class="cs-chapter" id="cs-ch4">' +
+      '<h2 class="cs-ch-title"><span class="cs-ch-num">4</span> 半桥上下管（QH / QL）非线性死区 C<sub>oss</sub>(V) 与损耗推导</h2>' +
+      '<div class="cs-sub-toolbar"><span>精查开关管切换：</span><div class="cs-sw-bar">' +
+      '<button type="button" class="cs-sw-btn' + (isQh ? ' active' : '') + '" data-cs-bbsw="QH">QH 上管 (×' + nAct + '相×' + cyc.effH.nPar + '并)</button>' +
+      '<button type="button" class="cs-sw-btn' + (!isQh ? ' active' : '') + '" data-cs-bbsw="QL">QL 下管 (×' + nAct + '相×' + cyc.effL.nPar + '并)</button>' +
+      '</div></div>' +
+      eqRow('R<sub>ds,eq</sub>(T<sub>j</sub>) [' + swLbl + ']',
+        frac('R<sub>ds,25°C</sub> · [1 + α<sub>T</sub>(T<sub>j</sub> − 25)]', 'N<sub>par</sub>'),
+        frac(fmt(swL.rds25_1 * 1e3, 2) + ' mΩ × [1 + ' + fmt(swL.alphaT * 1e3, 2) + '×10⁻³ × (' + fmt(swL.tj, 1) + '−25)]', String(swL.nPar)),
+        fmtRes(swL.rdsTj)) +
+      eqRow('P<sub>cond,ph</sub>(' + swLbl + ')',
+        'I<sub>ch,rms</sub>² · R<sub>ds,eq</sub>(T<sub>j</sub>)',
+        '(' + fmt(swL.iChRms, 2) + ' A)² × ' + fmtRes(swL.rdsTj),
+        fmt(swL.pCond, 3) + ' W/相 <span class="cs-inline-muted">(×' + nAct + '相 = ' + fmt(swL.pCond * nAct, 2) + ' W)</span>') +
+      infoRow('非线性死区 ZVS [' + swLbl + ']',
+        'C<sub>leg</sub>(v<sub>SW</sub>)·dv<sub>SW</sub>/dt = i<sub>L1</sub>(t)',
+        't<sub>slew</sub> = ' + fmt((swZvs.tSlew || 0) * 1e9, 1) + ' ns / t<sub>d</sub> = ' + fmt(cyc.td * 1e9, 0) + ' ns · 残压 V<sub>rem</sub> = ' + fmt(swL.vRem, 1) + ' V',
+        '⇒ P<sub>on,ph</sub> = ' + fmt(swL.pOn, 3) + ' W/相',
+        { badgeHtml: swL.status === 'HARD' ? '<span class="cs-badge-fail">硬开通</span>' : (swL.status === 'PARTIAL_ZVS' ? '<span class="cs-badge-warn">准ZVS</span>' : '<span class="cs-badge-pass">ZVS 软开通</span>'), note: '开通分解：P<sub>ov,on</sub>=' + fmt(swL.pOverlapOn, 3) + ' W + P<sub>Coss</sub>=' + fmt(swL.pCossOn, 3) + ' W + P<sub>Qrr</sub>=' + fmt(swL.pQrr, 3) + ' W = ' + fmt(swL.pOn, 3) + ' W/相' }) +
+      eqRow('P<sub>off,ph</sub>(' + swLbl + ')',
+        '0.5 · V<sub>CH</sub> · |I<sub>off</sub>| · t<sub>f</sub> · f<sub>s</sub> · 0.28',
+        '0.5 × ' + fmt(cyc.vCapH, 1) + ' V × ' + fmt(swL.iOffAbs, 2) + ' A × ' + fmt(swL.tf * 1e9, 1) + ' ns × ' + fmt(cyc.fs / 1e3, 1) + ' kHz × 0.28',
+        fmt(swL.pOff, 3) + ' W/相') +
+      eqRow('P<sub>diode,ph</sub> + P<sub>gate,ph</sub>',
+        '(V<sub>f</sub>·I<sub>d</sub> + R<sub>d</sub>·I<sub>d</sub>²)·t<sub>di</sub>·f<sub>s</sub> + N<sub>par</sub>·Q<sub>g</sub>·V<sub>gs</sub>·f<sub>s</sub>',
+        fmt(swL.pDiode, 3) + ' W + ' + fmt(swL.pGate, 3) + ' W',
+        fmt(swL.pDiode + swL.pGate, 3) + ' W/相',
+        { note: '体二极管续流时间 t<sub>di</sub> = ' + fmt((swL.tDiodeTot || 0) * 1e9, 1) + ' ns（进线 ' + fmt((swL.tDiodeIn || 0) * 1e9, 1) + 'ns + 出线 ' + fmt((swL.tDiodeOut || 0) * 1e9, 1) + 'ns）' }) +
+      eqRow('P<sub>tot,ph</sub>(' + swLbl + ')',
+        'P<sub>cond</sub> + P<sub>on</sub> + P<sub>off</sub> + P<sub>diode</sub> + P<sub>gate</sub>',
+        fmt(swL.pCond, 3) + ' + ' + fmt(swL.pOn, 3) + ' + ' + fmt(swL.pOff, 3) + ' + ' + fmt(swL.pDiode, 3) + ' + ' + fmt(swL.pGate, 3) + ' W',
+        fmt(swL.total, 3) + ' W/相 <span class="cs-inline-muted">(×' + nAct + '相 = ' + fmt(swL.total * nAct, 2) + ' W)</span>',
+        { branch: br, deltaKey: 'mosTot', val: los.mosTot, unit: 'W(MOS总)', dec: 2, lowerIsBetter: true, note: '整机 MOS 合计：QH (' + fmt(los.qhTot, 2) + ' W) + QL (' + fmt(los.qlTot, 2) + ' W) = <strong>' + fmt(los.mosTot, 2) + ' W</strong> · 单颗管芯功耗 = ' + fmt((swL.total - swL.pGate) / swEff.nPar, 2) + ' W' }) +
+      '<div class="cs-chart-card">' + buildBbDeadtimeSvg(cyc, isDark) + '</div></section>';
+
+    // Chapter 5: Inductor Flux Density & iGSE Core Loss
+    var core = los.corePh;
+    var iPkAbs = Math.max(Math.abs(cyc.iMax), Math.abs(cyc.iMin));
+    var bsatEff = core.bsatEff || core.bsat || 0.41;
+    var bUtil = (cyc.bPkTot / Math.max(bsatEff, 0.01)) * 100;
+    var ch5 = '<section class="cs-chapter" id="cs-ch5">' +
+      '<h2 class="cs-ch-title"><span class="cs-ch-num">5</span> 电感磁通密度（直流偏置 + 交流摆幅）与铁损 (iGSE)</h2>' +
+      eqRow('B<sub>dc</sub>',
+        frac('L · |I<sub>L,ph,dc</sub>|', 'N · A<sub>e</sub>'),
+        frac(fmt(cyc.L * 1e6, 2) + ' µH × ' + fmt(Math.abs(cyc.iLPhDc), 2) + ' A', core.turns + ' × ' + fmt(core.ae * 1e6, 0) + ' mm²'),
+        fmt(cyc.bDc * 1e3, 1) + ' mT') +
+      eqRow('ΔB',
+        frac('L · ΔI<sub>L,ph</sub>', 'N · A<sub>e</sub>'),
+        frac(fmt(cyc.L * 1e6, 2) + ' µH × ' + fmt(cyc.deltaILPh, 2) + ' A', core.turns + ' × ' + fmt(core.ae * 1e6, 0) + ' mm²'),
+        fmt(cyc.deltaB * 1e3, 1) + ' mT') +
+      eqRow('B<sub>pk,tot</sub>',
+        frac('L · I<sub>L,pk</sub>', 'N · A<sub>e</sub>'),
+        frac(fmt(cyc.L * 1e6, 2) + ' µH × ' + fmt(iPkAbs, 2) + ' A', core.turns + ' × ' + fmt(core.ae * 1e6, 0) + ' mm²'),
+        fmt(cyc.bPkTot * 1e3, 1) + ' mT',
+        { branch: br, deltaKey: 'bPkMt', val: cyc.bPkTot * 1e3, unit: 'mT', dec: 1, lowerIsBetter: true, badgeHtml: bUtil >= 100 ? '<span class="cs-badge-fail">⚠ 饱和超限 ' + fmt(bUtil, 0) + '%</span>' : (bUtil >= 85 ? '<span class="cs-badge-warn">⚠ 偏紧 ' + fmt(bUtil, 0) + '%</span>' : '<span class="cs-badge-pass">✓ 安全 ' + fmt(bUtil, 1) + '%</span>'), note: '对照磁芯温度 T<sub>core</sub>=' + fmt(core.tCore || 90, 0) + '°C 下折算饱和磁密 B<sub>sat</sub>(T) = <strong>' + fmt(bsatEff * 1e3, 0) + ' mT</strong>' }) +
+      eqRow('P<sub>core,ph</sub>',
+        'f<sub>T</sub>(T<sub>core</sub>) · V<sub>e</sub> · P<sub>v,iGSE</sub>',
+        fmt(core.fTemp || 1, 3) + ' × ' + core.ve.toExponential(3) + ' m³ × ' + fmt(core.pvWm3 || 0, 0) + ' W/m³',
+        fmt(core.pCore, 2) + ' W/相 <span class="cs-inline-muted">(×' + nAct + '相 = ' + fmt(los.coreTot, 2) + ' W)</span>',
+        { branch: br, deltaKey: 'coreTot', val: los.coreTot, unit: 'W(总铁损)', dec: 2, lowerIsBetter: true, note: 'Steinmetz 参数: k=' + fmt(core.steinK, 1) + ', α=' + fmt(core.steinAlpha, 2) + ', β=' + fmt(core.steinBeta, 2) + ' → iGSE k<sub>i</sub>=' + fmt(core.ki, 4) + '（GSE 参考 ' + fmt(core.pGse, 2) + ' W/相）' }) +
+      '<div class="cs-chart-card">' + buildBbFluxSvg(cyc, audit, los, isDark) + '</div></section>';
+
+    // Chapter 6: Inductor Winding AC Copper Loss (DC + Dowell + k2D + Harmonics)
+    var cu = los.copperPh;
+    var ch6 = '<section class="cs-chapter" id="cs-ch6">' +
+      '<h2 class="cs-ch-title"><span class="cs-ch-num">6</span> 储能电感绕组交流铜损（DC + Dowell + 气隙 k<sub>2D</sub> + 谐波）</h2>' +
+      eqRow('R<sub>dc,ph</sub>',
+        frac('ρ(T<sub>cu</sub>) · L<sub>cu</sub>', 'S<sub>cu</sub>'),
+        frac(fmt(cu.rho * 1e8, 3) + '×10⁻⁸ Ω·m × ' + fmt(cu.lcu, 2) + ' m', fmt(cu.scu, 2) + ' mm²'),
+        fmtRes(cu.rdc),
+        { note: '线型：' + esc(wireLabel(cu.wireType, 'concentric')) + ' · 铜温 T<sub>cu</sub>=' + fmt(cu.tcu, 0) + ' °C' }) +
+      eqRow('δ<sub>1</sub>',
+        sqrtHtml(frac('ρ(T<sub>cu</sub>)', 'π · f<sub>s</sub> · μ<sub>0</sub>')),
+        sqrtHtml(frac(fmt(cu.rho * 1e8, 3) + '×10⁻⁸ Ω·m', 'π × ' + fmt(cyc.fs / 1e3, 2) + ' kHz × 4π×10⁻⁷ H/m')),
+        fmt(cu.delta1Mm, 3) + ' mm') +
+      eqRow('x<sub>1</sub>',
+        frac('d<sub>eff</sub>', 'δ<sub>1</sub>'),
+        frac(fmt(cu.dEffMm, 3) + ' mm', fmt(cu.delta1Mm, 3) + ' mm'),
+        fmt(cu.x1 || 0, 3),
+        { note: '等效层数 m<sub>eff</sub>=' + fmt(cu.mEff || cu.layers, 2) + ' · ' + (cu.wireType === 'edge' ? ('立绕多孔 Dowell F<sub>R,1D</sub>(1)=' + fmt(cu.fr1d1 || cu.fr1, 3) + ', k<sub>2D</sub>=' + fmt(cu.edgeFringe || 1, 2) + ' ⇒ F<sub>R</sub>(1)=' + fmt(cu.fr1, 3)) : ('基波 F<sub>R</sub>(1)=' + fmt(cu.fr1, 3))) + ' · 计入直流分量后的综合等效 F<sub>R,eff</sub> = <strong>' + fmt(cu.frEff, 3) + '</strong>' }) +
+      eqRow('P<sub>cu,ph</sub>',
+        'I<sub>L,ph,rms</sub>² · R<sub>dc,ph</sub> · F<sub>R,eff</sub>',
+        '(' + fmt(cu.iRms, 2) + ' A)² × ' + fmtRes(cu.rdc) + ' × ' + fmt(cu.frEff, 3),
+        fmt(cu.pCu, 2) + ' W/相 <span class="cs-inline-muted">(×' + nAct + '相 = ' + fmt(los.copperTot, 2) + ' W)</span>',
+        { branch: br, deltaKey: 'copperTot', val: los.copperTot, unit: 'W(总铜损)', dec: 2, lowerIsBetter: true, note: '直流分量铜损 P<sub>dc,0</sub> = I<sub>0</sub>²R<sub>dc</sub> = ' + fmt(cu.pDcOnly || 0, 2) + ' W/相，高频谐波交流铜损 P<sub>ac</sub> = ' + fmt(cu.pAcOnly || 0, 2) + ' W/相（合计 ' + fmt(cu.pCu, 2) + ' W/相）' }) +
+      '<div class="cs-chart-card">' + buildHarmonicSvg(cu, 'Lk 单相电感绕组', isDark) + '</div></section>';
+
+    // Chapter 7: Shunt, Electrolytic Capacitors & Line/Busbar Impedance
+    var ch7 = '<section class="cs-chapter" id="cs-ch7">' +
+      '<h2 class="cs-ch-title"><span class="cs-ch-num">7</span> 采样电阻、电解电容纹波与正负线路/母排损耗</h2>' +
+      eqRow('P<sub>shunt,tot</sub>',
+        'N<sub>act</sub> · I<sub>L,ph,rms</sub>² · ' + frac('R<sub>sh,1</sub>', 'N<sub>par,sh</sub>'),
+        nAct + ' × (' + fmt(cyc.iLPhRms, 2) + ' A)² × ' + fmt(cyc.rShunt * 1e3, 3) + ' mΩ',
+        fmt(los.pShuntTot, 2) + ' W',
+        { branch: br, deltaKey: 'shuntTot', val: los.pShuntTot, unit: 'W', dec: 2, lowerIsBetter: true, note: '单相采样功耗 ' + fmt(los.pShuntPh, 2) + ' W（单颗电阻 ' + fmt(los.pShuntPerRes, 2) + ' W）· 采样压降 均=' + fmt(los.vSenseAvgMv, 1) + ' mV / 峰=' + fmt(los.vSensePkMv, 1) + ' mV' }) +
+      eqRow('P<sub>CL</sub> + P<sub>CH</sub>',
+        'I<sub>CL,rms</sub>² · ESR<sub>L,tot</sub> + I<sub>CH,rms</sub>² · ESR<sub>H,tot</sub>',
+        '(' + fmt(cyc.iClRms, 2) + ' A)²×' + fmt(cyc.esrLTot * 1e3, 2) + 'mΩ + (' + fmt(cyc.iChRms, 2) + ' A)²×' + fmt(cyc.esrHTot * 1e3, 2) + 'mΩ',
+        fmt(los.capTot, 2) + ' W',
+        { branch: br, deltaKey: 'capTot', val: los.capTot, unit: 'W', dec: 2, lowerIsBetter: true, note: 'CL: ' + fmt(los.pCapL, 2) + ' W（单颗 ' + fmt(los.iClPerCap, 2) + ' A，利用率 ' + fmt(los.capLUtil * 100, 0) + '%，ΔVL=' + fmt(cyc.deltaVLpp * 1e3, 1) + ' mV） · CH: ' + fmt(los.pCapH, 2) + ' W（单颗 ' + fmt(los.iChPerCap, 2) + ' A，利用率 ' + fmt(los.capHUtil * 100, 0) + '%，ΔVH=' + fmt(cyc.deltaVHpp * 1e3, 1) + ' mV）' }) +
+      eqRow('P<sub>line</sub> + P<sub>bus</sub>',
+        'I<sub>port,L</sub>²·R<sub>line,L</sub> + I<sub>port,H</sub>²·R<sub>line,H</sub> + I<sub>L,tot</sub>²·R<sub>bus,L</sub> + I<sub>H,tot</sub>²·R<sub>bus,H</sub>',
+        fmt(los.pLineL, 2) + ' W + ' + fmt(los.pLineH, 2) + ' W + ' + fmt(los.pBusL, 2) + ' W + ' + fmt(los.pBusH, 2) + ' W',
+        fmt((los.pLineTot || 0) + los.pBusTot, 2) + ' W',
+        { branch: br, deltaKey: 'lineBusTot', val: (los.pLineTot || 0) + los.pBusTot, unit: 'W', dec: 2, lowerIsBetter: true, note: '接线柱→电容正负线路损耗 P<sub>line</sub>=' + fmt(los.pLineTot || 0, 2) + ' W · 内部铜排/PCB 走线损耗 P<sub>bus</sub>=' + fmt(los.pBusTot, 2) + ' W' }) +
+      '<div class="cs-chart-card">' + buildBbCapRippleSvg(cyc, isDark) + '</div></section>';
+
+    // Chapter 8: Total Loss Ledger, Efficiency & 8-Item Audit
+    var ledgerItems = [
+      { nm: '上管 QH 阵列 (×' + nAct + '相×' + cyc.effH.nPar + '并)', val: los.qhTot, dk: null },
+      { nm: '下管 QL 阵列 (×' + nAct + '相×' + cyc.effL.nPar + '并)', val: los.qlTot, dk: null },
+      { nm: '储能电感 Lk 磁芯铁损 (×' + nAct + ')', val: los.coreTot, dk: 'coreTot' },
+      { nm: '储能电感 Lk 绕组铜损 (×' + nAct + ')', val: los.copperTot, dk: 'copperTot' },
+      { nm: '单相采样电阻 Rshunt (×' + nAct + ')', val: los.pShuntTot, dk: 'shuntTot' },
+      { nm: '低压/高压电解电容 ESR (CL + CH)', val: los.capTot, dk: 'capTot' },
+      { nm: '正负线路阻抗 + 内部铜排母排', val: (los.pLineTot || 0) + los.pBusTot, dk: 'lineBusTot' }
+    ];
+    var ledgerRows = ledgerItems.map(function (it) {
+      var pct = (it.val / Math.max(los.totalLoss, 1e-4)) * 100;
+      var dB = it.dk ? deltaBadge(it.dk, it.val, 'W', 2, true, br) : '';
+      return '<tr><td>' + it.nm + '</td><td><strong>' + fmt(it.val, 2) + ' W</strong> ' + dB + '</td><td>' + fmt(pct, 1) + '%</td></tr>';
+    }).join('');
+
+    var auditRows = audit.checks.map(function (ck) {
+      var stCls = ck.status === 'PASS' ? 'cs-badge-pass' : (ck.status === 'WARN' ? 'cs-badge-warn' : 'cs-badge-fail');
+      return '<tr><td><strong>' + esc(ck.title) + '</strong></td>' +
+        '<td><code>' + esc(ck.formula) + '</code></td>' +
+        '<td>' + esc(ck.detail) + '</td>' +
+        '<td><span class="' + stCls + '">' + ck.status + '</span></td>' +
+        '<td><a href="#cs-ch' + ck.chapter + '" class="cs-jump">第 ' + ck.chapter + ' 章</a></td></tr>';
+    }).join('');
+
+    var ch8 = '<section class="cs-chapter" id="cs-ch8">' +
+      '<h2 class="cs-ch-title"><span class="cs-ch-num">8</span> 整机损耗总账闭合、效率与 8 项物理守恒审计</h2>' +
+      eqRow('P<sub>loss,tot</sub>',
+        'P<sub>QH</sub> + P<sub>QL</sub> + P<sub>core</sub> + P<sub>cu</sub> + P<sub>sh</sub> + P<sub>cap</sub> + P<sub>line+bus</sub>',
+        fmt(los.qhTot, 2) + ' + ' + fmt(los.qlTot, 2) + ' + ' + fmt(los.coreTot, 2) + ' + ' + fmt(los.copperTot, 2) + ' + ' + fmt(los.pShuntTot, 2) + ' + ' + fmt(los.capTot, 2) + ' + ' + fmt((los.pLineTot || 0) + los.pBusTot, 2) + ' W',
+        fmt(los.totalLoss, 2) + ' W',
+        { branch: br, deltaKey: 'totalLoss', val: los.totalLoss, unit: 'W', dec: 2, lowerIsBetter: true }) +
+      eqRow('η',
+        frac('P<sub>out</sub>', 'P<sub>out</sub> + P<sub>loss,tot</sub>'),
+        frac(fmt(cyc.pOut, 1) + ' W', fmt(cyc.pOut, 1) + ' W + ' + fmt(los.totalLoss, 2) + ' W'),
+        fmt(los.efficiency, 2) + '%',
+        { branch: br, deltaKey: 'efficiency', val: los.efficiency, unit: '%', dec: 2, lowerIsBetter: false, note: los.thermal ? ('电-热稳态闭环温度：T<sub>j,H</sub>=' + fmt(los.thermal.tjH, 1) + '°C · T<sub>j,L</sub>=' + fmt(los.thermal.tjL, 1) + '°C · T<sub>L</sub>=' + fmt(los.thermal.tInd, 1) + '°C（环境 ' + fmt(p.tAmb || 40, 0) + '°C）') : ('手动温度设定：T<sub>j,H</sub>=' + fmt(cyc.temps.tjH, 0) + '°C · T<sub>j,L</sub>=' + fmt(cyc.temps.tjL, 0) + '°C · T<sub>L</sub>=' + fmt(cyc.temps.tInd, 0) + '°C') }) +
+      '<div class="cs-tbl-wrap"><table class="cs-tbl"><thead><tr><th>子系统损耗项</th><th>整机损耗 (W)</th><th>整机占比</th></tr></thead><tbody>' +
+      ledgerRows +
+      '<tr class="cs-row-total"><td><strong>整机总损耗 / 效率 (Pin = ' + fmt(los.pIn, 1) + ' W)</strong></td><td><strong>' + fmt(los.totalLoss, 2) + ' W (' + fmt(los.efficiency, 2) + '%)</strong> ' + deltaBadge('totalLoss', los.totalLoss, 'W', 2, true, br) + '</td><td><strong>100.0%</strong></td></tr>' +
+      '</tbody></table></div>' +
+      '<h3 class="cs-sub-head">★ 8 项物理守恒与量纲防呆独立审计明细</h3>' +
+      '<div class="cs-tbl-wrap"><table class="cs-tbl"><thead><tr><th>审计项目</th><th>物理不变量 / 校验判据</th><th>实测数值与残差</th><th>判定</th><th>定位</th></tr></thead><tbody>' +
+      auditRows + '</tbody></table></div></section>';
+
+    return auditBanner + ch1 + ch2 + ch3 + ch4 + ch5 + ch6 + ch7 + ch8;
+  }
+
   // ==================== Rendering to In-Page Modal & Dual-Screen Popup ====================
+
+  var TOC_ITEMS = {
+    dab: [
+      '1. 设计输入与量纲自检',
+      '2. 谐振槽与调制工作点',
+      '3. 电流波形分段解析',
+      '4. 12 管 ZVS 与单管损耗',
+      '5. 磁通、Bmax 与铁损',
+      '6. Dowell 铜损与谐波',
+      '7. 电容 ESR 与 LC 滤波',
+      '8. 全周期汇总与审计'
+    ],
+    buckboost: [
+      '1. 设计输入与量纲自检',
+      '2. 线阻压降与交错抵消',
+      '3. 电感分段与多相叠加',
+      '4. QH/QL 死区与损耗',
+      '5. 电感偏置磁密与铁损',
+      '6. Dowell 铜损与谐波',
+      '7. 采样、电容与线阻',
+      '8. 总账效率与守恒审计'
+    ]
+  };
+
+  function getActiveData() {
+    if (state.activeSheet === 'buckboost') {
+      if (state.bbProvider) return state.bbProvider();
+      if (DABCyclo.BBApp && DABCyclo.BBApp.getLiveSnapshot) return DABCyclo.BBApp.getLiveSnapshot();
+      return null;
+    }
+    return state.provider ? state.provider() : null;
+  }
 
   function bindInteractiveButtons(doc) {
     if (!doc) return;
@@ -975,6 +1544,13 @@
     for (var i = 0; i < swBtns.length; i++) {
       swBtns[i].addEventListener('click', function () {
         state.selectedSw = this.getAttribute('data-cs-sw');
+        renderAllOpen();
+      });
+    }
+    var bbSwBtns = doc.querySelectorAll('[data-cs-bbsw]');
+    for (var bi = 0; bi < bbSwBtns.length; bi++) {
+      bbSwBtns[bi].addEventListener('click', function () {
+        state.selectedBbSw = this.getAttribute('data-cs-bbsw');
         renderAllOpen();
       });
     }
@@ -989,22 +1565,47 @@
 
   function syncToolbarInDoc(doc, data) {
     if (!doc) return;
+    var isBb = state.activeSheet === 'buckboost';
     var root = doc.getElementById('cs-shell');
     if (root) root.setAttribute('data-cs-theme', state.paperTheme);
+
+    var brBtns = doc.querySelectorAll('[data-cs-branch]');
+    for (var i = 0; i < brBtns.length; i++) {
+      brBtns[i].classList.toggle('active', brBtns[i].getAttribute('data-cs-branch') === state.activeSheet);
+    }
+
+    var toc = doc.getElementById('cs-toc-nav');
+    if (toc) {
+      var list = TOC_ITEMS[isBb ? 'buckboost' : 'dab'];
+      var links = toc.querySelectorAll('a');
+      for (var ti = 0; ti < links.length && ti < list.length; ti++) {
+        links[ti].textContent = list[ti];
+      }
+    }
+
+    var thWrap = doc.getElementById('cs-theta-wrap');
+    if (thWrap) thWrap.style.display = isBb ? 'none' : 'inline-flex';
     var thInp = doc.getElementById('cs-theta-inp');
-    if (thInp && data && data.cycle && data.cycle.mod) {
+    if (!isBb && thInp && data && data.cycle && data.cycle.mod) {
       thInp.value = (typeof data.cycle.mod.thetaDeg === 'number' ? data.cycle.mod.thetaDeg : 90).toFixed(1);
     }
+
+    var curBase = getActiveBaseline();
     var btnBase = doc.getElementById('cs-btn-baseline');
     var btnClr = doc.getElementById('cs-btn-clear-base');
-    if (btnBase) btnBase.textContent = state.baseline ? '📌 更新基准 A' : '📌 锁定为基准 A';
-    if (btnClr) btnClr.style.display = state.baseline ? 'inline-flex' : 'none';
+    if (btnBase) btnBase.textContent = curBase ? '📌 更新基准 A' : '📌 锁定为基准 A';
+    if (btnClr) btnClr.style.display = curBase ? 'inline-flex' : 'none';
     var btnTheme = doc.getElementById('cs-btn-paper-theme');
-    if (btnTheme) btnTheme.textContent = state.paperTheme === 'paper' ? '🌙 暗色纸面' : '📄 白纸网格';
+    if (btnTheme) btnTheme.textContent = state.paperTheme === 'paper' ? '🌙 暗色纸面' : '🌿 护眼暖纸';
     var meta = doc.getElementById('cs-header-meta');
-    if (meta && data && data.params && data.cycle) {
+    if (meta && data && data.params) {
       var p = data.params;
-      meta.textContent = 'Vdc=' + fmt(p.vdc, 0) + 'V · Vac=' + fmt(p.vacRms, 0) + 'V · P=' + fmt(p.pOut, 0) + 'W · fs=' + fmt(data.cycle.fsUsed / 1e3, 1) + 'kHz · θg=' + fmt(data.cycle.mod.thetaDeg || 90, 1) + '°';
+      if (isBb && data.sol && data.sol.cycle) {
+        var bc = data.sol.cycle;
+        meta.textContent = (bc.isBoost ? 'Boost' : 'Buck') + ' ' + bc.nActive + '/' + bc.nPhasesTotal + '相 · ' + fmt(bc.vL, 0) + 'V↔' + fmt(bc.vH, 0) + 'V · ' + fmt(bc.pOut, 0) + 'W · fs=' + fmt(bc.fs / 1e3, 1) + 'kHz';
+      } else if (!isBb && data.cycle) {
+        meta.textContent = 'Vdc=' + fmt(p.vdc, 0) + 'V · Vac=' + fmt(p.vacRms, 0) + 'V · P=' + fmt(p.pOut, 0) + 'W · fs=' + fmt(data.cycle.fsUsed / 1e3, 1) + 'kHz · θg=' + fmt(data.cycle.mod.thetaDeg || 90, 1) + '°';
+      }
     }
   }
 
@@ -1015,16 +1616,15 @@
     var scroller = doc.getElementById('cs-scroll-area');
     var prevScroll = scroller ? scroller.scrollTop : 0;
     syncToolbarInDoc(doc, data);
-    bodyEl.innerHTML = buildSheetHtml(data);
+    bodyEl.innerHTML = state.activeSheet === 'buckboost' ? buildBbSheetHtml(data) : buildSheetHtml(data);
     bindInteractiveButtons(doc);
     if (scroller) scroller.scrollTop = prevScroll;
   }
 
   function renderAllOpen() {
-    if (!state.provider) return;
     var popOpen = state.popupWin && !state.popupWin.closed;
     if (!state.isModalOpen && !popOpen) return;
-    var data = state.provider();
+    var data = getActiveData();
     if (!data) return;
     if (state.isModalOpen) renderIntoDoc(document, data);
     if (popOpen) {
@@ -1042,6 +1642,13 @@
       var el = doc.getElementById(id);
       if (el) el.addEventListener('click', fn);
     };
+    var brBtns = doc.querySelectorAll('[data-cs-branch]');
+    for (var bi = 0; bi < brBtns.length; bi++) {
+      brBtns[bi].addEventListener('click', function () {
+        state.activeSheet = this.getAttribute('data-cs-branch') === 'buckboost' ? 'buckboost' : 'dab';
+        renderAllOpen();
+      });
+    }
     bind('cs-btn-close', function () {
       if (isPopup && state.popupWin) state.popupWin.close();
       else closeModal();
@@ -1092,10 +1699,14 @@
       '<div class="cs-topbar">' +
         '<div class="cs-topbar-left">' +
           '<span class="cs-logo">📐 工程计算书</span>' +
+          '<div class="cs-branch-switch">' +
+            '<button type="button" class="cs-br-btn' + (state.activeSheet === 'dab' ? ' active' : '') + '" data-cs-branch="dab">DAB 周波</button>' +
+            '<button type="button" class="cs-br-btn' + (state.activeSheet === 'buckboost' ? ' active' : '') + '" data-cs-branch="buckboost">Buck/Boost</button>' +
+          '</div>' +
           '<span class="cs-meta" id="cs-header-meta">实时 Mathcad 白盒推导视图</span>' +
         '</div>' +
         '<div class="cs-topbar-right">' +
-          '<div class="cs-theta-ctrl" title="切换单周期详细推导的电网相角 θg">' +
+          '<div class="cs-theta-ctrl" id="cs-theta-wrap" title="切换单周期详细推导的电网相角 θg">' +
             '<button type="button" class="cs-tbtn" id="cs-btn-theta-prev">◀</button>' +
             '<span>θg</span><input type="number" id="cs-theta-inp" class="cs-theta-inp" min="0" max="360" step="5" value="90"><span>°</span>' +
             '<button type="button" class="cs-tbtn" id="cs-btn-theta-next">▶</button>' +
@@ -1109,7 +1720,7 @@
         '</div>' +
       '</div>' +
       '<div class="cs-main-layout">' +
-        '<nav class="cs-toc">' +
+        '<nav class="cs-toc" id="cs-toc-nav">' +
           '<div class="cs-toc-title">计算书章节目录</div>' +
           '<a href="#cs-ch1">1. 设计输入与量纲自检</a>' +
           '<a href="#cs-ch2">2. 谐振槽与调制工作点</a>' +
@@ -1146,7 +1757,14 @@
     return css;
   }
 
-  function openModal() {
+  function openModal(branchOverride) {
+    if (branchOverride === 'buckboost' || branchOverride === 'dab') {
+      state.activeSheet = branchOverride;
+    } else if (DABCyclo.activeBranch === 'buckboost') {
+      state.activeSheet = 'buckboost';
+    } else {
+      state.activeSheet = 'dab';
+    }
     var bd = document.getElementById('calc-sheet-modal');
     if (!bd) return;
     if (!bd.querySelector('#cs-shell')) {
@@ -1179,7 +1797,7 @@
     pop.document.open();
     pop.document.write(
       '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8">' +
-      '<title>DAB 周波变换器 · 工程计算书 (Mathcad 实时联动视图)</title>' +
+      '<title>电力电子工程计算书 (DAB / Buck-Boost Mathcad 实时联动)</title>' +
       '<style>html,body{margin:0;padding:0;height:100%;overflow:hidden;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;}' +
       cssText + '</style></head><body>' +
       buildShellInnerHtml(true) +
@@ -1195,27 +1813,42 @@
   }
 
   function lockBaseline() {
-    if (!state.provider) return;
-    var data = state.provider();
-    if (!data || !data.params || !data.cycle) return;
-    var p = data.params;
-    state.baseline = {
-      label: 'fs=' + fmt(data.cycle.fsUsed / 1e3, 0) + 'kHz, Lr=' + fmt(p.lr * 1e6, 0) + 'µH, θ=' + fmt(data.cycle.mod.thetaDeg || 90, 0) + '°',
-      capturedAt: new Date().toLocaleTimeString(),
-      metrics: extractBaselineMetrics(data)
-    };
+    var data = getActiveData();
+    if (!data || !data.params) return;
+    var br = state.activeSheet;
+    if (br === 'buckboost') {
+      if (!data.sol || !data.sol.cycle) return;
+      var bc = data.sol.cycle;
+      state.baselines.buckboost = {
+        label: (bc.isBoost ? 'Boost' : 'Buck') + ' ' + bc.nActive + '相, fs=' + fmt(bc.fs / 1e3, 0) + 'kHz, L=' + fmt(bc.L * 1e6, 1) + 'µH',
+        capturedAt: new Date().toLocaleTimeString(),
+        metrics: extractBbBaselineMetrics(data)
+      };
+    } else {
+      if (!data.cycle) return;
+      var p = data.params;
+      state.baselines.dab = {
+        label: 'fs=' + fmt(data.cycle.fsUsed / 1e3, 0) + 'kHz, Lr=' + fmt(p.lr * 1e6, 0) + 'µH, θ=' + fmt(data.cycle.mod.thetaDeg || 90, 0) + '°',
+        capturedAt: new Date().toLocaleTimeString(),
+        metrics: extractBaselineMetrics(data)
+      };
+    }
     renderAllOpen();
     if (DABCyclo.showToast) DABCyclo.showToast('已锁定当前工况为基准 A，调整主界面参数即可查看 Δ 变化');
   }
 
   function clearBaseline() {
-    state.baseline = null;
+    state.baselines[state.activeSheet] = null;
     renderAllOpen();
   }
 
-  function notifyUpdate() {
+  function notifyUpdate(sourceBranch) {
     var popOpen = state.popupWin && !state.popupWin.closed;
     if (!state.isModalOpen && !popOpen) return;
+    if (sourceBranch && (sourceBranch === 'dab' || sourceBranch === 'buckboost') && sourceBranch !== state.activeSheet) {
+      // If user switches main branch while popup is open, auto-follow on explicit branch switch or ignore background recomputes
+      return;
+    }
     if (state.rafPending) return;
     state.rafPending = true;
     var raf = global.requestAnimationFrame || function (cb) { return setTimeout(cb, 16); };
@@ -1225,15 +1858,23 @@
     });
   }
 
+  function syncBranchFollow(branch) {
+    if (branch === 'dab' || branch === 'buckboost') {
+      state.activeSheet = branch;
+      notifyUpdate();
+    }
+  }
+
   function init(providerFn) {
     state.provider = providerFn;
     var btnOpen = document.getElementById('btn-calc-sheet');
     if (btnOpen) {
       btnOpen.addEventListener('click', function () {
-        if (DABCyclo.activeBranch && DABCyclo.activeBranch !== 'dab') {
-          if (DABCyclo.showToast) DABCyclo.showToast('当前工程计算书针对 DAB 周波变换器，已打开 DAB 计算书');
+        var target = DABCyclo.activeBranch === 'buckboost' ? 'buckboost' : 'dab';
+        if (DABCyclo.activeBranch && DABCyclo.activeBranch !== 'dab' && DABCyclo.activeBranch !== 'buckboost') {
+          if (DABCyclo.showToast) DABCyclo.showToast('工程计算书支持 DAB 与 Buck/Boost，可在顶部切换');
         }
-        openModal();
+        openModal(target);
       });
     }
     var bd = document.getElementById('calc-sheet-modal');
@@ -1247,17 +1888,27 @@
     });
   }
 
+  function registerBBProvider(fn) {
+    state.bbProvider = fn;
+  }
+
   DABCyclo.CalcSheet = {
     init: init,
+    registerBBProvider: registerBBProvider,
     openModal: openModal,
     closeModal: closeModal,
     openPopup: openPopup,
     lockBaseline: lockBaseline,
     clearBaseline: clearBaseline,
     notifyUpdate: notifyUpdate,
+    syncBranchFollow: syncBranchFollow,
     buildSheetHtml: buildSheetHtml,
+    buildBbSheetHtml: buildBbSheetHtml,
     extractBaselineMetrics: extractBaselineMetrics,
+    extractBbBaselineMetrics: extractBbBaselineMetrics,
+    setActiveSheet: function (br) { state.activeSheet = br === 'buckboost' ? 'buckboost' : 'dab'; },
     setSelectedSw: function (sw) { state.selectedSw = sw; },
+    setSelectedBbSw: function (sw) { state.selectedBbSw = sw === 'QL' ? 'QL' : 'QH'; },
     setSelectedWinding: function (w) { state.selectedWinding = w; }
   };
 })(window);

@@ -92,6 +92,9 @@
     var isBB = mode === 'buckboost';
     var isSys = mode === 'cascade';
     var isMag = mode === 'magnetics';
+    if (DABCyclo.CalcSheet && DABCyclo.CalcSheet.syncBranchFollow) {
+      DABCyclo.CalcSheet.syncBranchFollow(mode);
+    }
     DABCyclo.activeBranch = mode;
 
     if ($('branch-btn-dab')) $('branch-btn-dab').classList.toggle('active', isDab);
@@ -602,9 +605,17 @@
   function recomputeAll() {
     if (!state.params) return;
     state.sol = BBPhysics.solveOperatingPoint(state.params);
+    if (DABCyclo.CalcSheet && DABCyclo.CalcSheet.registerBBProvider) {
+      DABCyclo.CalcSheet.registerBBProvider(function () {
+        return { params: state.params, sol: state.sol };
+      });
+    }
     if (DABCyclo.activeBranch === 'buckboost') {
       renderAll();
       updateHeaderStatusPill();
+    }
+    if (DABCyclo.CalcSheet && DABCyclo.CalcSheet.notifyUpdate) {
+      DABCyclo.CalcSheet.notifyUpdate('buckboost');
     }
   }
 
@@ -1730,6 +1741,11 @@
     syncInputsFromParams();
     wireEvents();
     state.sol = BBPhysics.solveOperatingPoint(state.params);
+    if (DABCyclo.CalcSheet && DABCyclo.CalcSheet.registerBBProvider) {
+      DABCyclo.CalcSheet.registerBBProvider(function () {
+        return { params: state.params, sol: state.sol };
+      });
+    }
 
     if (DABCyclo.activeBranch === 'buckboost') {
       switchBranch('buckboost');

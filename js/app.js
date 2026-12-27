@@ -1083,7 +1083,7 @@
     }
     syncTrConfigUI();
     if (DABCyclo.CalcSheet && DABCyclo.CalcSheet.notifyUpdate) {
-      DABCyclo.CalcSheet.notifyUpdate();
+      DABCyclo.CalcSheet.notifyUpdate('dab');
     }
   }
 

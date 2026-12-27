@@ -1611,6 +1611,190 @@
     return { dArr: dArr, kCancel: curves, capRmsRatio: capCurves };
   }
 
+  // On-demand Mathcad Calculation Sheet audit & instantaneous flux waveform for Bidirectional Interleaved Buck/Boost
+  function buildCalcSheetAudit(sol, params) {
+    if (!sol || !sol.cycle || !sol.losses || !params) return null;
+    var cyc = sol.cycle;
+    var los = sol.losses;
+    var N = cyc.tau.length;
+    var nAct = cyc.nActive;
+    var mag = params.mag || {};
+    var ae = Math.max(mag.ae || 201e-6, 1e-6);
+    var ve = Math.max(mag.ve || 20500e-9, 1e-8);
+    var le = Math.max(mag.le || 102e-3, 1e-3);
+    var turns = Math.max(mag.turns || 5, 1);
+
+    // 1. Instantaneous Phase-1 inductor flux density B(t) in mT
+    var bWaveMt = new Float64Array(N);
+    var sumVL = 0;
+    for (var j = 0; j < N; j++) {
+      bWaveMt[j] = ((cyc.L * cyc.iPh[0][j]) / (turns * ae)) * 1000;
+      sumVL += cyc.vLPh[0][j];
+    }
+    var avgVL = sumVL / N;
+    var closeErrI = Math.abs(cyc.iPh[0][N - 1] - cyc.iPh[0][0]);
+
+    // 2. Eight Independent Physical Conservation & Sanity Audit Checks
+    var checks = [];
+
+    // Check 1: Inductor volt-second balance & periodic closure
+    var vSecPct = (Math.abs(avgVL) / Math.max(cyc.vCapH, 1)) * 100;
+    var closePct = (closeErrI / Math.max(cyc.deltaILPh, 0.5)) * 100;
+    checks.push({
+      id: 'bb_volt_sec',
+      chapter: 3,
+      title: '1. 电感伏秒平衡与周期闭合',
+      formula: '⟨vL1⟩ ≈ 0 且 iL1(Ts) ≈ iL1(0)',
+      detail: 'v̄L1=' + avgVL.toFixed(3) + ' V (' + vSecPct.toFixed(2) + '% VCH) · 周期首尾差=' + closeErrI.toFixed(3) + ' A (' + closePct.toFixed(2) + '% ΔIL)',
+      status: (vSecPct < 1.5 && closePct < 3.0) ? 'PASS' : ((vSecPct < 4.0) ? 'WARN' : 'FAIL')
+    });
+
+    // Check 2: Interleaved multi-phase KCL current conservation
+    var errSumPh = 0, errNodeL = 0, errNodeH = 0;
+    for (j = 0; j < N; j++) {
+      var sPh = 0;
+      for (var ph = 0; ph < cyc.nPhasesTotal; ph++) sPh += cyc.iPh[ph][j];
+      var eS = Math.abs(sPh - cyc.iLTotArr[j]);
+      if (eS > errSumPh) errSumPh = eS;
+      var eL = Math.abs(cyc.iLTotArr[j] - (cyc.iPortLArr[j] + cyc.iClArr[j]));
+      if (eL > errNodeL) errNodeL = eL;
+      var eH = Math.abs(cyc.iHTotArr[j] - (-cyc.iPortHArr[j] + cyc.iChArr[j]));
+      if (eH > errNodeH) errNodeH = eH;
+    }
+    var maxKcl = Math.max(errSumPh, errNodeL, errNodeH);
+    checks.push({
+      id: 'bb_kcl',
+      chapter: 3,
+      title: '2. 多相交错 KCL 电流守恒',
+      formula: '∑iLk = iL,tot = IL,dc + iCL , iH,tot = −IH,dc + iCH',
+      detail: '最大逐点残差 = ' + maxKcl.toExponential(2) + ' A (相电流求和 / LV 电容节点 / HV 电容节点)',
+      status: maxKcl < 1e-6 ? 'PASS' : (maxKcl < 1e-2 ? 'WARN' : 'FAIL')
+    });
+
+    // Check 3: DC port power balance & terminal-to-cap IR drop consistency
+    var pLv = Math.abs(cyc.vL * cyc.iLTotDc);
+    var pHv = Math.abs(cyc.vH * cyc.iHTotDc);
+    var pErrPct = (Math.max(Math.abs(pLv - cyc.pOut), Math.abs(pHv - cyc.pOut)) / Math.max(cyc.pOut, 1)) * 100;
+    var dropErrL = Math.abs((cyc.vL - cyc.vCapL) - cyc.vDropLineL);
+    var dropErrH = Math.abs((cyc.vCapH - cyc.vH) - cyc.vDropLineH);
+    checks.push({
+      id: 'bb_dc_power',
+      chapter: 2,
+      title: '3. 直流端口功率与线阻压降闭合',
+      formula: '|VL·IL,dc| = |VH·IH,dc| = Pout 且 VCL=VL−IL·RL',
+      detail: 'PLV=' + pLv.toFixed(1) + 'W, PHV=' + pHv.toFixed(1) + 'W (偏差 ' + pErrPct.toFixed(3) + '%) · 线阻压降残差=' + Math.max(dropErrL, dropErrH).toExponential(1) + 'V',
+      status: (pErrPct < 0.1 && Math.max(dropErrL, dropErrH) < 0.05) ? 'PASS' : 'WARN'
+    });
+
+    // Check 4: Analytical vs simulated ripple ΔIL & interleaved K_cancel
+    var dEff = cyc.dutyEff;
+    var dIlAna = (cyc.vCapL * (1 - dEff)) / Math.max(cyc.fs * cyc.L, 1e-12);
+    var dIlErrPct = (Math.abs(cyc.deltaILPh - dIlAna) / Math.max(dIlAna, 0.1)) * 100;
+    var mIdx = Math.floor(nAct * dEff);
+    var kAna = ((nAct * dEff - mIdx) * (1 - (nAct * dEff - mIdx))) / Math.max(nAct * dEff * (1 - dEff), 1e-6);
+    var kDiff = Math.abs(cyc.kCancel - kAna);
+    checks.push({
+      id: 'bb_ripple',
+      chapter: 2,
+      title: '4. 纹波解析式与交错抵消校验',
+      formula: 'ΔIL,ph ≈ VCL(1−D)/(fs·L) · Kcancel(N,D)',
+      detail: 'ΔIL 仿真 ' + cyc.deltaILPh.toFixed(2) + 'A vs 解析 ' + dIlAna.toFixed(2) + 'A (差 ' + dIlErrPct.toFixed(1) + '%，含死区) · K_cancel ' + cyc.kCancel.toFixed(3) + ' vs ' + kAna.toFixed(3),
+      status: (dIlErrPct < 12 && kDiff < 0.12) ? 'PASS' : 'WARN'
+    });
+
+    // Check 5: Parseval harmonic energy conservation on inductor copper winding
+    var cu = los.copperPh;
+    var parsevalPct = 0;
+    if (cu && cu.allHarmonics) {
+      var eFreq = (cu.i0 || 0) * (cu.i0 || 0) + (cu.tailIrms || 0) * (cu.tailIrms || 0);
+      for (var hi = 0; hi < cu.allHarmonics.length; hi++) {
+        eFreq += cu.allHarmonics[hi].ihRms * cu.allHarmonics[hi].ihRms;
+      }
+      var eTime = cu.iRms * cu.iRms;
+      parsevalPct = eTime > 1e-6 ? (Math.abs(eFreq - eTime) / eTime) * 100 : 0;
+    }
+    checks.push({
+      id: 'bb_parseval',
+      chapter: 6,
+      title: '5. 帕塞瓦尔电感铜损谐波守恒',
+      formula: 'I0² + ∑Ih,rms² + Itail² = IL,ph,rms²',
+      detail: '频域/时域能量误差 = ' + parsevalPct.toFixed(3) + '% (I0=' + Math.abs(cu ? cu.i0 : 0).toFixed(2) + 'A, Irms=' + (cu ? cu.iRms : 0).toFixed(2) + 'A)',
+      status: parsevalPct < 0.5 ? 'PASS' : (parsevalPct < 2.0 ? 'WARN' : 'FAIL')
+    });
+
+    // Check 6: Core geometry dimensional sanity Ve / (Ae * Le)
+    var rhoV = ve / Math.max(ae * le, 1e-12);
+    var dimBad = rhoV < 0.35 || rhoV > 2.8;
+    var dimWarn = !dimBad && (rhoV < 0.65 || rhoV > 1.5);
+    checks.push({
+      id: 'bb_core_geo',
+      chapter: 1,
+      title: '6. 电感磁芯量纲防呆校验',
+      formula: 'Ve / (Ae · Le) ∈ [0.65, 1.50]',
+      detail: 'Ve=' + (ve * 1e9).toFixed(0) + 'mm³, Ae·Le=' + (ae * le * 1e9).toFixed(0) + 'mm³ ⇒ 比值 = ' + rhoV.toFixed(2) + (dimBad ? ' ⚠ 疑似单位错位!' : ''),
+      status: dimBad ? 'FAIL' : (dimWarn ? 'WARN' : 'PASS')
+    });
+
+    // Check 7: Total loss ledger & efficiency closure
+    var recLoss = los.qhTot + los.qlTot + los.coreTot + los.copperTot + los.pShuntTot + los.pCapL + los.pCapH + (los.pLineTot || 0) + los.pBusTot;
+    var errLed = Math.abs(recLoss - los.totalLoss);
+    var recEta = (cyc.pOut / Math.max(cyc.pOut + los.totalLoss, 1e-6)) * 100;
+    var errEta = Math.abs(recEta - los.efficiency);
+    checks.push({
+      id: 'bb_ledger',
+      chapter: 8,
+      title: '7. 整机损耗总账与效率闭合',
+      formula: '∑(各子项损耗) = Ploss,tot 且 η = Pout/(Pout+Ploss)',
+      detail: '总账残差 = ' + errLed.toExponential(2) + ' W · 效率闭合残差 = ' + errEta.toExponential(2) + '%',
+      status: (errLed < 0.02 && errEta < 0.01) ? 'PASS' : 'FAIL'
+    });
+
+    // Check 8: Physical stress & safety boundaries
+    var vdsMin = Math.min(cyc.effH.vdsMax, cyc.effL.vdsMax);
+    var vdsRatio = vdsMin / Math.max(cyc.vCapH, 1);
+    var bsatEff = los.corePh.bsatEff || los.corePh.bsat || 0.41;
+    var bUtilPct = (cyc.bPkTot / Math.max(bsatEff, 0.01)) * 100;
+    var tjMax = Math.max(cyc.temps.tjH, cyc.temps.tjL, cyc.temps.tInd);
+    var capMaxPct = Math.max(los.capLUtil, los.capHUtil) * 100;
+    var hasNan = !isFinite(los.totalLoss) || !isFinite(cyc.deltaILPh);
+    var issues = [];
+    if (hasNan) issues.push('存在 NaN/Inf 异常');
+    if (vdsRatio <= 1.0) issues.push('MOS 过压风险 (Vds=' + vdsMin + 'V ≤ VCH=' + cyc.vCapH.toFixed(1) + 'V)');
+    else if (vdsRatio < 1.25) issues.push('MOS 耐压裕量偏紧 (' + vdsRatio.toFixed(2) + '×)');
+    if (bUtilPct >= 100) issues.push('电感饱和超限 (' + bUtilPct.toFixed(0) + '%)');
+    else if (bUtilPct >= 85) issues.push('电感接近饱和 (' + bUtilPct.toFixed(0) + '%)');
+    if (capMaxPct > 100) issues.push('电解电容纹波电流超额 (' + capMaxPct.toFixed(0) + '%)');
+    if (tjMax > 150) issues.push('结温/电感温度超 150°C (' + tjMax.toFixed(0) + '°C)');
+    var c8Fail = hasNan || vdsRatio <= 1.0 || bUtilPct >= 100 || tjMax > 150;
+    var c8Warn = !c8Fail && issues.length > 0;
+    checks.push({
+      id: 'bb_safety',
+      chapter: 5,
+      title: '8. 安全边界与器件应力扫描',
+      formula: 'Vds>1.25VCH · Bpk<Bsat(T) · Icap≤100% · T≤150°C',
+      detail: issues.length ? issues.join('；') : ('全部安全 (耐压 ' + vdsRatio.toFixed(2) + '×, Bpk ' + bUtilPct.toFixed(1) + '%, 电容 ' + capMaxPct.toFixed(0) + '%, Tmax ' + tjMax.toFixed(0) + '°C)'),
+      status: c8Fail ? 'FAIL' : (c8Warn ? 'WARN' : 'PASS')
+    });
+
+    var passCnt = 0, warnCnt = 0, failCnt = 0;
+    for (var k = 0; k < checks.length; k++) {
+      if (checks[k].status === 'PASS') passCnt++;
+      else if (checks[k].status === 'WARN') warnCnt++;
+      else failCnt++;
+    }
+
+    return {
+      bWaveMt: bWaveMt,
+      avgVL: avgVL,
+      closeErrI: closeErrI,
+      dIlAna: dIlAna,
+      kAna: kAna,
+      rhoV: rhoV,
+      checks: checks,
+      summary: { total: checks.length, pass: passCnt, warn: warnCnt, fail: failCnt }
+    };
+  }
+
   DABCyclo.BBPhysics = {
     STATE_CODES: STATE_CODES,
     evaluateHalfBridgeZvs: evaluateHalfBridgeZvs,
@@ -1622,6 +1806,7 @@
     computeLoadEfficiencyCurves: computeLoadEfficiencyCurves,
     runParameterSweep: runParameterSweep,
     computeSelectionMatrix: computeSelectionMatrix,
-    computeRippleCancellationCurves: computeRippleCancellationCurves
+    computeRippleCancellationCurves: computeRippleCancellationCurves,
+    buildCalcSheetAudit: buildCalcSheetAudit
   };
 })(window);
