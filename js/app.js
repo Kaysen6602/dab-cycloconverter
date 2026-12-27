@@ -1082,6 +1082,9 @@
       });
     }
     syncTrConfigUI();
+    if (DABCyclo.CalcSheet && DABCyclo.CalcSheet.notifyUpdate) {
+      DABCyclo.CalcSheet.notifyUpdate();
+    }
   }
 
   function renderThermalLiveGrid() {
@@ -3517,6 +3520,33 @@
     applyTopoHeight(state.topoHeight, false);
     syncInputsFromParams();
     wireEvents();
+    if (DABCyclo.CalcSheet && DABCyclo.CalcSheet.init) {
+      DABCyclo.CalcSheet.init(function () {
+        return {
+          params: state.params,
+          cycle: state.cycle,
+          instLoss: state.instLoss,
+          lineResult: state.lineResult,
+          setTheta: function (deg) {
+            state.params.useFrozenPoint = false;
+            var d = ((deg % 360) + 360) % 360;
+            state.params.thetaDeg = d;
+            if ($('num-theta')) $('num-theta').value = d.toFixed(1);
+            if ($('rng-theta')) $('rng-theta').value = d.toFixed(1);
+            recomputeAngleOnly();
+          },
+          stepTheta: function (deltaDeg) {
+            state.params.useFrozenPoint = false;
+            var cur = typeof state.params.thetaDeg === 'number' ? state.params.thetaDeg : 90;
+            var next = (((cur + deltaDeg) % 360) + 360) % 360;
+            state.params.thetaDeg = next;
+            if ($('num-theta')) $('num-theta').value = next.toFixed(1);
+            if ($('rng-theta')) $('rng-theta').value = next.toFixed(1);
+            recomputeAngleOnly();
+          }
+        };
+      });
+    }
     recomputeAll();
     renderAnaTab();
   }

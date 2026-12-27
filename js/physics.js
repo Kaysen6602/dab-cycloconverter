@@ -4829,10 +4829,347 @@
     };
   }
 
+  // On-demand Mathcad Calculation Sheet audit, 2x2 RLC matrix, modal segments & instantaneous leg flux waveforms
+  function buildCalcSheetAudit(cycle, instLoss, lineResult, params) {
+    if (!cycle || !instLoss || !params) return null;
+    var N = cycle.N;
+    var dt = cycle.dt;
+    var Ts = cycle.Ts;
+    var fs = cycle.fsUsed || params.fs;
+    var n = Math.max(params.n || 1, 0.05);
+    var tc = cycle.tank || getTankConstants(params, fs);
+    var mag = params.mag || {};
+    var isIpos = !!cycle.isIpos || params.trConfig === 'ipos';
+
+    // 1. Exact 2x2 periodic steady-state RLC matrix (I - Phi) * x0 = b on actual switching-cycle excitation u(t)
+    var segs = new Array(N);
+    for (var j = 0; j < N; j++) {
+      segs[j] = { dt: dt, u: cycle.vab[j] / n - cycle.vcd[j] };
+    }
+    function runPassM(i0, v0, useU) {
+      var ii = i0, vv = v0;
+      for (var k = 0; k < N; k++) {
+        var r = stepRLC(ii, vv, useU ? segs[k].u : 0, segs[k].dt, tc);
+        ii = r[0]; vv = r[1];
+      }
+      return [ii, vv];
+    }
+    var bVec = runPassM(0, 0, true);
+    var col1 = runPassM(1, 0, false);
+    var col2 = runPassM(0, 1, false);
+    var a11 = 1 - col1[0], a12 = -col2[0];
+    var a21 = -col1[1], a22 = 1 - col2[1];
+    var det = a11 * a22 - a12 * a21;
+    var xEnd = runPassM(cycle.ir[0], cycle.vcr[0], true);
+    var closeErrIr = Math.abs(xEnd[0] - cycle.ir[0]);
+    var closeErrVcr = Math.abs(xEnd[1] - cycle.vcr[0]);
+
+    var rlcMatrix = {
+      phi11: col1[0], phi12: col2[0],
+      phi21: col1[1], phi22: col2[1],
+      a11: a11, a12: a12, a21: a21, a22: a22,
+      b0: bVec[0], b1: bVec[1], det: det,
+      ir0: cycle.ir[0], vcr0: cycle.vcr[0],
+      irEnd: xEnd[0], vcrEnd: xEnd[1],
+      closeErrIr: closeErrIr, closeErrVcr: closeErrVcr
+    };
+
+    // 2. Piecewise modal segment breakdown (start/end time, voltages, currents, slopes)
+    var segments = [];
+    var modes = cycle.modes || [];
+    for (var mi = 0; mi < modes.length; mi++) {
+      var md = modes[mi];
+      var j0 = clamp(Math.floor(md.startTau * N), 0, N - 1);
+      var j1 = clamp(Math.round(md.endTau * N) - 1, 0, N - 1);
+      var jNext = (j1 + 1) % N;
+      var jMid = clamp(Math.floor(md.midTau * N), 0, N - 1);
+      var vabM = cycle.vab[jMid];
+      var vcdM = cycle.vcd[jMid];
+      var uM = vabM / n - vcdM;
+      segments.push({
+        id: md.id,
+        desc: md.desc,
+        isDeadTime: !!md.isDeadTime,
+        startTau: md.startTau,
+        endTau: md.endTau,
+        t0Us: md.startTau * Ts * 1e6,
+        t1Us: md.endTau * Ts * 1e6,
+        dtUs: md.durationFrac * Ts * 1e6,
+        vab: vabM,
+        vcd: vcdM,
+        u: uM,
+        ir0: cycle.ir[j0],
+        ir1: cycle.ir[jNext],
+        vcr0: cycle.vcr[j0],
+        vcr1: cycle.vcr[jNext],
+        ip0: cycle.ip[j0],
+        ip1: cycle.ip[jNext],
+        imp0: cycle.imp[j0],
+        imp1: cycle.imp[jNext],
+        diLmDt: vabM / Math.max(cycle.lmPri || params.lm || 600e-6, 1e-6),
+        activeDevices: md.activeDevices || []
+      });
+    }
+
+    // 3. Instantaneous per-leg flux density waveforms B(t) (mT) matching computeCycleLosses exactly
+    var npTr = Math.max(mag.np || 3, 1);
+    var aeTr = Math.max(mag.aeTr || 3.5e-4, 1e-8);
+    var npTr2 = Math.max(mag.np2 || 3, 1);
+    var aeTr2 = Math.max(mag.aeTr2 || 3.5e-4, 1e-8);
+    var nLr = Math.max(mag.nLr || 12, 1);
+    var aeLr = Math.max(mag.aeLr || 2.2e-4, 1e-8);
+    var useTrShared = isIpos && !!mag.trSharedCore;
+    var useLrTrShared = !!mag.lrTrSharedCore;
+
+    var vabAvg = 0;
+    for (j = 0; j < N; j++) vabAvg += cycle.vab[j];
+    vabAvg /= N;
+    var phi1Arr = new Float64Array(N);
+    var phi2Arr = new Float64Array(N);
+    var phiLrArr = new Float64Array(N);
+    var p1 = 0, p2 = 0, s1 = 0, s2 = 0;
+    for (j = 0; j < N; j++) {
+      var vNet = cycle.vab[j] - vabAvg;
+      p1 += (vNet / npTr) * dt;
+      p2 += (vNet / npTr2) * dt;
+      phi1Arr[j] = p1; phi2Arr[j] = p2;
+      s1 += p1; s2 += p2;
+      phiLrArr[j] = (params.lr * cycle.ir[j]) / nLr;
+    }
+    var m1 = s1 / N, m2 = s2 / N;
+    for (j = 0; j < N; j++) { phi1Arr[j] -= m1; phi2Arr[j] -= m2; }
+
+    var kA1 = clamp(typeof mag.trShareK1 === 'number' ? mag.trShareK1 : 0.50, 0, 1);
+    var kA2 = clamp(typeof mag.trShareK2 === 'number' ? mag.trShareK2 : 0.50, 0, 1);
+    var kALr = (useTrShared && useLrTrShared) ? clamp(typeof mag.trShareKLr === 'number' ? mag.trShareKLr : 0.20, 0, 1) : 0;
+    var kB1 = clamp(typeof mag.lrTrShareK1 === 'number' ? mag.lrTrShareK1 : 0.50, 0, 1);
+    var kBLr = clamp(typeof mag.lrTrShareKLr === 'number' ? mag.lrTrShareKLr : 0.75, 0, 1);
+    var polTr = mag.trSharePol === 'additive' ? 1 : -1;
+    var polLr = mag.lrTrSharePol === 'additive' ? 1 : -1;
+    var aeTrSh = Math.max(mag.trShareAe || 1.75e-4, 1e-8);
+    var aeLrTrSh = Math.max(mag.lrTrShareAe || 2.0e-4, 1e-8);
+
+    var fluxWaves = {
+      tr1Mt: new Float64Array(N),
+      tr2Mt: isIpos ? new Float64Array(N) : null,
+      lrMt: new Float64Array(N),
+      shAMt: useTrShared ? new Float64Array(N) : null,
+      shBMt: useLrTrShared ? new Float64Array(N) : null
+    };
+    for (j = 0; j < N; j++) {
+      fluxWaves.tr1Mt[j] = (phi1Arr[j] / aeTr) * 1000;
+      if (fluxWaves.tr2Mt) fluxWaves.tr2Mt[j] = (phi2Arr[j] / aeTr2) * 1000;
+      fluxWaves.lrMt[j] = (phiLrArr[j] / aeLr) * 1000;
+      if (fluxWaves.shAMt) fluxWaves.shAMt[j] = ((kA1 * phi1Arr[j] + polTr * kA2 * phi2Arr[j] + polLr * kALr * phiLrArr[j]) / aeTrSh) * 1000;
+      if (fluxWaves.shBMt) fluxWaves.shBMt[j] = ((kB1 * phi1Arr[j] + polLr * kBLr * phiLrArr[j]) / aeLrTrSh) * 1000;
+    }
+
+    // 4. Eight Independent Physical Conservation & Sanity Audit Checks
+    var checks = [];
+
+    // Check 1: Periodic steady-state closure
+    var irPkRef = Math.max(cycle.metrics.irPk || 1, 1);
+    var vcrPkRef = Math.max(cycle.metrics.vcrPk || 1, 1);
+    var c1Ok = (closeErrIr <= Math.max(0.005 * irPkRef, 0.05)) && (closeErrVcr <= Math.max(0.005 * vcrPkRef, 0.5));
+    checks.push({
+      id: 'periodic_closure',
+      chapter: 3,
+      title: '1. RLC 周期稳态闭合',
+      formula: '|ir(Ts)−ir(0)|, |vCr(Ts)−vCr(0)| → 0',
+      detail: 'Δir=' + closeErrIr.toExponential(2) + ' A, ΔvCr=' + closeErrVcr.toExponential(2) + ' V (det=' + det.toFixed(4) + ')',
+      status: c1Ok ? 'PASS' : 'FAIL'
+    });
+
+    // Check 2: Kirchhoff Current Law (KCL)
+    var errPriKcl = 0, errLegAKcl = 0, errLegCKcl = 0, errIposKcl = 0;
+    var bI = cycle.branchI || {};
+    for (j = 0; j < N; j++) {
+      var eP = Math.abs(cycle.ip[j] - (cycle.ir[j] / n + cycle.imp[j]));
+      if (eP > errPriKcl) errPriKcl = eP;
+      if (bI.S1 && bI.S2) {
+        var eA = Math.abs((bI.S1[j] - bI.S2[j]) - cycle.ip[j]);
+        if (eA > errLegAKcl) errLegAKcl = eA;
+      }
+      if (bI.Q1 && bI.Q2) {
+        var eC = Math.abs((bI.Q2[j] - bI.Q1[j]) - cycle.ir[j]);
+        if (eC > errLegCKcl) errLegCKcl = eC;
+      }
+      if (isIpos && cycle.itrp1 && cycle.itrp2) {
+        var eI = Math.abs((cycle.itrp1[j] + cycle.itrp2[j]) - cycle.itrp[j]);
+        if (eI > errIposKcl) errIposKcl = eI;
+      }
+    }
+    var maxKclErr = Math.max(errPriKcl, errLegAKcl, errLegCKcl, errIposKcl);
+    checks.push({
+      id: 'kcl',
+      chapter: 3,
+      title: '2. 基尔霍夫电流守恒 (KCL)',
+      formula: 'ip=ir/n+imp, iS1−iS2=ip, iQ2−iQ1=ir',
+      detail: '最大逐点残差 = ' + maxKclErr.toExponential(2) + ' A' + (isIpos ? ' (含 IPOS 原边并流)' : ''),
+      status: maxKclErr < 1e-6 ? 'PASS' : (maxKclErr < 1e-2 ? 'WARN' : 'FAIL')
+    });
+
+    // Check 3: Resonant Tank Power Conservation
+    var sumPTx = 0, sumPOut = 0, sumPDamp = 0, sumPPriPort = 0;
+    for (j = 0; j < N; j++) {
+      sumPTx += (cycle.vab[j] / n) * cycle.ir[j];
+      sumPOut += cycle.vcd[j] * cycle.ir[j];
+      sumPDamp += tc.rDamp * cycle.ir[j] * cycle.ir[j];
+      sumPPriPort += cycle.vab[j] * cycle.ip[j];
+    }
+    var pTx = sumPTx / N, pOutC = sumPOut / N, pDampC = sumPDamp / N, pPriPort = sumPPriPort / N;
+    var pBalErr = Math.abs(pTx - (pOutC + pDampC));
+    var pBalPct = (pBalErr / Math.max(Math.abs(pTx), 20)) * 100;
+    var pMagErr = Math.abs(pPriPort - pTx);
+    checks.push({
+      id: 'power_balance',
+      chapter: 3,
+      title: '3. 端口功率与槽内能量守恒',
+      formula: '⟨(vab/n)·ir⟩ = ⟨vcd·ir⟩ + ⟨Rdamp·ir²⟩',
+      detail: 'Ptx=' + pTx.toFixed(1) + 'W vs Pout+Pdamp=' + (pOutC + pDampC).toFixed(1) + 'W (偏差 ' + pBalPct.toFixed(2) + '%, 励磁净功 ' + pMagErr.toFixed(2) + 'W)',
+      status: pBalPct < 2.0 ? 'PASS' : (pBalPct < 5.0 ? 'WARN' : 'FAIL')
+    });
+
+    // Check 4: Volt-second & zero-DC balance
+    var irAvg = 0, impAvg = 0;
+    for (j = 0; j < N; j++) { irAvg += cycle.ir[j]; impAvg += cycle.imp[j]; }
+    irAvg /= N; impAvg /= N;
+    var vabDcPct = (Math.abs(vabAvg) / Math.max(params.vdc, 1)) * 100;
+    var irDcPct = (Math.abs(irAvg) / irPkRef) * 100;
+    checks.push({
+      id: 'volt_second',
+      chapter: 5,
+      title: '4. 伏秒平衡与零直流偏置',
+      formula: '⟨vab⟩ ≈ 0, ⟨ir⟩ ≈ 0, ⟨imp⟩ ≈ 0',
+      detail: 'v̄ab=' + vabAvg.toFixed(3) + 'V (' + vabDcPct.toFixed(2) + '%), īr=' + irAvg.toFixed(3) + 'A (' + irDcPct.toFixed(2) + '%), īmp=' + impAvg.toExponential(1) + 'A',
+      status: (vabDcPct < 1.5 && irDcPct < 1.5) ? 'PASS' : 'WARN'
+    });
+
+    // Check 5: Parseval harmonic energy conservation across all windings
+    var instMd = instLoss.magDetails || {};
+    var parsevalMaxPct = 0, parsevalWorst = '—';
+    var cuList = [
+      { nm: 'Tr原边', cu: instMd.trPriCu },
+      { nm: 'Tr副边', cu: instMd.trSecCu },
+      { nm: 'T2原边', cu: instMd.tr2PriCu },
+      { nm: 'T2副边', cu: instMd.tr2SecCu },
+      { nm: 'Lr绕组', cu: instMd.lrCu }
+    ];
+    for (var ci = 0; ci < cuList.length; ci++) {
+      var cu = cuList[ci].cu;
+      if (!cu || !cu.allHarmonics) continue;
+      var eFreq = (cu.i0 || 0) * (cu.i0 || 0) + (cu.tailIrms || 0) * (cu.tailIrms || 0);
+      for (var hi = 0; hi < cu.allHarmonics.length; hi++) {
+        eFreq += cu.allHarmonics[hi].ihRms * cu.allHarmonics[hi].ihRms;
+      }
+      var eTime = cu.iRms * cu.iRms;
+      var pctP = eTime > 1e-6 ? (Math.abs(eFreq - eTime) / eTime) * 100 : 0;
+      if (pctP > parsevalMaxPct) { parsevalMaxPct = pctP; parsevalWorst = cuList[ci].nm; }
+    }
+    checks.push({
+      id: 'parseval',
+      chapter: 6,
+      title: '5. 帕塞瓦尔谐波能量守恒',
+      formula: 'I0² + ∑Ih,rms² + Itail² = Irms²',
+      detail: '全部绕组最大频域/时域误差 = ' + parsevalMaxPct.toFixed(3) + '% (' + parsevalWorst + ')',
+      status: parsevalMaxPct < 0.5 ? 'PASS' : (parsevalMaxPct < 2.0 ? 'WARN' : 'FAIL')
+    });
+
+    // Check 6: Core volume conservation & dimensional sanity Ve / (Ae * Le)
+    var veSumInd = (instMd.trCore ? instMd.trCore.ve : 0) + (instMd.tr2Core ? instMd.tr2Core.ve : 0) + (instMd.lrCore ? instMd.lrCore.ve : 0);
+    var veSumSh = (instMd.trSharedCore ? instMd.trSharedCore.ve : 0) + (instMd.lrTrSharedCore ? instMd.lrTrSharedCore.ve : 0);
+    var veSumFull = (instMd.trCore ? instMd.trCore.veFull : 0) + (instMd.tr2Core ? instMd.tr2Core.veFull : 0) + (instMd.lrCore ? instMd.lrCore.veFull : 0);
+    var veConsErrPct = veSumFull > 1e-12 ? (Math.abs((veSumInd + veSumSh) - veSumFull) / veSumFull) * 100 : 0;
+    var rhoTr = (mag.veTr || 4.2e-5) / Math.max((mag.aeTr || 3.5e-4) * (mag.leTr || 0.12), 1e-12);
+    var rhoLr = (mag.veLr || 2.4e-5) / Math.max((mag.aeLr || 2.2e-4) * (mag.leLr || 0.109), 1e-12);
+    var rhoTr2 = isIpos ? ((mag.veTr2 || 4.2e-5) / Math.max((mag.aeTr2 || 3.5e-4) * (mag.leTr2 || 0.12), 1e-12)) : 1.0;
+    var rhoMin = Math.min(rhoTr, rhoLr, rhoTr2);
+    var rhoMax = Math.max(rhoTr, rhoLr, rhoTr2);
+    var dimBad = rhoMin < 0.35 || rhoMax > 2.8;
+    var dimWarn = !dimBad && (rhoMin < 0.65 || rhoMax > 1.5);
+    checks.push({
+      id: 'core_geometry',
+      chapter: 1,
+      title: '6. 磁芯体积守恒与量纲自检',
+      formula: '∑Ve,腿=∑Ve,总 且 Ve/(Ae·Le) ∈ [0.65, 1.50]',
+      detail: '体积守恒偏差 ' + veConsErrPct.toFixed(3) + '% · Ve/(Ae·Le): Tr=' + rhoTr.toFixed(2) + (isIpos ? ', T2=' + rhoTr2.toFixed(2) : '') + ', Lr=' + rhoLr.toFixed(2) + (dimBad ? ' ⚠ 疑似单位错位!' : ''),
+      status: (veConsErrPct > 0.5 || dimBad) ? 'FAIL' : (dimWarn ? 'WARN' : 'PASS')
+    });
+
+    // Check 7: Loss ledger closure (Instantaneous + 36-angle full line cycle)
+    function ledgerErr(ld) {
+      if (!ld) return 0;
+      var mosDevSum = 0;
+      for (var si = 0; si < ALL_SWITCH_NAMES.length; si++) {
+        mosDevSum += (ld.devices[ALL_SWITCH_NAMES[si]] ? ld.devices[ALL_SWITCH_NAMES[si]].total : 0);
+      }
+      var p = ld.passives;
+      var magSum = (p.tr1Core || 0) + (p.tr2Core || 0) + (p.trSharedCore || 0) + (p.lrTrSharedCore || 0) + (p.lrCore || 0) + (p.tr1Copper || 0) + (p.tr2Copper || 0) + (p.lrCopper || 0);
+      var totRec = mosDevSum + magSum + p.capTotal + (p.busPriLoss || 0) + p.filterTotal;
+      return Math.abs(totRec - ld.totalLoss);
+    }
+    var errInstLed = ledgerErr(instLoss);
+    var errLineLed = lineResult && lineResult.avgLoss ? ledgerErr(lineResult.avgLoss) : 0;
+    var maxLedErr = Math.max(errInstLed, errLineLed);
+    checks.push({
+      id: 'loss_ledger',
+      chapter: 8,
+      title: '7. 整机损耗总账闭合校验',
+      formula: '∑(12管) + ∑(铁+铜) + ∑(电容+母排) + ∑(滤波) = Ptot',
+      detail: '单周期残差 ' + errInstLed.toExponential(2) + ' W · 全工频36相角残差 ' + errLineLed.toExponential(2) + ' W',
+      status: maxLedErr < 0.02 ? 'PASS' : 'FAIL'
+    });
+
+    // Check 8: Physical safety & stress limits
+    var lineMd = (lineResult && lineResult.avgLoss && lineResult.avgLoss.magDetails) ? lineResult.avgLoss.magDetails : instMd;
+    var satSum = lineMd.magSatSummary || { anySat: false, anyWarn: false, warnings: [], worstUtilPct: 0 };
+    var vcrUtil = lineResult && lineResult.summary ? lineResult.summary.vcrUtilPct : (cycle.metrics.vcrUtilPct || 0);
+    var tjMax = Math.max(params.tjPri || params.tj || 100, params.tjSec || params.tj || 100);
+    var hasNan = !isFinite(instLoss.totalLoss) || (lineResult && !isFinite(lineResult.summary.avgLoss));
+    var limIssues = [];
+    if (hasNan) limIssues.push('存在 NaN/Inf 异常值');
+    if (satSum.anySat) limIssues.push('磁柱饱和超限 (' + satSum.worstUtilPct.toFixed(0) + '%)');
+    else if (satSum.anyWarn) limIssues.push('磁柱裕量偏紧 (' + satSum.worstUtilPct.toFixed(0) + '%)');
+    if (satSum.warnings && satSum.warnings.length) limIssues.push('分流系数之和>1');
+    if (vcrUtil > 100) limIssues.push('vCr峰值超耐压 (' + vcrUtil.toFixed(0) + '%)');
+    else if (vcrUtil > 85) limIssues.push('vCr接近耐压 (' + vcrUtil.toFixed(0) + '%)');
+    if (tjMax > 150) limIssues.push('MOS结温超150°C (' + tjMax.toFixed(0) + '°C)');
+    var c8Fail = hasNan || satSum.anySat || vcrUtil > 100 || tjMax > 150;
+    var c8Warn = !c8Fail && limIssues.length > 0;
+    checks.push({
+      id: 'safety_limits',
+      chapter: 5,
+      title: '8. 安全边界与物理越界扫描',
+      formula: '无 NaN · Bmax < Bsat(T) · vCr < Vrated · Tj ≤ 150°C',
+      detail: limIssues.length ? limIssues.join('；') : ('全部在安全区 (Bmax峰值 ' + (satSum.worstUtilPct || 0).toFixed(1) + '%, vCr ' + vcrUtil.toFixed(1) + '%, Tj ' + tjMax.toFixed(0) + '°C)'),
+      status: c8Fail ? 'FAIL' : (c8Warn ? 'WARN' : 'PASS')
+    });
+
+    var passCnt = 0, warnCnt = 0, failCnt = 0;
+    for (var ki = 0; ki < checks.length; ki++) {
+      if (checks[ki].status === 'PASS') passCnt++;
+      else if (checks[ki].status === 'WARN') warnCnt++;
+      else failCnt++;
+    }
+
+    return {
+      rlcMatrix: rlcMatrix,
+      segments: segments,
+      fluxWaves: fluxWaves,
+      checks: checks,
+      summary: { total: checks.length, pass: passCnt, warn: warnCnt, fail: failCnt }
+    };
+  }
+
   DABCyclo.Physics = {
     STATE_CODES: STATE_CODES,
     ALL_SWITCH_NAMES: ALL_SWITCH_NAMES,
     clamp: clamp,
+    getLegStarts: getLegStarts,
+    stepRLC: stepRLC,
+    solvePeriodicRLC: solvePeriodicRLC,
+    evalFilterLadderAtFreq: evalFilterLadderAtFreq,
+    buildCalcSheetAudit: buildCalcSheetAudit,
     getEffectiveDevice: getEffectiveDevice,
     buildNonlinearCossModel: buildNonlinearCossModel,
     classifyTpsMode: classifyTpsMode,
