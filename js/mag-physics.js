@@ -1091,6 +1091,344 @@
     };
   }
 
+  // ==================== Shared-Leg Magnetic Integration Physics Solver ====================
+  // Models 2-unit (Main + Lr OR T1 + T2) and 3-unit (T2 — Shared A — T1 — Shared B — Lr) shared-leg integrated cores:
+  //   - Exact time-domain flux superposition per leg Φ_leg(t) -> B_leg(t)
+  //   - Worst-case phase-envelope peak B_env (critical when phase shift φ varies across load/line angle)
+  //   - Non-overlapping volume conservation (Ve_ind + Ve_sh === Ve_total) & exact iGSE core loss per leg
+  function solveIntegratedCore(params, core, wave, magCkt, coreLoss, bsatInfo, tCoreC, lcScale) {
+    var ig = params && params.integrated;
+    if (!ig || !ig.enabled) return null;
+
+    var topo = ig.topo || 'tr_lr'; // 'tr_lr' | 'tr1_tr2' | 'tr1_tr2_lr'
+    var is3Unit = topo === 'tr1_tr2_lr';
+    var isDualTr = topo === 'tr1_tr2';
+    var N = wave.N;
+    var Ts = wave.Ts;
+    var dt = Ts / N;
+
+    var ae1 = Math.max(core.ae, 5) * 1e-6;         // m^2
+    var ve1Full = Math.max(core.ve, 100) * 1e-9;   // m^3
+    var k1 = Math.max(params.steinK || 24.5, 0.5);
+    var a1 = clamp(params.steinA || 1.42, 0.5, 3.0);
+    var b1 = clamp(params.steinB || 2.68, 1.0, 3.8);
+    var fTemp1 = coreLoss.fTemp || 1.0;
+    var bsat1 = Math.max((bsatInfo && bsatInfo.bsatEff) || magCkt.bsat || 0.41, 0.08);
+
+    // Auxiliary unit parameters (Lr in tr_lr / tr1_tr2_lr, or T2 in tr1_tr2)
+    var aeAux = Math.max(ig.auxAeMm2 || core.ae, 5) * 1e-6;
+    var veAuxFull = Math.max(ig.auxVeMm3 || core.ve, 100) * 1e-9;
+    var kAux = Math.max(ig.auxSteinK || k1, 0.5);
+    var aAux = clamp(ig.auxSteinA || a1, 0.5, 3.0);
+    var bAux = clamp(ig.auxSteinB || b1, 1.0, 3.8);
+    var bsatAuxRaw = Math.max(ig.auxBsat || params.bsat || 0.41, 0.08);
+    var bsatAux = bsatAuxRaw * (bsat1 / Math.max(params.bsat || 0.41, 0.08));
+
+    // Main unit instantaneous flux waveform Φ1(t) [Wb]
+    var phi1 = new Float64Array(N);
+    var phi1Pk = 0;
+    for (var j = 0; j < N; j++) {
+      phi1[j] = magCkt.B[j] * ae1;
+      var ap1 = Math.abs(phi1[j]);
+      if (ap1 > phi1Pk) phi1Pk = ap1;
+    }
+
+    // Auxiliary & T2 flux waveforms [Wb]
+    var phi2 = new Float64Array(N); // T2 flux (used in tr1_tr2 and tr1_tr2_lr)
+    var phiLr = new Float64Array(N); // Lr flux (used in tr_lr and tr1_tr2_lr)
+    var phi2Pk = 0, phiLrPk = 0;
+
+    function resampleArr(src, outArr) {
+      var M = src.length;
+      var pk = 0;
+      for (var i = 0; i < N; i++) {
+        var pos = (i / N) * M;
+        var i0 = Math.floor(pos) % M;
+        var i1 = (i0 + 1) % M;
+        var fr = pos - Math.floor(pos);
+        var val = src[i0] * (1 - fr) + src[i1] * fr;
+        outArr[i] = val;
+        if (Math.abs(val) > pk) pk = Math.abs(val);
+      }
+      return pk;
+    }
+
+    var impFlux = ig.importedAuxFlux;
+    if (impFlux && Array.isArray(impFlux.phiTr2) && impFlux.phiTr2.length >= 16) {
+      phi2Pk = resampleArr(impFlux.phiTr2, phi2);
+    } else {
+      for (j = 0; j < N; j++) { phi2[j] = phi1[j]; }
+      phi2Pk = phi1Pk;
+    }
+
+    if (impFlux && Array.isArray(impFlux.phiAux) && impFlux.phiAux.length >= 16) {
+      phiLrPk = resampleArr(impFlux.phiAux, phiLr);
+    } else {
+      var lAuxH = Math.max(ig.auxIndUh || 30, 0.1) * 1e-6;
+      var nAux = Math.max(Math.round(ig.auxTurns || 12), 1);
+      var iRmsA = Math.max(ig.auxIRms || 0, 0);
+      var iDcA = ig.auxIDc || 0;
+      var phaseRad = ((ig.auxPhaseDeg || 0) * Math.PI) / 180;
+      for (j = 0; j < N; j++) {
+        var iInst = iDcA + iRmsA * Math.SQRT2 * Math.sin(TWO_PI * (j / N) - phaseRad);
+        var fl = (lAuxH * iInst) / nAux;
+        phiLr[j] = fl;
+        if (Math.abs(fl) > phiLrPk) phiLrPk = Math.abs(fl);
+      }
+    }
+
+    // Shared-leg geometry & flux split ratios
+    var aeShA = Math.max(ig.shAAeMm2 || (core.ae * 0.55), 5) * 1e-6;
+    var veShAReq = Math.max(ig.shAVeMm3 || (core.ve * 0.35), 100) * 1e-9;
+    var polA = ig.shAPol === 'additive' ? 1 : -1;
+    var kA1 = clamp(typeof ig.kA1 === 'number' ? ig.kA1 : 0.50, 0, 1);
+    var kA2 = clamp(typeof ig.kA2 === 'number' ? ig.kA2 : 0.50, 0, 1);
+    var kALr = is3Unit ? clamp(typeof ig.kALr === 'number' ? ig.kALr : 0.20, 0, 1) : 0;
+
+    var aeShB = Math.max(ig.shBAeMm2 || (core.ae * 0.55), 5) * 1e-6;
+    var veShBReq = is3Unit ? (Math.max(ig.shBVeMm3 || (core.ve * 0.35), 100) * 1e-9) : 0;
+    var polB = ig.shBPol === 'additive' ? 1 : -1;
+    var kB1 = is3Unit ? clamp(typeof ig.kB1 === 'number' ? ig.kB1 : 0.50, 0, 1) : 0;
+    var kBLr = is3Unit ? clamp(typeof ig.kBLr === 'number' ? ig.kBLr : 0.75, 0, 1) : 0;
+    var lrHasOuter = !!ig.lrHasOuterLeg;
+
+    // Non-overlapping volume allocation (strict Ve conservation!)
+    var ve1Ind, ve2Ind = 0, veLrInd = 0, veShA = 0, veShB = 0, veSeparateTot = 0;
+    if (is3Unit) {
+      var ve2Full = ve1Full;
+      var shA1 = Math.min(0.5 * veShAReq, 0.85 * ve1Full);
+      var shA2 = Math.min(0.5 * veShAReq, 0.85 * ve2Full);
+      veShA = shA1 + shA2;
+      var ve1AfterA = Math.max(ve1Full - shA1, 0);
+      ve2Ind = Math.max(ve2Full - shA2, 0);
+      var shB1 = Math.min(0.5 * veShBReq, 0.85 * ve1AfterA);
+      var shBLr = Math.min(0.5 * veShBReq, 0.85 * veAuxFull);
+      veShB = shB1 + shBLr;
+      ve1Ind = Math.max(ve1AfterA - shB1, 0);
+      veLrInd = Math.max(veAuxFull - shBLr, 0);
+      veSeparateTot = ve1Full + ve2Full + veAuxFull;
+    } else if (isDualTr) {
+      var ve2F = veAuxFull;
+      var sh1 = Math.min(0.5 * veShAReq, 0.85 * ve1Full);
+      var sh2 = Math.min(0.5 * veShAReq, 0.85 * ve2F);
+      veShA = sh1 + sh2;
+      ve1Ind = Math.max(ve1Full - sh1, 0);
+      ve2Ind = Math.max(ve2F - sh2, 0);
+      veSeparateTot = ve1Full + ve2F;
+    } else {
+      // tr_lr: Main + Aux (Lr) sharing Leg A
+      var shM = Math.min(0.5 * veShAReq, 0.85 * ve1Full);
+      var shL = Math.min(0.5 * veShAReq, 0.85 * veAuxFull);
+      veShA = shM + shL;
+      ve1Ind = Math.max(ve1Full - shM, 0);
+      veLrInd = Math.max(veAuxFull - shL, 0);
+      veSeparateTot = ve1Full + veAuxFull;
+    }
+    var veIntegratedTot = ve1Ind + ve2Ind + veLrInd + veShA + veShB;
+    var volErrPct = (Math.abs(veIntegratedTot - veSeparateTot) / Math.max(veSeparateTot, 1e-12)) * 100;
+
+    // Exact iGSE evaluator for any leg flux waveform Φ(t)
+    var gammaCore = (lcScale && lcScale.active) ? lcScale.gammaCore : 1.0;
+    function evalFluxIgse(phiArr, aeM2, veM3, kS, aS, bS, fT, bsatT) {
+      var bWaveMt = new Float64Array(N);
+      var bMin = Infinity, bMax = -Infinity, bSum = 0;
+      for (var i = 0; i < N; i++) {
+        var bT = phiArr[i] / Math.max(aeM2, 1e-8);
+        bWaveMt[i] = bT * 1e3;
+        if (bT < bMin) bMin = bT;
+        if (bT > bMax) bMax = bT;
+        bSum += bT;
+      }
+      var deltaB = Math.max(bMax - bMin, 0);
+      var bPk = Math.max(Math.abs(bMin), Math.abs(bMax));
+      var bDc = bSum / N;
+      var pCore = 0;
+      if (deltaB > 1e-7 && veM3 > 1e-12) {
+        var ki = computeIgseKi(kS, aS, bS);
+        var integ = 0;
+        for (i = 0; i < N; i++) {
+          var iNext = (i + 1) % N;
+          var dBdt = Math.abs(((phiArr[iNext] - phiArr[i]) / Math.max(aeM2, 1e-8)) / dt);
+          integ += Math.pow(dBdt, aS) * dt;
+        }
+        var pv = ki * Math.pow(deltaB, bS - aS) * (integ / Ts);
+        var kBias = 1 + 0.72 * Math.pow(Math.abs(bDc) / Math.max(bsatT, 0.08), 1.85);
+        pCore = pv * veM3 * fT * kBias * gammaCore;
+      }
+      return {
+        bWaveMt: bWaveMt,
+        bMaxMt: bPk * 1e3,
+        deltaBMt: deltaB * 1e3,
+        pCoreW: pCore
+      };
+    }
+
+    function makeLegEntry(id, name, formula, phiArr, aeM2, veM3, envPhiPk, bsatLim, kS, aS, bS, fT, isShared) {
+      var r = evalFluxIgse(phiArr, aeM2, veM3, kS, aS, bS, fT, bsatLim);
+      var bEnvMt = Math.max(r.bMaxMt, (envPhiPk / Math.max(aeM2, 1e-8)) * 1e3);
+      var bsatMt = bsatLim * 1e3;
+      var utilPct = (r.bMaxMt / Math.max(bsatMt, 1)) * 100;
+      var envUtilPct = (bEnvMt / Math.max(bsatMt, 1)) * 100;
+      var st = (utilPct >= 100 || envUtilPct >= 102) ? 'SAT' : ((utilPct >= 85 || envUtilPct >= 88) ? 'WARN' : 'OK');
+      return {
+        id: id,
+        name: name,
+        formula: formula,
+        aeMm2: Number((aeM2 * 1e6).toFixed(1)),
+        veMm3: Math.round(veM3 * 1e9),
+        bWaveMt: r.bWaveMt,
+        bMaxMt: r.bMaxMt,
+        bEnvMt: bEnvMt,
+        deltaBMt: r.deltaBMt,
+        bsatMt: bsatMt,
+        utilPct: utilPct,
+        envUtilPct: envUtilPct,
+        status: st,
+        pCoreW: r.pCoreW,
+        isShared: !!isShared
+      };
+    }
+
+    var legs = [];
+    var splitWarnings = [];
+
+    // Independent center legs
+    var legMain = makeLegEntry('main_center', is3Unit ? 'T1 主变中柱' : (isDualTr ? 'T1 变压器中柱' : '主磁件中柱 (Main)'), 'Φ1', phi1, ae1, ve1Ind, phi1Pk, bsat1, k1, a1, b1, fTemp1, false);
+    legs.push(legMain);
+
+    var pSepMain = evalFluxIgse(phi1, ae1, ve1Full, k1, a1, b1, fTemp1, bsat1).pCoreW;
+    var pSepAux = 0;
+    var cancelAPct = 0, cancelBPct = 0;
+
+    if (is3Unit) {
+      if (kA1 + kB1 > 1.001) splitWarnings.push('T1 分流系数之和 (kA1+kB1=' + (kA1 + kB1).toFixed(2) + ') > 1.00，请核对双边柱磁通分配');
+      if (kALr + kBLr > 1.001) splitWarnings.push('Lr 分流系数之和 (kALr+kBLr=' + (kALr + kBLr).toFixed(2) + ') > 1.00，请核对 Lr 回流比例');
+
+      var legT2 = makeLegEntry('tr2_center', 'T2 副变中柱', 'Φ2', phi2, ae1, ve2Ind, phi2Pk, bsat1, k1, a1, b1, fTemp1, false);
+      var legLr = makeLegEntry('lr_center', 'Lr 电感中柱', 'ΦLr', phiLr, aeAux, veLrInd, phiLrPk, bsatAux, kAux, aAux, bAux, fTemp1, false);
+      legs.push(legT2, legLr);
+      pSepAux = evalFluxIgse(phi2, ae1, ve1Full, k1, a1, b1, fTemp1, bsat1).pCoreW +
+        evalFluxIgse(phiLr, aeAux, veAuxFull, kAux, aAux, bAux, fTemp1, bsatAux).pCoreW;
+
+      // Shared Leg A: kA1*Φ1 ± kA2*Φ2 ± kALr*ΦLr
+      var phiShA = new Float64Array(N);
+      var phi12Pk = 0;
+      for (j = 0; j < N; j++) {
+        var p12 = kA1 * phi1[j] + polA * kA2 * phi2[j];
+        if (Math.abs(p12) > phi12Pk) phi12Pk = Math.abs(p12);
+        phiShA[j] = p12 + polB * kALr * phiLr[j];
+      }
+      var envShA = phi12Pk + kALr * phiLrPk;
+      var shAForm = kA1.toFixed(2) + 'Φ1 ' + (polA > 0 ? '+' : '−') + ' ' + kA2.toFixed(2) + 'Φ2' + (kALr > 0 ? (' ' + (polB > 0 ? '+' : '−') + ' ' + kALr.toFixed(2) + 'ΦLr') : '');
+      var legShA = makeLegEntry('shared_a', '共用边柱 A (T1/T2)', shAForm, phiShA, aeShA, veShA, envShA, bsat1, k1, a1, b1, fTemp1, true);
+      var sumCompA = kA1 * phi1Pk + kA2 * phi2Pk + kALr * phiLrPk;
+      cancelAPct = sumCompA > 1e-12 ? clamp((1 - (legShA.bMaxMt * 1e-3 * aeShA) / sumCompA) * 100, 0, 100) : 0;
+
+      // Shared Leg B: kB1*Φ1 ± kBLr*ΦLr
+      var phiShB = new Float64Array(N);
+      for (j = 0; j < N; j++) {
+        phiShB[j] = kB1 * phi1[j] + polB * kBLr * phiLr[j];
+      }
+      var envShB = kB1 * phi1Pk + kBLr * phiLrPk;
+      var shBForm = kB1.toFixed(2) + 'Φ1 ' + (polB > 0 ? '+' : '−') + ' ' + kBLr.toFixed(2) + 'ΦLr';
+      var legShB = makeLegEntry('shared_b', '共用边柱 B (T1/Lr)', shBForm, phiShB, aeShB, veShB, envShB, Math.min(bsat1, bsatAux), k1, a1, b1, fTemp1, true);
+      var sumCompB = kB1 * phi1Pk + kBLr * phiLrPk;
+      cancelBPct = sumCompB > 1e-12 ? clamp((1 - (legShB.bMaxMt * 1e-3 * aeShB) / sumCompB) * 100, 0, 100) : 0;
+
+      legs.push(legShA, legShB);
+
+      // Outer leg(s): T2 outer leg (+ optional Lr outer leg)
+      var kT2Out = Math.max(1 - kA2, 0);
+      var kLrRem = Math.max(1 - kBLr - kALr, 0);
+      var phiT2Out = new Float64Array(N);
+      var kLrInT2Out = lrHasOuter ? 0 : kLrRem;
+      for (j = 0; j < N; j++) {
+        phiT2Out[j] = kT2Out * phi2[j] + polB * kLrInT2Out * phiLr[j];
+      }
+      var envT2Out = kT2Out * phi2Pk + kLrInT2Out * phiLrPk;
+      var aeOuterT2 = Math.max(0.5 * ae1, 1e-6);
+      legs.push(makeLegEntry('t2_outer', 'T2 远端外边柱', kT2Out.toFixed(2) + 'Φ2' + (kLrInT2Out > 0.005 ? (' ± ' + kLrInT2Out.toFixed(2) + 'ΦLr') : ''), phiT2Out, aeOuterT2, 0, envT2Out, bsat1, k1, a1, b1, fTemp1, false));
+      if (lrHasOuter && kLrRem > 0.005) {
+        var phiLrOut = new Float64Array(N);
+        for (j = 0; j < N; j++) phiLrOut[j] = kLrRem * phiLr[j];
+        legs.push(makeLegEntry('lr_outer', 'Lr 远端外边柱', kLrRem.toFixed(2) + 'ΦLr', phiLrOut, Math.max(0.5 * aeAux, 1e-6), 0, kLrRem * phiLrPk, bsatAux, kAux, aAux, bAux, fTemp1, false));
+      }
+    } else if (isDualTr) {
+      var legT2s = makeLegEntry('tr2_center', 'T2 变压器中柱', 'Φ2', phi2, aeAux, ve2Ind, phi2Pk, bsatAux, kAux, aAux, bAux, fTemp1, false);
+      legs.push(legT2s);
+      pSepAux = evalFluxIgse(phi2, aeAux, veAuxFull, kAux, aAux, bAux, fTemp1, bsatAux).pCoreW;
+
+      var phiShTr = new Float64Array(N);
+      for (j = 0; j < N; j++) phiShTr[j] = kA1 * phi1[j] + polA * kA2 * phi2[j];
+      var envShTr = Math.abs(kA1 * phi1Pk + polA * kA2 * phi2Pk);
+      var legShTr = makeLegEntry('shared_a', '共用边柱 (T1/T2)', kA1.toFixed(2) + 'Φ1 ' + (polA > 0 ? '+' : '−') + ' ' + kA2.toFixed(2) + 'Φ2', phiShTr, aeShA, veShA, envShTr, Math.min(bsat1, bsatAux), k1, a1, b1, fTemp1, true);
+      var sumC2 = kA1 * phi1Pk + kA2 * phi2Pk;
+      cancelAPct = sumC2 > 1e-12 ? clamp((1 - (legShTr.bMaxMt * 1e-3 * aeShA) / sumC2) * 100, 0, 100) : 0;
+      legs.push(legShTr);
+
+      var kOut1 = Math.max(1 - kA1, 0);
+      var phiOut1 = new Float64Array(N);
+      for (j = 0; j < N; j++) phiOut1[j] = kOut1 * phi1[j];
+      legs.push(makeLegEntry('main_outer', 'T1 远端外边柱', kOut1.toFixed(2) + 'Φ1', phiOut1, Math.max(0.5 * ae1, 1e-6), 0, kOut1 * phi1Pk, bsat1, k1, a1, b1, fTemp1, false));
+    } else {
+      // 2-unit: Main + Lr sharing Leg A
+      var legAux = makeLegEntry('lr_center', (ig.auxLabel || '辅助电感 Lr') + ' 中柱', 'Φ2 (Lr)', phiLr, aeAux, veLrInd, phiLrPk, bsatAux, kAux, aAux, bAux, fTemp1, false);
+      legs.push(legAux);
+      pSepAux = evalFluxIgse(phiLr, aeAux, veAuxFull, kAux, aAux, bAux, fTemp1, bsatAux).pCoreW;
+
+      var phiShM = new Float64Array(N);
+      for (j = 0; j < N; j++) phiShM[j] = kA1 * phi1[j] + polA * kA2 * phiLr[j];
+      var envShM = kA1 * phi1Pk + kA2 * phiLrPk;
+      var legShM = makeLegEntry('shared_a', '共用边柱 (Main/Lr)', kA1.toFixed(2) + 'Φ1 ' + (polA > 0 ? '+' : '−') + ' ' + kA2.toFixed(2) + 'Φ2', phiShM, aeShA, veShA, envShM, Math.min(bsat1, bsatAux), k1, a1, b1, fTemp1, true);
+      var sumCM = kA1 * phi1Pk + kA2 * phiLrPk;
+      cancelAPct = sumCM > 1e-12 ? clamp((1 - (legShM.bMaxMt * 1e-3 * aeShA) / sumCM) * 100, 0, 100) : 0;
+      legs.push(legShM);
+
+      var kMOut = Math.max(1 - kA1, 0);
+      var phiMOut = new Float64Array(N);
+      for (j = 0; j < N; j++) phiMOut[j] = kMOut * phi1[j];
+      legs.push(makeLegEntry('main_outer', '主磁件远端外柱', kMOut.toFixed(2) + 'Φ1', phiMOut, Math.max(0.5 * ae1, 1e-6), 0, kMOut * phi1Pk, bsat1, k1, a1, b1, fTemp1, false));
+    }
+
+    var pCoreSeparate = pSepMain + pSepAux;
+    var pCoreIntegrated = 0;
+    var worstLeg = legs[0];
+    var satCount = 0, warnCount = 0;
+    for (var li = 0; li < legs.length; li++) {
+      pCoreIntegrated += legs[li].pCoreW;
+      if (legs[li].utilPct > worstLeg.utilPct) worstLeg = legs[li];
+      if (legs[li].status === 'SAT') satCount++;
+      else if (legs[li].status === 'WARN') warnCount++;
+    }
+    var pCoreSavingW = pCoreSeparate - pCoreIntegrated;
+    var savingPct = pCoreSeparate > 1e-6 ? ((pCoreSavingW / pCoreSeparate) * 100) : 0;
+
+    return {
+      enabled: true,
+      topo: topo,
+      topoLabel: is3Unit ? '三单元 PQ 磁集成 (T2—柱A—T1—柱B—Lr)' : (isDualTr ? '双变压器磁集成 (T1—共用柱—T2)' : '主磁件 + 电感 Lr 共用边柱磁集成'),
+      polA: ig.shAPol || 'subtractive',
+      polB: ig.shBPol || 'subtractive',
+      lrHasOuterLeg: lrHasOuter,
+      legs: legs,
+      worstLeg: worstLeg,
+      satCount: satCount,
+      warnCount: warnCount,
+      cancelAPct: cancelAPct,
+      cancelBPct: cancelBPct,
+      veSeparateMm3: Math.round(veSeparateTot * 1e9),
+      veIntegratedMm3: Math.round(veIntegratedTot * 1e9),
+      veSharedMm3: Math.round((veShA + veShB) * 1e9),
+      volErrPct: volErrPct,
+      pCoreSeparateW: pCoreSeparate,
+      pCoreIntegratedW: pCoreIntegrated,
+      pCoreSavingW: pCoreSavingW,
+      savingPct: savingPct,
+      splitWarnings: splitWarnings,
+      hasImportedFlux: !!(impFlux && Array.isArray(impFlux.phiAux))
+    };
+  }
+
   // True 2D Axisymmetric Cylindrical Steady-State Heat Conduction FDM Solver + Potting + Insulation Class & Runaway Margin
   function solveThermal(params, core, coreLoss, cuPri, cuSec, field2D, windPri, windSec, lightMode) {
     var tAmb = typeof params.tAmb === 'number' ? params.tAmb : 45;
@@ -1712,6 +2050,7 @@
     var pTot = pCoreEff + pCuPriTot + pCuSecTot;
     var pTotPeak = coreLoss.pTotal + cuPri.pTotal + (cuSec ? cuSec.pTotal : 0) + field2D.pFringeTot;
     var cost = estimateBomCost(params, core, windPri, windSec, magCkt, insulProf);
+    var integrated = lightMode ? null : solveIntegratedCore(params, core, wave, magCkt, coreLoss, bsatInfo, thermal.tCoreCenter, lcScale);
 
     // Reference throughput power (for component efficiency display)
     var pRefW = isTr
@@ -1736,6 +2075,16 @@
     if (cuPri.circWarn || (cuSec && cuSec.circWarn)) warnings.push('多层并绕未换位 (存在层间环流附加铜损 +' + Math.round(((cuPri.kCirc - 1) * 100)) + '%)');
     if (magCkt.biasCurve && magCkt.isDistPowder && magCkt.biasCurve.lRetRatedPct < 68) {
       warnings.push('磁粉芯直流偏置感量跌落偏大 (额定保留 ' + magCkt.biasCurve.lRetRatedPct.toFixed(0) + '% < 70%)');
+    }
+    if (integrated) {
+      if (integrated.splitWarnings && integrated.splitWarnings.length) {
+        warnings.push(integrated.splitWarnings[0]);
+      }
+      if (integrated.satCount > 0) {
+        warnings.push('磁集成磁柱饱和: ' + integrated.worstLeg.name + ' Bmax=' + integrated.worstLeg.bMaxMt.toFixed(0) + 'mT (' + integrated.worstLeg.utilPct.toFixed(0) + '% Bsat)');
+      } else if (integrated.warnCount > 0) {
+        warnings.push('磁集成磁柱裕量偏紧: ' + integrated.worstLeg.name + ' ' + integrated.worstLeg.utilPct.toFixed(0) + '% Bsat');
+      }
     }
 
     // Complete 6-Step Engineering Calculation Log
@@ -1807,6 +2156,18 @@
       }
     ];
 
+    if (calcSteps && integrated) {
+      calcSteps.push({
+        title: '⑦ 磁集成共用边柱磁通叠加、逐柱 Bmax 核对与铁损抵消',
+        formula: 'Φ_sh(t) = k1·Φ1(t) ± k2·Φ2(t) [± kLr·ΦLr(t)] ,  B_sh(t) = Φ_sh(t)/Ae,sh ,  Ve,ind + Ve,sh = Ve,tot',
+        values: [
+          '集成构型: ' + integrated.topoLabel + ' · 总磁芯体积守恒校验 ' + integrated.veIntegratedMm3 + ' / ' + integrated.veSeparateMm3 + ' mm³ (误差 ' + integrated.volErrPct.toFixed(2) + '%)',
+          '共用柱磁通抵消: 柱A 抵消 ' + integrated.cancelAPct.toFixed(1) + '%' + (integrated.topo === 'tr1_tr2_lr' ? (' · 柱B 抵消 ' + integrated.cancelBPct.toFixed(1) + '%') : '') + ' · 集成总铁损 ' + integrated.pCoreIntegratedW.toFixed(2) + ' W vs 分立 ' + integrated.pCoreSeparateW.toFixed(2) + ' W (净节省 ' + (integrated.pCoreSavingW >= 0 ? '+' : '') + integrated.pCoreSavingW.toFixed(2) + ' W / ' + integrated.savingPct.toFixed(1) + '%)',
+          '最严苛磁柱: ' + integrated.worstLeg.name + ' — Bmax=' + integrated.worstLeg.bMaxMt.toFixed(1) + ' mT (包络 Benv=' + integrated.worstLeg.bEnvMt.toFixed(1) + ' mT / Bsat=' + integrated.worstLeg.bsatMt.toFixed(0) + ' mT, 利用率 ' + integrated.worstLeg.utilPct.toFixed(1) + '%)'
+        ]
+      });
+    }
+
     return {
       core: core,
       wave: wave,
@@ -1819,6 +2180,7 @@
       field2D: field2D,
       parasitics: para,
       insulProf: insulProf,
+      integrated: integrated,
       lineCycleSummary: {
         active: lcScale.active,
         gammaCore: lcScale.gammaCore,
@@ -2225,6 +2587,7 @@
     resolveCore: resolveCore,
     computeBsatAtTemp: computeBsatAtTemp,
     buildExcitationWaveform: buildExcitationWaveform,
+    solveIntegratedCore: solveIntegratedCore,
     solveMagnetics: solveMagnetics,
     runSensitivitySweeps: runSensitivitySweeps,
     runMagneticsOptimization: runMagneticsOptimization

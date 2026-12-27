@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>副边谐振型全桥 DAB 周波变换器仿真与损耗分析工作台</title>
-  <link rel="stylesheet" href="styles.css?v=20261227d">
+  <link rel="stylesheet" href="styles.css?v=20261227e">
 </head>
 <body>
   <!-- Header -->
@@ -3050,10 +3050,15 @@
           </div>
 
           <div class="dropzone" id="mag-drop-3d" style="margin-top:6px;">
-            <input type="file" id="mag-file-3d" accept=".stl,.obj,.step,.stp" hidden>
-            <div class="dropzone-main">🧊 拖入 3D 磁芯模型 (STL/OBJ/STEP) 或 <span>点击导入</span></div>
-            <div class="drop-status" id="mag-status-3d">导入外部 CAD 3D 网格并自动提取尺寸，支持手动校正</div>
+            <input type="file" id="mag-file-3d" accept=".stl,.obj,.step,.stp,.dxf,.svg,.png,.jpg,.jpeg,.webp,.pdf" hidden>
+            <div class="dropzone-main">🧊 拖入 3D 模型 (STL/OBJ/STEP) 或 2D 平面图 (DXF/SVG/PNG/PDF) <span>点击导入</span></div>
+            <div class="drop-status" id="mag-status-3d">支持 3D 实体分层切片 &amp; 2D 图纸标尺自动计算 IEC 60205 (Ae/Amin/Le/Ve/Aw/共用柱)</div>
           </div>
+          <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
+            <button type="button" class="btn-mini" id="mag-btn-open-cad2d" style="flex:1;">📐 2D 平面图量测 / IEC 60205 计算器</button>
+            <button type="button" class="btn-mini hidden" id="mag-btn-view-slice">🔍 3D 切片与磁柱明细</button>
+          </div>
+          <div class="opt-banner hidden" id="mag-iec-meta-badge" style="margin-top:6px; font-size:11px;"></div>
 
           <div id="mag-mesh-ctrl-box" class="hidden" style="margin-top:6px; padding:6px 8px; border:1px solid var(--border); border-radius:7px; background:var(--bg-inset);">
             <label class="checkbox-line" style="margin-bottom:6px;">
@@ -3111,6 +3116,86 @@
             <label class="mag-cell" style="grid-column:span 2;"><span>居里温度 Tc (°C · 控制 Bsat 随芯温降额)</span><input class="param-num" id="mag-num-tcurie" type="number" min="140" max="800" step="5" value="220"></label>
           </div>
           <div class="opt-banner" id="mag-bsat-temp-note" style="margin-top:6px;">Bsat(Tcore) 温度修正: --</div>
+        </div>
+
+        <!-- Shared-Leg Magnetic Integration Panel (mirrors DAB shared-core design) -->
+        <div class="param-group mag-int-box">
+          <div class="param-group-title" style="display:flex; justify-content:space-between; align-items:center;">
+            <span>🔗 磁集成共用边柱设计 (Shared-Leg)</span>
+            <span class="mag-live-badge" id="mag-integ-status-badge">独立磁芯</span>
+          </div>
+          <label class="checkbox-line" style="margin-bottom:6px;">
+            <input type="checkbox" id="mag-chk-integ-en">
+            <span>启用磁集成共用边柱 (T1+Lr / T1+T2 / 三单元 PQ 阵列)</span>
+          </label>
+          <div id="mag-integ-body" class="hidden">
+            <div style="display:flex; gap:4px; flex-wrap:wrap; margin-bottom:6px;">
+              <button type="button" class="btn-tiny" id="mag-btn-imp-dab-integ" title="从 DAB 周波分页同步主变与谐振电感双波形及共用边柱参数">⬇ 从 DAB 同步双波形与集成芯</button>
+              <button type="button" class="btn-tiny" id="mag-btn-integ-preset-pq3">PQ 三单元预设</button>
+              <button type="button" class="btn-tiny" id="mag-btn-integ-preset-2u">双柱对称预设</button>
+            </div>
+            <div class="mag-grid-2">
+              <label class="mag-cell" style="grid-column:span 2;"><span>磁集成构型</span>
+                <select class="param-select" id="mag-sel-integ-topo">
+                  <option value="tr_lr">2单元：主磁件 + 辅助电感 Lr 共用边柱</option>
+                  <option value="tr1_tr2">2单元：双变压器 T1 + T2 (IPOS) 共用边柱</option>
+                  <option value="tr1_tr2_lr">3单元：T2—共用柱A—T1—共用柱B—Lr (PQ 阵列)</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="mag-subbox" style="margin-top:6px;">
+              <div class="mag-sub-title" id="mag-ig-aux-title">辅助磁件 (Lr / Unit 2) 励磁与磁芯参数</div>
+              <div class="mag-grid-2">
+                <label class="mag-cell" id="mag-ig-cell-laux"><span>辅助感量 Laux (µH)</span><input class="param-num" id="mag-ig-laux" type="number" min="0.5" max="1000" step="0.5" value="30"></label>
+                <label class="mag-cell" id="mag-ig-cell-naux"><span>辅助匝数 Naux</span><input class="param-num" id="mag-ig-naux" type="number" min="1" max="120" step="1" value="12"></label>
+                <label class="mag-cell" id="mag-ig-cell-irms"><span>辅助电流 RMS (A)</span><input class="param-num" id="mag-ig-irms" type="number" min="0" max="200" step="0.5" value="20"></label>
+                <label class="mag-cell" id="mag-ig-cell-phase"><span>相对主磁通相移 (°)</span><input class="param-num" id="mag-ig-phase" type="number" min="-180" max="180" step="2" value="58"></label>
+                <label class="mag-cell" id="mag-ig-cell-idc"><span>辅助直流偏置 Idc (A)</span><input class="param-num" id="mag-ig-idc" type="number" min="-200" max="200" step="0.5" value="0"></label>
+                <label class="mag-cell"><span>辅助 Bsat (T)</span><input class="param-num" id="mag-ig-bsataux" type="number" min="0.15" max="2.0" step="0.02" value="0.41"></label>
+                <label class="mag-cell"><span>辅助 Ae (mm²)</span><input class="param-num" id="mag-ig-aeaux" type="number" min="10" max="3000" step="1" value="201"></label>
+                <label class="mag-cell"><span>辅助完整 Ve (mm³)</span><input class="param-num" id="mag-ig-veaux" type="number" min="500" max="300000" step="500" value="20500"></label>
+              </div>
+              <div style="font-size:10.5px; color:var(--text-muted); margin-top:4px;" id="mag-ig-flux-src-note">当前辅助磁通：参数化正弦合成（可点上方一键导入 DAB 实测波形）</div>
+            </div>
+
+            <div class="mag-subbox" style="margin-top:6px;">
+              <div class="mag-sub-title" id="mag-ig-shA-title">共用边柱 A (Main/Lr 或 T1/T2) 参数</div>
+              <div class="mag-grid-2">
+                <label class="mag-cell" style="grid-column:span 2;"><span>磁通叠加极性 (绕组同名端决定)</span>
+                  <select class="param-select" id="mag-ig-shA-pol">
+                    <option value="subtractive">反相抵消 (Subtractive · 降铁损防饱和)</option>
+                    <option value="additive">同相叠加 (Additive · 校验最严苛饱和)</option>
+                  </select>
+                </label>
+                <label class="mag-cell"><span>共用柱 A Ae (mm²)</span><input class="param-num" id="mag-ig-shA-ae" type="number" min="10" max="2000" step="1" value="165"></label>
+                <label class="mag-cell"><span>共用柱 A Ve (mm³)</span><input class="param-num" id="mag-ig-shA-ve" type="number" min="500" max="200000" step="200" value="11000"></label>
+                <label class="mag-cell"><span>主柱分流 kA1</span><input class="param-num" id="mag-ig-kA1" type="number" min="0" max="1" step="0.05" value="0.50"></label>
+                <label class="mag-cell"><span>副柱分流 kA2</span><input class="param-num" id="mag-ig-kA2" type="number" min="0" max="1" step="0.05" value="0.50"></label>
+                <label class="mag-cell hidden" id="mag-ig-cell-kALr" style="grid-column:span 2;"><span>Lr 穿越分流至柱A 系数 kA,Lr</span><input class="param-num" id="mag-ig-kALr" type="number" min="0" max="1" step="0.05" value="0.20"></label>
+              </div>
+            </div>
+
+            <div class="mag-subbox hidden" id="mag-ig-shB-box" style="margin-top:6px;">
+              <div class="mag-sub-title">共用边柱 B (T1 / Lr · 三单元阵列专用)</div>
+              <div class="mag-grid-2">
+                <label class="mag-cell" style="grid-column:span 2;"><span>柱 B 叠加极性</span>
+                  <select class="param-select" id="mag-ig-shB-pol">
+                    <option value="subtractive">反相抵消 (Subtractive)</option>
+                    <option value="additive">同相叠加 (Additive)</option>
+                  </select>
+                </label>
+                <label class="mag-cell"><span>共用柱 B Ae (mm²)</span><input class="param-num" id="mag-ig-shB-ae" type="number" min="10" max="2000" step="1" value="185"></label>
+                <label class="mag-cell"><span>共用柱 B Ve (mm³)</span><input class="param-num" id="mag-ig-shB-ve" type="number" min="500" max="200000" step="200" value="11500"></label>
+                <label class="mag-cell"><span>T1 分流至柱B kB1</span><input class="param-num" id="mag-ig-kB1" type="number" min="0" max="1" step="0.05" value="0.50"></label>
+                <label class="mag-cell"><span>Lr 回流至柱B kB,Lr</span><input class="param-num" id="mag-ig-kBLr" type="number" min="0" max="1" step="0.05" value="0.75"></label>
+              </div>
+              <label class="checkbox-line" style="margin-top:6px;">
+                <input type="checkbox" id="mag-ig-lrout">
+                <span>Lr 远端存在独立外边柱（不勾选则剩余磁通回流 T2 外柱）</span>
+              </label>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -3362,6 +3447,20 @@
         </div>
       </section>
 
+      <!-- Card 1B: Shared-Leg Magnetic Integration Per-Leg Flux & Bmax Saturation Audit (auto-shown when enabled) -->
+      <section class="card hidden" id="mag-integ-card">
+        <div class="card-header">
+          <h2 class="card-title">🔗 磁集成共用边柱：多柱瞬时磁密波形 B(t)、Bmax / Benv 饱和校核与铁损抵消</h2>
+          <div class="card-controls">
+            <span class="mag-live-badge" id="mag-integ-card-badge">共享边柱已启用</span>
+          </div>
+        </div>
+        <div class="canvas-box" style="margin-bottom:10px;">
+          <canvas id="mag-canvas-integ-flux" class="sys-canvas-chart" style="height:245px;"></canvas>
+        </div>
+        <div id="mag-integ-leg-table"></div>
+      </section>
+
       <!-- Card 2: Waveforms, L(I) Bias/Saturation, Harmonics, Parasitics, Loss Breakdown & Thermal Nodes -->
       <section class="card">
         <div class="card-header">
@@ -3435,6 +3534,89 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- 2D Blueprint / 3D Slice IEC 60205 Automatic Core Parameter Calculator Modal -->
+  <div class="modal-backdrop hidden" id="mag-cad2d-modal">
+    <div class="modal-box cad2d-modal-box">
+      <div class="modal-head">
+        <h3 style="margin:0; font-size:15px;">📐 2D 平面图 / 3D 实体切片自动识别与 IEC 60205 (Ae / Le / Ve / Aw) 计算器</h3>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <input type="file" id="cad2d-file-inp" accept=".dxf,.svg,.png,.jpg,.jpeg,.webp,.pdf" hidden>
+          <button class="btn-mini" id="btn-cad2d-upload" type="button">📂 导入 2D 图纸 (DXF/SVG/PNG/PDF)</button>
+          <button class="btn-outline" id="btn-cad2d-close" type="button">关闭</button>
+        </div>
+      </div>
+
+      <div class="cad2d-tools-bar" id="cad2d-tools-bar">
+        <span style="font-size:11.5px; color:var(--text-muted);">图纸交互量测工具:</span>
+        <button type="button" class="btn-mini active" data-cad2d-tool="scale">📏 1.两点定标尺</button>
+        <label class="cad2d-scale-inline"><span>已知尺寸</span><input class="param-num" id="cad2d-scale-mm" type="number" min="1" max="500" step="0.5" value="40.5" style="width:62px;"><span>mm</span></label>
+        <button type="button" class="btn-mini" data-cad2d-tool="outer">🟦 2.框选外框</button>
+        <button type="button" class="btn-mini" data-cad2d-tool="win">🟩 3.框选窗口</button>
+        <button type="button" class="btn-mini" data-cad2d-tool="center">🟨 4.框选中柱</button>
+        <button type="button" class="btn-mini" data-cad2d-tool="shared">🟪 5.框选共用柱</button>
+      </div>
+
+      <div class="opt-banner" id="cad2d-status" style="margin:6px 0 8px; font-size:11.5px;">请上传 DXF / SVG / PNG / JPG / PDF 磁芯平面图，或直接调整右侧尺寸计算 IEC 60205 参数</div>
+
+      <div class="cad2d-body-grid">
+        <div class="cad2d-left">
+          <canvas id="cad2d-canvas" class="cad2d-canvas"></canvas>
+        </div>
+        <div class="cad2d-right">
+          <div class="mag-grid-2">
+            <label class="mag-cell" style="grid-column:span 2;"><span>磁芯命名</span><input class="param-num" id="cad2d-name" type="text" style="text-align:left;" value="图纸识别磁芯"></label>
+            <label class="mag-cell"><span>磁路构型</span>
+              <select class="param-select" id="cad2d-kind">
+                <option value="E_STYLE">E / PQ / ETD / RM / Planar (三柱)</option>
+                <option value="U_STYLE">U / UI / UU / C 型 (双柱)</option>
+                <option value="TOROID">环形磁芯 Toroid (OD/ID/H)</option>
+              </select>
+            </label>
+            <label class="mag-cell"><span>外形分类</span>
+              <select class="param-select" id="cad2d-shape">
+                <option value="PQ">PQ 圆中柱</option>
+                <option value="EE">EE 矩形柱</option>
+                <option value="ETD">ETD 圆中柱</option>
+                <option value="RM">RM 罐芯</option>
+                <option value="PLANAR">Planar 扁平</option>
+                <option value="TOROID">Toroid 环形</option>
+              </select>
+            </label>
+          </div>
+          <label class="checkbox-line" style="margin:6px 0;">
+            <input type="checkbox" id="cad2d-round" checked>
+            <span>圆形中柱 (PQ/ETD/RM，中心柱截面按 π·d²/4 计算)</span>
+          </label>
+
+          <div class="mag-grid-3" id="cad2d-ecore-rows">
+            <label class="mag-cell"><span>外宽 L (mm)</span><input class="param-num" id="cad2d-outerL" type="number" min="4" max="300" step="0.1"></label>
+            <label class="mag-cell"><span>外高 H (mm)</span><input class="param-num" id="cad2d-outerH" type="number" min="4" max="300" step="0.1"></label>
+            <label class="mag-cell"><span>叠厚/进深 D (mm)</span><input class="param-num" id="cad2d-depth" type="number" min="2" max="200" step="0.1"></label>
+            <label class="mag-cell"><span>窗高 bw (mm)</span><input class="param-num" id="cad2d-bw" type="number" min="2" max="200" step="0.1"></label>
+            <label class="mag-cell"><span>单窗宽 hw (mm)</span><input class="param-num" id="cad2d-hw" type="number" min="1" max="150" step="0.1"></label>
+            <label class="mag-cell"><span>中柱宽/径 (mm)</span><input class="param-num" id="cad2d-cdim" type="number" min="2" max="120" step="0.1"></label>
+            <label class="mag-cell"><span>外边柱宽 (mm)</span><input class="param-num" id="cad2d-olegw" type="number" min="1" max="100" step="0.1"></label>
+            <label class="mag-cell"><span>磁轭厚 (mm)</span><input class="param-num" id="cad2d-yokeh" type="number" min="1" max="100" step="0.1"></label>
+            <label class="mag-cell"><span>共用柱宽(选填)</span><input class="param-num" id="cad2d-shw" type="number" min="0" max="100" step="0.1" placeholder="集成芯填"></label>
+            <input type="hidden" id="cad2d-shh" value="0">
+          </div>
+          <div class="mag-grid-2 hidden" id="cad2d-toroid-row">
+            <label class="mag-cell"><span>内径 ID (mm)</span><input class="param-num" id="cad2d-innerd" type="number" min="2" max="250" step="0.1"></label>
+            <label class="mag-cell" style="font-size:10.5px; color:var(--text-muted); justify-content:center;">外径 OD 取外宽 L，高度 H 取进深 D</label>
+          </div>
+
+          <div id="cad2d-iec-readout" style="margin-top:8px;"></div>
+        </div>
+      </div>
+
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:12px; flex-wrap:wrap;">
+        <button class="btn-outline" id="btn-cad2d-save-lib" type="button">💾 另存为自定义磁芯库</button>
+        <button class="btn-outline hidden" id="btn-cad2d-apply-shared" type="button">🔗 应用主芯 + 填入磁集成共用边柱</button>
+        <button class="btn-primary" id="btn-cad2d-apply-core" type="button">✓ 应用 IEC 60205 参数到当前磁芯</button>
+      </div>
+    </div>
   </div>
 
   <!-- Prototype Winding Spec Sheet Export Modal -->
@@ -3727,32 +3909,33 @@ min Ptot (效率最优)   vs   min BOM_Cost (成本最优)   vs   Pareto Knee (�
 
   <div id="app-toast" class="app-toast hidden"></div>
 
-  <script src="js/presets.js?v=20261227d"></script>
-  <script src="js/mag-catalog.js?v=20261227d"></script>
-  <script src="js/vendor/pdf.min.js?v=20261227d"></script>
-  <script src="js/vendor/pdf.worker.min.js?v=20261227d"></script>
-  <script src="js/datasheet-parser.js?v=20261227d"></script>
-  <script src="js/physics.js?v=20261227d"></script>
-  <script src="js/topology.js?v=20261227d"></script>
-  <script src="js/waveforms.js?v=20261227d"></script>
-  <script src="js/losses.js?v=20261227d"></script>
-  <script src="js/calc-sheet.js?v=20261227d"></script>
-  <script src="js/analysis.js?v=20261227d"></script>
-  <script src="js/app.js?v=20261227d"></script>
-  <script src="js/bb-presets.js?v=20261227d"></script>
-  <script src="js/bb-physics.js?v=20261227d"></script>
-  <script src="js/bb-topology.js?v=20261227d"></script>
-  <script src="js/bb-waveforms.js?v=20261227d"></script>
-  <script src="js/bb-losses.js?v=20261227d"></script>
-  <script src="js/bb-analysis.js?v=20261227d"></script>
-  <script src="js/bb-app.js?v=20261227d"></script>
-  <script src="js/sys-optimizer.js?v=20261227d"></script>
-  <script src="js/sys-visuals.js?v=20261227d"></script>
-  <script src="js/sys-app.js?v=20261227d"></script>
-  <script src="js/mag-mesh.js?v=20261227d"></script>
-  <script src="js/mag-physics.js?v=20261227d"></script>
-  <script src="js/mag-3d.js?v=20261227d"></script>
-  <script src="js/mag-visuals.js?v=20261227d"></script>
-  <script src="js/mag-app.js?v=20261227d"></script>
+  <script src="js/presets.js?v=20261227e"></script>
+  <script src="js/mag-catalog.js?v=20261227e"></script>
+  <script src="js/vendor/pdf.min.js?v=20261227e"></script>
+  <script src="js/vendor/pdf.worker.min.js?v=20261227e"></script>
+  <script src="js/datasheet-parser.js?v=20261227e"></script>
+  <script src="js/physics.js?v=20261227e"></script>
+  <script src="js/topology.js?v=20261227e"></script>
+  <script src="js/waveforms.js?v=20261227e"></script>
+  <script src="js/losses.js?v=20261227e"></script>
+  <script src="js/calc-sheet.js?v=20261227e"></script>
+  <script src="js/analysis.js?v=20261227e"></script>
+  <script src="js/app.js?v=20261227e"></script>
+  <script src="js/bb-presets.js?v=20261227e"></script>
+  <script src="js/bb-physics.js?v=20261227e"></script>
+  <script src="js/bb-topology.js?v=20261227e"></script>
+  <script src="js/bb-waveforms.js?v=20261227e"></script>
+  <script src="js/bb-losses.js?v=20261227e"></script>
+  <script src="js/bb-analysis.js?v=20261227e"></script>
+  <script src="js/bb-app.js?v=20261227e"></script>
+  <script src="js/sys-optimizer.js?v=20261227e"></script>
+  <script src="js/sys-visuals.js?v=20261227e"></script>
+  <script src="js/sys-app.js?v=20261227e"></script>
+  <script src="js/mag-mesh.js?v=20261227e"></script>
+  <script src="js/mag-cad2d.js?v=20261227e"></script>
+  <script src="js/mag-physics.js?v=20261227e"></script>
+  <script src="js/mag-3d.js?v=20261227e"></script>
+  <script src="js/mag-visuals.js?v=20261227e"></script>
+  <script src="js/mag-app.js?v=20261227e"></script>
 </body>
 </html>

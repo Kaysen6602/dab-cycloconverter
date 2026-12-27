@@ -508,6 +508,41 @@
     H: { id: 'H', label: 'Class H (180°C 级 · 推荐上限 155°C)', limitC: 180, designMaxC: 155 }
   };
 
+  var DEFAULT_MAG_INTEGRATED = {
+    enabled: false,
+    topo: 'tr_lr',           // 'tr_lr' (主磁件+Lr 共用边柱) | 'tr1_tr2' (T1+T2 共用边柱) | 'tr1_tr2_lr' (T2-柱A-T1-柱B-Lr 三单元阵列)
+    auxLabel: '副边谐振电感 Lr',
+    auxIndUh: 30.0,          // µH (辅助电感感量)
+    auxTurns: 12,            // 辅助电感匝数 N_aux
+    auxIRms: 20.0,           // A RMS (手动模式下的辅助电流)
+    auxIDc: 0.0,             // A DC 偏置
+    auxPhaseDeg: 58.0,       // ° 辅助磁通相对主磁通相移
+    auxAeMm2: 201.0,         // mm² 辅助中柱截面积
+    auxVeMm3: 20500,         // mm³ 辅助单芯完整体积
+    auxLeMm: 102.0,          // mm 辅助磁路长
+    auxBsat: 0.41,           // T (同体 PQ 铁氧体或单独磁材)
+    auxSteinK: 24.5,
+    auxSteinA: 1.42,
+    auxSteinB: 2.68,
+    importedAuxFlux: null,   // { phiAux:[], phiTr2:[], label:'' } from DAB sync
+    // 共用边柱 A (2单元时为 Main-Aux，3单元时为 T1-T2)
+    shAAeMm2: 165.0,
+    shAVeMm3: 11000,
+    shALeMm: 66.0,
+    shAPol: 'subtractive',   // 'subtractive' | 'additive'
+    kA1: 0.50,
+    kA2: 0.50,
+    kALr: 0.20,
+    // 共用边柱 B (3单元模式下的 T1-Lr 共用边柱)
+    shBAeMm2: 165.0,
+    shBVeMm3: 11000,
+    shBLeMm: 66.0,
+    shBPol: 'subtractive',   // 'subtractive' | 'additive'
+    kB1: 0.50,
+    kBLr: 0.75,
+    lrHasOuterLeg: false     // PQ 三单元无 Lr 远端外柱时，剩余 Lr 磁通回流至 T2 外柱
+  };
+
   var DEFAULT_MAG_PARAMS = {
     compType: 'inductor',    // 'inductor' | 'transformer'
     waveSource: 'custom_tri', // 'bb_ind' | 'dab_tr' | 'dab_lr' | 'custom_tri' | 'custom_sin'
@@ -577,7 +612,8 @@
     rthContact: 0.45,        // °C/W thermal pad contact (coldplate mode)
     maxHotspotC: 115,        // °C optimization upper limit
     maxFillFactor: 0.48,     // optimization Ku limit
-    optGoal: 'balanced'      // 'balanced' | 'weighted' (CEC/EU 25%/50%/100% load weighted)
+    optGoal: 'balanced',     // 'balanced' | 'weighted' (CEC/EU 25%/50%/100% load weighted)
+    integrated: JSON.parse(JSON.stringify(DEFAULT_MAG_INTEGRATED))
   };
 
   var MAG_PRESETS = [
@@ -659,6 +695,33 @@
         turnsPri: 6, wireTypePri: 'flat', wireDimPri: 1.2, wireWidthPri: 8.0, nParPri: 1,
         coolingMode: 'forced', airVelocity: 2.0, tAmb: 45
       }
+    },
+    {
+      id: 'mag_dab_integ_pq',
+      label: '★ DAB 三单元 PQ 磁集成 (T1+T2+Lr 共用边柱)',
+      desc: 'T2—共用柱A—T1—共用柱B—Lr 一体化 PQ 磁集成：中柱电压锁磁通 + 共用边柱反相抵消 + 逐柱 Bmax/Benv 饱和校验',
+      overrides: {
+        compType: 'transformer', waveSource: 'custom_sin', waveSourceLabel: 'DAB 3.68kW IPOS 磁集成 (T1+T2+Lr 共用边柱)',
+        fs: 100e3, duty: 0.5, iDc: 0, deltaI: 0, iRmsPri: 52.0, iRmsSec: 18.0, vPriExcit: 40.0, targetL: 40e-6,
+        coreId: 'pq4040', coreCat: 'ferrite', coreVendor: '东磁', coreGrade: 'DMR95',
+        autoGap: false, gapTotalMm: 0.04, nGaps: 1, gapLocation: 'center', gapStandoffMm: 1.4,
+        turnsPri: 3, wireTypePri: 'edgewise', wireDimPri: 0.80, wireWidthPri: 6.5, nParPri: 2,
+        turnsSec: 11, wireTypeSec: 'litz', wireDimSec: 0.10, litzStrandsSec: 260, nParSec: 1,
+        interleave: 'PSP', insulStd: 'reinforced_margin', faradayShield: false, coolingMode: 'forced', airVelocity: 2.5, tAmb: 45,
+        integrated: {
+          enabled: true,
+          topo: 'tr1_tr2_lr',
+          auxLabel: '副边谐振电感 Lr (30µH)',
+          auxIndUh: 30.0, auxTurns: 12, auxIRms: 19.5, auxIDc: 0.0, auxPhaseDeg: 62.0,
+          auxAeMm2: 201.0, auxVeMm3: 20500, auxLeMm: 102.0,
+          auxBsat: 0.41, auxSteinK: 24.5, auxSteinA: 1.42, auxSteinB: 2.68,
+          importedAuxFlux: null,
+          shAAeMm2: 165.0, shAVeMm3: 10500, shALeMm: 64.0, shAPol: 'subtractive',
+          kA1: 0.50, kA2: 0.50, kALr: 0.20,
+          shBAeMm2: 185.0, shBVeMm3: 11500, shBLeMm: 64.0, shBPol: 'subtractive',
+          kB1: 0.50, kBLr: 0.75, lrHasOuterLeg: false
+        }
+      }
     }
   ];
 
@@ -675,7 +738,13 @@
     var p = JSON.parse(JSON.stringify(DEFAULT_MAG_PARAMS));
     var ov = preset.overrides || {};
     for (var k in ov) {
-      if (Object.prototype.hasOwnProperty.call(ov, k)) p[k] = ov[k];
+      if (Object.prototype.hasOwnProperty.call(ov, k)) {
+        if (k === 'integrated' && ov[k] && typeof ov[k] === 'object') {
+          p.integrated = Object.assign({}, p.integrated, JSON.parse(JSON.stringify(ov[k])));
+        } else {
+          p[k] = ov[k];
+        }
+      }
     }
     // Sync Steinmetz parameters from main Presets core material library if available
     if (DABCyclo.Presets && DABCyclo.Presets.findCoreMaterial) {
@@ -696,6 +765,7 @@
   DABCyclo.MagCatalog = {
     CORE_CATALOG: CORE_CATALOG,
     MAG_PRESETS: MAG_PRESETS,
+    DEFAULT_MAG_INTEGRATED: DEFAULT_MAG_INTEGRATED,
     DEFAULT_MAG_PARAMS: DEFAULT_MAG_PARAMS,
     INSUL_STANDARDS: INSUL_STANDARDS,
     POTTING_MODES: POTTING_MODES,

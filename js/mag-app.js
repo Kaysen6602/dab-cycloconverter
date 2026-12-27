@@ -4,6 +4,7 @@
   var DABCyclo = global.DABCyclo = global.DABCyclo || {};
   var MagCat = DABCyclo.MagCatalog;
   var MagMesh = DABCyclo.MagMesh;
+  var MagCAD2D = DABCyclo.MagCAD2D;
   var MagPhys = DABCyclo.MagPhysics;
   var Mag3D = DABCyclo.Mag3D;
   var MagVis = DABCyclo.MagVisuals;
@@ -193,7 +194,58 @@
       $('mag-core-meta-line').textContent = '外形 ' + curCore.outerL + '×' + curCore.outerW + '×' + curCore.outerH + 'mm · Amin/Ae=' + ((curCore.amin / Math.max(curCore.ae, 1)) * 100).toFixed(0) + '% · 质量 ' + curCore.massG + 'g';
     }
     if ($('mag-mesh-ctrl-box')) $('mag-mesh-ctrl-box').classList.toggle('hidden', !state.view3D.importedMesh);
+    if ($('mag-btn-view-slice')) $('mag-btn-view-slice').classList.toggle('hidden', !state.view3D.importedMesh);
     if ($('mag-chk-use-mesh')) $('mag-chk-use-mesh').checked = !!p.useImportedMesh;
+
+    // Shared-Leg Magnetic Integration inputs sync
+    if (!p.integrated) p.integrated = JSON.parse(JSON.stringify(MagCat.DEFAULT_MAG_INTEGRATED));
+    var ig = p.integrated;
+    var igOn = !!ig.enabled;
+    var igTopo = ig.topo || 'tr_lr';
+    var is3U = igTopo === 'tr1_tr2_lr';
+    var isDualTr = igTopo === 'tr1_tr2';
+    if ($('mag-chk-integ-en')) $('mag-chk-integ-en').checked = igOn;
+    if ($('mag-integ-body')) $('mag-integ-body').classList.toggle('hidden', !igOn);
+    if ($('mag-integ-status-badge')) {
+      $('mag-integ-status-badge').textContent = igOn ? (is3U ? '3单元磁集成' : (isDualTr ? '双变磁集成' : '2单元磁集成')) : '独立磁芯';
+    }
+    setVal('mag-sel-integ-topo', igTopo);
+    setVal('mag-ig-laux', (ig.auxIndUh || 30).toFixed(1));
+    setVal('mag-ig-naux', Math.round(ig.auxTurns || 12));
+    setVal('mag-ig-irms', (ig.auxIRms || 0).toFixed(1));
+    setVal('mag-ig-phase', (ig.auxPhaseDeg || 0).toFixed(0));
+    setVal('mag-ig-idc', (ig.auxIDc || 0).toFixed(1));
+    setVal('mag-ig-bsataux', (ig.auxBsat || 0.41).toFixed(2));
+    setVal('mag-ig-aeaux', Math.round(ig.auxAeMm2 || curCore.ae));
+    setVal('mag-ig-veaux', Math.round(ig.auxVeMm3 || curCore.ve));
+    setVal('mag-ig-shA-pol', ig.shAPol || 'subtractive');
+    setVal('mag-ig-shA-ae', Math.round(ig.shAAeMm2 || 165));
+    setVal('mag-ig-shA-ve', Math.round(ig.shAVeMm3 || 11000));
+    setVal('mag-ig-kA1', (typeof ig.kA1 === 'number' ? ig.kA1 : 0.50).toFixed(2));
+    setVal('mag-ig-kA2', (typeof ig.kA2 === 'number' ? ig.kA2 : 0.50).toFixed(2));
+    setVal('mag-ig-kALr', (typeof ig.kALr === 'number' ? ig.kALr : 0.20).toFixed(2));
+    setVal('mag-ig-shB-pol', ig.shBPol || 'subtractive');
+    setVal('mag-ig-shB-ae', Math.round(ig.shBAeMm2 || 185));
+    setVal('mag-ig-shB-ve', Math.round(ig.shBVeMm3 || 11500));
+    setVal('mag-ig-kB1', (typeof ig.kB1 === 'number' ? ig.kB1 : 0.50).toFixed(2));
+    setVal('mag-ig-kBLr', (typeof ig.kBLr === 'number' ? ig.kBLr : 0.75).toFixed(2));
+    if ($('mag-ig-lrout')) $('mag-ig-lrout').checked = !!ig.lrHasOuterLeg;
+    if ($('mag-ig-shB-box')) $('mag-ig-shB-box').classList.toggle('hidden', !is3U);
+    if ($('mag-ig-cell-kALr')) $('mag-ig-cell-kALr').classList.toggle('hidden', !is3U);
+    ['mag-ig-cell-laux', 'mag-ig-cell-naux', 'mag-ig-cell-irms', 'mag-ig-cell-phase', 'mag-ig-cell-idc'].forEach(function (cid) {
+      if ($(cid)) $(cid).classList.toggle('hidden', isDualTr);
+    });
+    if ($('mag-ig-shA-title')) {
+      $('mag-ig-shA-title').textContent = is3U ? '共用边柱 A (T1 / T2) 参数' : (isDualTr ? '共用边柱 (T1 / T2) 参数' : '共用边柱 (主磁件 / Lr) 参数');
+    }
+    if ($('mag-ig-aux-title')) {
+      $('mag-ig-aux-title').textContent = isDualTr ? '辅助变压器 T2 磁芯参数 (与 T1 电压同源)' : '辅助电感 Lr 励磁与磁芯参数';
+    }
+    if ($('mag-ig-flux-src-note')) {
+      $('mag-ig-flux-src-note').textContent = (ig.importedAuxFlux && ig.importedAuxFlux.label)
+        ? ('✓ ' + ig.importedAuxFlux.label)
+        : (isDualTr ? 'T2 与 T1 原边并联同电压励磁，可切换反相/同相观测共用柱抵消效果' : '当前辅助磁通：参数化合成（可点上方一键导入 DAB 实测波形）');
+    }
 
     syncMaterialDropdowns();
     setVal('mag-num-mur', p.coreMuR);
@@ -278,7 +330,7 @@
       p.insulStd = 'functional';
       p.faradayShield = false;
       p.autoGap = true;
-    } else if (srcType === 'dab_tr' || srcType === 'dab_lr') {
+    } else if (srcType === 'dab_tr' || srcType === 'dab_lr' || srcType === 'dab_integ') {
       var dabSnap = (DABCyclo.DABApp && DABCyclo.DABApp.getLiveSnapshot) ? DABCyclo.DABApp.getLiveSnapshot() : null;
       if (!dabSnap || !dabSnap.cycle) return;
       var dp = dabSnap.params;
@@ -326,7 +378,7 @@
         };
       }
 
-      if (srcType === 'dab_tr') {
+      if (srcType === 'dab_tr' || srcType === 'dab_integ') {
         p.compType = 'transformer';
         p.waveSource = 'dab_tr';
         p.fs = fsDab;
@@ -351,7 +403,7 @@
         p.interleave = 'PSP';
         p.insulStd = 'reinforced_margin';
         p.useLineCycleAvg = true;
-        p.waveSourceLabel = '✓ 已导入 DAB 主变 Tr (' + peakDeg + '°峰值饱和校核 + 50Hz全周期等效热损 · ' + dp.modMode + ')';
+        p.waveSourceLabel = '✓ 已导入 DAB 主变 Tr' + (srcType === 'dab_integ' ? ' + 集成电感 Lr 双波形' : '') + ' (' + peakDeg + '°峰值饱和校核 + 50Hz均损 · ' + dp.modMode + ')';
         p.importedWave = {
           iPri: Array.prototype.slice.call(dc.ip),
           iSec: Array.prototype.slice.call(dc.ir),
@@ -360,6 +412,67 @@
           label: p.waveSourceLabel,
           lineCycleEnv: lcEnv
         };
+        if (srcType === 'dab_integ') {
+          var dm = dp.mag || {};
+          if (!p.integrated) p.integrated = JSON.parse(JSON.stringify(MagCat.DEFAULT_MAG_INTEGRATED));
+          var igD = p.integrated;
+          igD.enabled = true;
+          var isIposDab = dp.trConfig === 'ipos';
+          igD.topo = (isIposDab && dm.trSharedCore && dm.lrTrSharedCore) ? 'tr1_tr2_lr' : ((isIposDab && dm.trSharedCore && !dm.lrTrSharedCore) ? 'tr1_tr2' : 'tr_lr');
+          var nLrD = Math.max(Math.round(dm.nLr || 12), 1);
+          var lrHD = Math.max(dp.lr || 30e-6, 1e-7);
+          var phiLrArr = [];
+          for (var ji = 0; ji < dc.ir.length; ji++) {
+            phiLrArr.push((lrHD * dc.ir[ji]) / nLrD);
+          }
+          igD.auxIndUh = Number((lrHD * 1e6).toFixed(1));
+          igD.auxTurns = nLrD;
+          igD.auxIRms = Number(dc.metrics.irRms.toFixed(1));
+          igD.auxIDc = 0;
+          igD.auxAeMm2 = Number(((dm.aeLr || 2.2e-4) * 1e6).toFixed(1));
+          igD.auxVeMm3 = Math.round((dm.veLr || 2.4e-5) * 1e9);
+          igD.auxBsat = dm.lrBsat || 0.41;
+          igD.auxSteinK = dm.lrSteinK || p.steinK;
+          igD.auxSteinA = dm.lrSteinAlpha || p.steinA;
+          igD.auxSteinB = dm.lrSteinBeta || p.steinB;
+          igD.importedAuxFlux = {
+            phiAux: phiLrArr,
+            label: '已同步 DAB 实测 Lr(ir) 磁通波形 (' + dc.ir.length + '点 @ ' + peakDeg + '°)'
+          };
+          if (igD.topo === 'tr1_tr2_lr') {
+            igD.shAAeMm2 = Number(((dm.trShareAe || 1.75e-4) * 1e6).toFixed(1));
+            igD.shAVeMm3 = Math.round((dm.trShareVe || 1.6e-5) * 1e9);
+            igD.shAPol = dm.trSharePol || 'subtractive';
+            igD.kA1 = typeof dm.trShareK1 === 'number' ? dm.trShareK1 : 0.50;
+            igD.kA2 = typeof dm.trShareK2 === 'number' ? dm.trShareK2 : 0.50;
+            igD.kALr = typeof dm.trShareKLr === 'number' ? dm.trShareKLr : 0.20;
+            igD.shBAeMm2 = Number(((dm.lrTrShareAe || 1.75e-4) * 1e6).toFixed(1));
+            igD.shBVeMm3 = Math.round((dm.lrTrShareVe || 1.4e-5) * 1e9);
+            igD.shBPol = dm.lrTrSharePol || 'subtractive';
+            igD.kB1 = typeof dm.lrTrShareK1 === 'number' ? dm.lrTrShareK1 : 0.50;
+            igD.kBLr = typeof dm.lrTrShareKLr === 'number' ? dm.lrTrShareKLr : 0.75;
+            igD.lrHasOuterLeg = !!dm.lrHasOuterLeg;
+          } else if (igD.topo === 'tr1_tr2') {
+            igD.shAAeMm2 = Number(((dm.trShareAe || 1.75e-4) * 1e6).toFixed(1));
+            igD.shAVeMm3 = Math.round((dm.trShareVe || 1.6e-5) * 1e9);
+            igD.shAPol = dm.trSharePol || 'subtractive';
+            igD.kA1 = typeof dm.trShareK1 === 'number' ? dm.trShareK1 : 0.50;
+            igD.kA2 = typeof dm.trShareK2 === 'number' ? dm.trShareK2 : 0.50;
+          } else {
+            igD.shAAeMm2 = Number(((dm.lrTrShareAe || 1.75e-4) * 1e6).toFixed(1));
+            igD.shAVeMm3 = Math.round((dm.lrTrShareVe || 1.4e-5) * 1e9);
+            igD.shAPol = dm.lrTrSharePol || 'subtractive';
+            igD.kA1 = typeof dm.lrTrShareK1 === 'number' ? dm.lrTrShareK1 : 0.50;
+            igD.kA2 = typeof dm.lrTrShareKLr === 'number' ? dm.lrTrShareKLr : 0.75;
+          }
+          // Also apply DAB main core Ae/Ve/Le override
+          var curBase = MagPhys.resolveCore(p);
+          p.coreOverride = Object.assign({}, curBase, {
+            ae: Number(((dm.aeTr || 3.5e-4) * 1e6).toFixed(1)),
+            ve: Math.round((dm.veTr || 4.2e-5) * 1e9),
+            le: Number(((dm.leTr || 0.12) * 1e3).toFixed(1))
+          });
+        }
       } else {
         p.compType = 'inductor';
         p.waveSource = 'dab_lr';
@@ -440,8 +553,38 @@
           dp.mag.trSec.scu = Number(s.windSec.acuMm2.toFixed(2));
           dp.mag.trSec.lcu = Number(s.windSec.lcuM.toFixed(3));
         }
+        if (p.integrated && p.integrated.enabled) {
+          var igW = p.integrated;
+          if (igW.topo === 'tr1_tr2_lr') {
+            dp.trConfig = 'ipos';
+            dp.mag.trSharedCore = true;
+            dp.mag.lrTrSharedCore = true;
+            dp.mag.trShareAe = (igW.shAAeMm2 || 165) * 1e-6;
+            dp.mag.trShareVe = (igW.shAVeMm3 || 11000) * 1e-9;
+            dp.mag.trSharePol = igW.shAPol || 'subtractive';
+            dp.mag.trShareK1 = igW.kA1; dp.mag.trShareK2 = igW.kA2; dp.mag.trShareKLr = igW.kALr;
+            dp.mag.lrTrShareAe = (igW.shBAeMm2 || 185) * 1e-6;
+            dp.mag.lrTrShareVe = (igW.shBVeMm3 || 11500) * 1e-9;
+            dp.mag.lrTrSharePol = igW.shBPol || 'subtractive';
+            dp.mag.lrTrShareK1 = igW.kB1; dp.mag.lrTrShareKLr = igW.kBLr;
+            dp.mag.lrHasOuterLeg = !!igW.lrHasOuterLeg;
+          } else if (igW.topo === 'tr1_tr2') {
+            dp.trConfig = 'ipos';
+            dp.mag.trSharedCore = true;
+            dp.mag.trShareAe = (igW.shAAeMm2 || 165) * 1e-6;
+            dp.mag.trShareVe = (igW.shAVeMm3 || 11000) * 1e-9;
+            dp.mag.trSharePol = igW.shAPol || 'subtractive';
+            dp.mag.trShareK1 = igW.kA1; dp.mag.trShareK2 = igW.kA2;
+          } else {
+            dp.mag.lrTrSharedCore = true;
+            dp.mag.lrTrShareAe = (igW.shAAeMm2 || 165) * 1e-6;
+            dp.mag.lrTrShareVe = (igW.shAVeMm3 || 11000) * 1e-9;
+            dp.mag.lrTrSharePol = igW.shAPol || 'subtractive';
+            dp.mag.lrTrShareK1 = igW.kA1; dp.mag.lrTrShareKLr = igW.kA2;
+          }
+        }
         DABCyclo.DABApp.applyExternalParams(dp);
-        if (note) note.textContent = '✓ 已将主变 ' + s.core.name + ' (' + p.turnsPri + ':' + p.turnsSec + ') 参数写回 DAB 周波分页！';
+        if (note) note.textContent = '✓ 已将主变 ' + s.core.name + ' (' + p.turnsPri + ':' + p.turnsSec + (p.integrated && p.integrated.enabled ? ' · 含磁集成共用柱' : '') + ') 参数写回 DAB 周波分页！';
       } else {
         dp.lr = s.magCkt.L;
         dp.mag.lrCoreCat = p.coreCat;
@@ -586,6 +729,17 @@
     update2DLegendText();
     Mag3D.render3DView($('mag-canvas-3d'), state.sol, state.params, state.view3D);
     Mag3D.renderWindowCrossSection($('mag-canvas-2d'), state.sol, state.params, state.map2DMode);
+    var igCard = $('mag-integ-card');
+    var hasIg = !!(state.sol.integrated && state.sol.integrated.enabled);
+    if (igCard) igCard.classList.toggle('hidden', !hasIg);
+    if (hasIg) {
+      if ($('mag-integ-card-badge')) {
+        var igR = state.sol.integrated;
+        $('mag-integ-card-badge').textContent = igR.topoLabel + ' · ' + (igR.satCount > 0 ? ('⚠ ' + igR.satCount + '柱饱和') : '✓ 各柱安全');
+      }
+      if (MagVis.renderIntegratedLegFluxChart) MagVis.renderIntegratedLegFluxChart($('mag-canvas-integ-flux'), state.sol);
+      if (MagVis.renderIntegratedLegTable) MagVis.renderIntegratedLegTable('mag-integ-leg-table', state.sol);
+    }
     MagVis.renderWaveFluxChart($('mag-canvas-wave'), state.sol);
     if (MagVis.renderBiasCurveChart) MagVis.renderBiasCurveChart($('mag-canvas-bias'), state.sol);
     MagVis.renderHarmonicChart($('mag-canvas-harm'), state.sol);
@@ -893,15 +1047,69 @@
       });
     }
 
-    // External 3D STL / OBJ / STEP Drag-and-Drop & File Importer
+    // External 3D STL/OBJ/STEP + 2D DXF/SVG/PNG/JPG/PDF Unified Importer & IEC 60205 Calculator
+    function applyCadCoreResult(coreObj, sharedLegObj) {
+      if (!coreObj) return;
+      state.params.coreOverride = JSON.parse(JSON.stringify(coreObj));
+      if (sharedLegObj) {
+        if (!state.params.integrated) state.params.integrated = JSON.parse(JSON.stringify(MagCat.DEFAULT_MAG_INTEGRATED));
+        state.params.integrated.enabled = true;
+        if (sharedLegObj.suggestedTopo) state.params.integrated.topo = sharedLegObj.suggestedTopo;
+        state.params.integrated.shAAeMm2 = sharedLegObj.aeMm2;
+        state.params.integrated.shAVeMm3 = sharedLegObj.veMm3;
+        state.params.integrated.shALeMm = sharedLegObj.leMm;
+        if (sharedLegObj.auxAeMm2) state.params.integrated.auxAeMm2 = sharedLegObj.auxAeMm2;
+      }
+      if ($('mag-iec-meta-badge')) {
+        $('mag-iec-meta-badge').classList.remove('hidden');
+        $('mag-iec-meta-badge').textContent = '✓ IEC 60205 自动计算完成: Ae=' + coreObj.ae + 'mm² · Amin=' + coreObj.amin + 'mm² · Le=' + coreObj.le + 'mm · Ve=' + coreObj.ve + 'mm³' +
+          (sharedLegObj ? (' · 🔗 共用柱 Ae=' + sharedLegObj.aeMm2 + 'mm²') : '');
+      }
+      syncInputsFromParams();
+      recomputeAll();
+    }
+
+    function saveCadCoreToLib(coreObj) {
+      if (!coreObj) return;
+      var saved = MagCat.saveCustomCore(coreObj);
+      if (saved) {
+        populateCoreSelect();
+        state.params.coreId = saved.id;
+        state.params.coreOverride = null;
+        syncInputsFromParams();
+        recomputeAll();
+        runOptimization();
+        if (DABCyclo.BBApp && DABCyclo.BBApp.refreshCoreCatalog) DABCyclo.BBApp.refreshCoreCatalog();
+        if (DABCyclo.DABApp && DABCyclo.DABApp.refreshCoreCatalog) DABCyclo.DABApp.refreshCoreCatalog();
+        if (DABCyclo.showToast) DABCyclo.showToast('已保存自定义磁芯：' + saved.name);
+      }
+    }
+
     function applyImported3DMesh(meshObj) {
       if (!meshObj) return;
       state.view3D.importedMesh = meshObj;
       state.params.useImportedMesh = !!meshObj.hasMesh;
       state.params.coreOverride = JSON.parse(JSON.stringify(meshObj.estimatedCore));
+      var an = meshObj.analysis;
+      if (an && an.integratedDetected && an.sharedLeg) {
+        if (!state.params.integrated) state.params.integrated = JSON.parse(JSON.stringify(MagCat.DEFAULT_MAG_INTEGRATED));
+        state.params.integrated.enabled = true;
+        state.params.integrated.topo = an.sharedLeg.suggestedTopo || 'tr_lr';
+        state.params.integrated.shAAeMm2 = an.sharedLeg.aeMm2;
+        state.params.integrated.shAVeMm3 = an.sharedLeg.veMm3;
+        state.params.integrated.shALeMm = an.sharedLeg.leMm;
+        if (an.sharedLeg.auxAeMm2) state.params.integrated.auxAeMm2 = an.sharedLeg.auxAeMm2;
+      }
       if ($('mag-status-3d')) {
         $('mag-status-3d').textContent = '✓ 已导入 ' + meshObj.fileName + ' (' + meshObj.format +
-          (meshObj.hasMesh ? (', ' + meshObj.rawTriCount + '面') : '') + ') · 请在下方核对/校正 Ae/Ve/Aw';
+          (meshObj.hasMesh ? (', ' + meshObj.rawTriCount + '面') : '') + ') · ' + (an ? an.method : '已提取尺寸');
+      }
+      if ($('mag-iec-meta-badge') && an) {
+        $('mag-iec-meta-badge').classList.remove('hidden');
+        $('mag-iec-meta-badge').textContent = 'IEC 60205: C1=' + an.c1 + ' · C2=' + an.c2 +
+          (an.detectedLegs && an.detectedLegs.length ? (' · 识别 ' + an.detectedLegs.length + ' 根磁柱') : '') +
+          (an.gapDetectedMm > 0 ? (' · 气隙≈' + an.gapDetectedMm + 'mm') : '') +
+          (an.sharedLeg ? (' · 🔗 自动识别共用边柱 Ae=' + an.sharedLeg.aeMm2 + 'mm²') : '');
       }
       syncInputsFromParams();
       recomputeAll();
@@ -911,10 +1119,23 @@
       var drop3d = $('mag-drop-3d');
       var file3d = $('mag-file-3d');
       var handle3dFile = function (file) {
-        if (!file || !MagMesh) return;
+        if (!file) return;
+        var ext = (file.name || '').toLowerCase().split('.').pop();
+        if (['dxf', 'svg', 'png', 'jpg', 'jpeg', 'webp', 'bmp', 'pdf'].indexOf(ext) >= 0) {
+          if (MagCAD2D && MagCAD2D.openModal) {
+            MagCAD2D.openModal({
+              file: file,
+              currentCore: MagPhys.resolveCore(state.params),
+              onApplyCore: applyCadCoreResult,
+              onSaveToLib: saveCadCoreToLib
+            });
+          }
+          return;
+        }
+        if (!MagMesh) return;
         var unit = $('mag-sel-mesh-unit') ? parseFloat($('mag-sel-mesh-unit').value) : 1.0;
         var axis = $('mag-sel-mesh-axis') ? $('mag-sel-mesh-axis').value : 'Y';
-        if ($('mag-status-3d')) $('mag-status-3d').textContent = '正在解析 3D 模型: ' + file.name + ' ...';
+        if ($('mag-status-3d')) $('mag-status-3d').textContent = '正在执行 3D 分层切片与 IEC 60205 计算: ' + file.name + ' ...';
         MagMesh.parseFile(file, unit, axis).then(applyImported3DMesh).catch(function (err) {
           if ($('mag-status-3d')) $('mag-status-3d').textContent = '⚠ 解析失败: ' + (err && err.message ? err.message : String(err));
         });
@@ -927,6 +1148,26 @@
         e.preventDefault();
         drop3d.classList.remove('dragover');
         if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) handle3dFile(e.dataTransfer.files[0]);
+      });
+    }
+    if ($('mag-btn-open-cad2d')) {
+      $('mag-btn-open-cad2d').addEventListener('click', function () {
+        if (!MagCAD2D || !MagCAD2D.openModal) return;
+        MagCAD2D.openModal({
+          currentCore: MagPhys.resolveCore(state.params),
+          onApplyCore: applyCadCoreResult,
+          onSaveToLib: saveCadCoreToLib
+        });
+      });
+    }
+    if ($('mag-btn-view-slice')) {
+      $('mag-btn-view-slice').addEventListener('click', function () {
+        if (!MagCAD2D || !MagCAD2D.openModal || !state.view3D.importedMesh) return;
+        MagCAD2D.openModal({
+          mesh3D: state.view3D.importedMesh,
+          onApplyCore: applyCadCoreResult,
+          onSaveToLib: saveCadCoreToLib
+        });
       });
     }
     if ($('mag-chk-use-mesh')) {
@@ -950,10 +1191,83 @@
         state.params.useImportedMesh = false;
         state.params.coreOverride = null;
         if ($('mag-status-3d')) $('mag-status-3d').textContent = '已清除导入 3D 网格，恢复内置参数化磁芯';
+        if ($('mag-iec-meta-badge')) $('mag-iec-meta-badge').classList.add('hidden');
         syncInputsFromParams();
         recomputeAll();
       });
     }
+
+    // Shared-Leg Magnetic Integration Event Wiring
+    function ensureInteg() {
+      if (!state.params.integrated) state.params.integrated = JSON.parse(JSON.stringify(MagCat.DEFAULT_MAG_INTEGRATED));
+      return state.params.integrated;
+    }
+    if ($('mag-chk-integ-en')) {
+      $('mag-chk-integ-en').addEventListener('change', function () {
+        ensureInteg().enabled = this.checked;
+        syncInputsFromParams();
+        recomputeAll();
+      });
+    }
+    if ($('mag-sel-integ-topo')) {
+      $('mag-sel-integ-topo').addEventListener('change', function () {
+        ensureInteg().topo = this.value;
+        syncInputsFromParams();
+        recomputeAll();
+      });
+    }
+    if ($('mag-btn-imp-dab-integ')) {
+      $('mag-btn-imp-dab-integ').addEventListener('click', function () { importFromTopology('dab_integ'); });
+    }
+    if ($('mag-btn-integ-preset-pq3')) {
+      $('mag-btn-integ-preset-pq3').addEventListener('click', function () {
+        var ig = ensureInteg();
+        ig.enabled = true; ig.topo = 'tr1_tr2_lr';
+        ig.shAPol = 'subtractive'; ig.kA1 = 0.50; ig.kA2 = 0.50; ig.kALr = 0.20;
+        ig.shBPol = 'subtractive'; ig.kB1 = 0.50; ig.kBLr = 0.75; ig.lrHasOuterLeg = false;
+        syncInputsFromParams(); recomputeAll();
+      });
+    }
+    if ($('mag-btn-integ-preset-2u')) {
+      $('mag-btn-integ-preset-2u').addEventListener('click', function () {
+        var ig = ensureInteg();
+        ig.enabled = true; ig.topo = 'tr_lr';
+        ig.shAPol = 'subtractive'; ig.kA1 = 0.50; ig.kA2 = 0.50;
+        syncInputsFromParams(); recomputeAll();
+      });
+    }
+    function bindIgNum(id, prop, clearImpFlux) {
+      var el = $(id);
+      if (!el) return;
+      el.addEventListener('input', function () {
+        var v = parseFloat(this.value);
+        if (!isFinite(v)) return;
+        var ig = ensureInteg();
+        ig[prop] = v;
+        if (clearImpFlux) ig.importedAuxFlux = null;
+        recomputeAll();
+      });
+    }
+    bindIgNum('mag-ig-laux', 'auxIndUh', true);
+    bindIgNum('mag-ig-naux', 'auxTurns', true);
+    bindIgNum('mag-ig-irms', 'auxIRms', true);
+    bindIgNum('mag-ig-phase', 'auxPhaseDeg', true);
+    bindIgNum('mag-ig-idc', 'auxIDc', true);
+    bindIgNum('mag-ig-bsataux', 'auxBsat', false);
+    bindIgNum('mag-ig-aeaux', 'auxAeMm2', false);
+    bindIgNum('mag-ig-veaux', 'auxVeMm3', false);
+    bindIgNum('mag-ig-shA-ae', 'shAAeMm2', false);
+    bindIgNum('mag-ig-shA-ve', 'shAVeMm3', false);
+    bindIgNum('mag-ig-kA1', 'kA1', false);
+    bindIgNum('mag-ig-kA2', 'kA2', false);
+    bindIgNum('mag-ig-kALr', 'kALr', false);
+    bindIgNum('mag-ig-shB-ae', 'shBAeMm2', false);
+    bindIgNum('mag-ig-shB-ve', 'shBVeMm3', false);
+    bindIgNum('mag-ig-kB1', 'kB1', false);
+    bindIgNum('mag-ig-kBLr', 'kBLr', false);
+    if ($('mag-ig-shA-pol')) $('mag-ig-shA-pol').addEventListener('change', function () { ensureInteg().shAPol = this.value; recomputeAll(); });
+    if ($('mag-ig-shB-pol')) $('mag-ig-shB-pol').addEventListener('change', function () { ensureInteg().shBPol = this.value; recomputeAll(); });
+    if ($('mag-ig-lrout')) $('mag-ig-lrout').addEventListener('change', function () { ensureInteg().lrHasOuterLeg = this.checked; recomputeAll(); });
 
     if ($('mag-sel-mat-cat')) $('mag-sel-mat-cat').addEventListener('change', function () { state.params.coreCat = this.value; syncMaterialDropdowns(); applySelectedMaterial(true); });
     if ($('mag-sel-mat-vendor')) $('mag-sel-mat-vendor').addEventListener('change', function () { state.params.coreVendor = this.value; syncMaterialDropdowns(); applySelectedMaterial(true); });
@@ -1312,6 +1626,7 @@
     }
     var base = MagCat.createParams(state.activePresetId);
     state.params = Object.assign({}, base, data.params);
+    state.params.integrated = Object.assign({}, base.integrated, data.params.integrated || {});
     populateCoreSelect();
     syncInputsFromParams();
     recomputeAll();

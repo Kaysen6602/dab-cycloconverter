@@ -837,12 +837,280 @@
     }
   }
 
+  // ==================== 3D Shared-Leg Magnetic Integration Multi-Unit Core Renderer ====================
+  function renderIntegrated3DView(ctx, W, H, T, sol, params, viewState) {
+    var ig = sol.integrated;
+    var core = sol.core;
+    var th = sol.thermal;
+    var is3 = ig.topo === 'tr1_tr2_lr';
+    var isDualTr = ig.topo === 'tr1_tr2';
+    var mode = (viewState && viewState.mode) || 'thermal';
+    var cutaway = clamp(viewState && typeof viewState.cutaway === 'number' ? viewState.cutaway : 0.45, 0, 1);
+    var yaw = (viewState && typeof viewState.yaw === 'number') ? viewState.yaw : 0.48;
+    var pitch = (viewState && typeof viewState.pitch === 'number') ? viewState.pitch : 0.34;
+    var zoom = (viewState && viewState.zoom) || 1.02;
+    var animT = (viewState && viewState.animT) || 0;
+
+    var bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, T.bgTop);
+    bg.addColorStop(1, T.bgBot);
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    var cam = makeCamera(yaw, pitch, zoom * (is3 ? 0.88 : 0.96), W, H, 1.0);
+    var totL = is3 ? 2.55 : 2.05;
+    var Ht = 1.05;
+    var D = 0.78;
+    var bw = 0.66;
+    var yokeH = (Ht - bw) * 0.5;
+    var cutD = D * (1 - 0.44 * cutaway);
+    var zShift = -0.22 * D * cutaway;
+
+    // Floor grid
+    var yFloor = -Ht * 0.5 - 0.14;
+    ctx.strokeStyle = T.grid;
+    ctx.lineWidth = 1;
+    for (var gi = -3; gi <= 3; gi++) {
+      var p1 = cam.project([gi * 0.5, yFloor, -1.2]);
+      var p2 = cam.project([gi * 0.5, yFloor, 1.2]);
+      ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+      var p3 = cam.project([-1.5, yFloor, gi * 0.4]);
+      var p4 = cam.project([1.5, yFloor, gi * 0.4]);
+      ctx.beginPath(); ctx.moveTo(p3.x, p3.y); ctx.lineTo(p4.x, p4.y); ctx.stroke();
+    }
+
+    function legById(id) {
+      for (var i = 0; i < ig.legs.length; i++) if (ig.legs[i].id === id) return ig.legs[i];
+      return ig.legs[0];
+    }
+    function legColor(lg, isShared) {
+      var u = clamp((lg ? lg.utilPct : 35) / 100, 0.06, 1.0);
+      if (mode === 'flux') return fieldColorRgb(u);
+      if (mode === 'thermal') return thermalColorRgb(clamp(0.25 + 0.72 * u, 0.15, 1.0));
+      if (isShared) return lg && lg.status === 'SAT' ? [239, 68, 68] : [139, 92, 246];
+      return T.coreBase;
+    }
+
+    var coreAlpha = mode === 'flux' ? 0.54 : (mode === 'current' ? 0.46 : 0.96);
+    var windAlpha = mode === 'flux' ? 0.62 : 0.95;
+    var faces = [];
+
+    // Unified monolithic top & bottom yokes
+    var yokeCol = mode === 'flux' ? fieldColorRgb(clamp((ig.worstLeg.utilPct || 40) / 140, 0.12, 0.85))
+      : (mode === 'thermal' ? thermalColorRgb(0.42) : T.coreBase);
+    addBox(faces, 0, bw * 0.5 + yokeH * 0.5, zShift, totL, yokeH, cutD, yokeCol, coreAlpha, 'rgba(255,255,255,0.16)', false);
+    addBox(faces, 0, -bw * 0.5 - yokeH * 0.5, zShift, totL, yokeH, cutD, yokeCol, coreAlpha, 'rgba(255,255,255,0.16)', false);
+
+    function addPostWithCoil(xPos, rad, coilCol, hasGap, lgInfo) {
+      var pCol = legColor(lgInfo, false);
+      if (hasGap) {
+        var gH = 0.08;
+        var segH = (bw - gH) * 0.5;
+        if (core.isRoundCenter) {
+          addSmoothShellY(faces, xPos, -bw * 0.5, -gH * 0.5, 0, rad, 0, 20, 0, Math.PI * 2, pCol, coreAlpha, false);
+          addSmoothShellY(faces, xPos, gH * 0.5, bw * 0.5, 0, rad, 0, 20, 0, Math.PI * 2, pCol, coreAlpha, false);
+          addSmoothShellY(faces, xPos, -gH * 0.5, gH * 0.5, 0, rad * 0.95, 0, 18, 0, Math.PI * 2, mode === 'flux' ? [250, 204, 21] : T.gapSpacer, 0.9, true);
+        } else {
+          addBox(faces, xPos, -0.5 * (gH * 0.5 + bw * 0.5), 0, rad * 2, segH, D * 0.72, pCol, coreAlpha, null, false);
+          addBox(faces, xPos, 0.5 * (gH * 0.5 + bw * 0.5), 0, rad * 2, segH, D * 0.72, pCol, coreAlpha, null, false);
+          addBox(faces, xPos, 0, 0, rad * 1.9, gH, D * 0.68, mode === 'flux' ? [250, 204, 21] : T.gapSpacer, 0.9, null, true);
+        }
+      } else {
+        if (core.isRoundCenter) {
+          addSmoothShellY(faces, xPos, -bw * 0.5, bw * 0.5, 0, rad, 0, 20, 0, Math.PI * 2, pCol, coreAlpha, false);
+        } else {
+          addBox(faces, xPos, 0, 0, rad * 2, bw, D * 0.72, pCol, coreAlpha, null, false);
+        }
+      }
+      // Copper coil cutaway sleeve around post
+      var openH = cutaway > 0.04 ? (0.55 * Math.PI * cutaway) : 0;
+      var a0 = openH > 0 ? (Math.PI * 0.5 + openH) : 0;
+      var a1 = openH > 0 ? (Math.PI * 2.5 - openH) : Math.PI * 2;
+      var rIn = rad + 0.025;
+      var rOut = rad + 0.135;
+      var nBands = 4;
+      var bandStep = (bw * 0.80) / nBands;
+      for (var bi = 0; bi < nBands; bi++) {
+        var yb0 = -bw * 0.40 + bi * bandStep + 0.01;
+        var yb1 = yb0 + bandStep - 0.02;
+        addSmoothShellY(faces, xPos, yb0, yb1, 0, rOut, rIn, 18, a0, a1, coilCol, windAlpha, true);
+      }
+    }
+
+    var callouts = [];
+    var fluxLoops = [];
+    var yLoop = bw * 0.5 + yokeH * 0.5;
+
+    if (is3) {
+      // 3-unit monolithic PQ/EE: T2_out | T2 | SharedA | T1 | SharedB | Lr | (optional Lr_out)
+      var xT2Out = -totL * 0.5 + 0.07;
+      var xT2 = -0.78;
+      var xShA = -0.36;
+      var xT1 = 0.05;
+      var xShB = 0.47;
+      var xLr = 0.88;
+      var xLrOut = totL * 0.5 - 0.07;
+
+      var lgT2Out = legById('t2_outer'), lgT2 = legById('tr2_center'), lgShA = legById('shared_a');
+      var lgT1 = legById('main_center'), lgShB = legById('shared_b'), lgLr = legById('lr_center');
+      var lgLrOut = ig.lrHasOuterLeg ? legById('lr_outer') : null;
+
+      addBox(faces, xT2Out, 0, zShift, 0.12, bw, cutD, legColor(lgT2Out, false), coreAlpha, 'rgba(255,255,255,0.12)', false);
+      addPostWithCoil(xT2, 0.135, T.priCu, false, lgT2);
+      addBox(faces, xShA, 0, zShift, 0.15, bw, cutD, legColor(lgShA, true), coreAlpha, 'rgba(192,132,252,0.75)', false);
+      addPostWithCoil(xT1, 0.135, T.priCu, false, lgT1);
+      addBox(faces, xShB, 0, zShift, 0.15, bw, cutD, legColor(lgShB, true), coreAlpha, 'rgba(244,114,182,0.75)', false);
+      addPostWithCoil(xLr, 0.135, T.secCu, true, lgLr);
+      if (ig.lrHasOuterLeg) {
+        addBox(faces, xLrOut, 0, zShift, 0.12, bw, cutD, legColor(lgLrOut, false), coreAlpha, 'rgba(255,255,255,0.12)', false);
+      }
+
+      callouts.push(
+        { p: [xT2, Ht * 0.5 + 0.12, 0], txt: 'T2 ' + lgT2.bMaxMt.toFixed(0) + 'mT', col: '#38bdf8' },
+        { p: [xShA, Ht * 0.5 + 0.25, 0], txt: '共用A ' + lgShA.utilPct.toFixed(0) + '%', col: lgShA.status === 'SAT' ? '#ef4444' : '#c084fc' },
+        { p: [xT1, Ht * 0.5 + 0.12, 0], txt: 'T1 ' + lgT1.bMaxMt.toFixed(0) + 'mT', col: '#38bdf8' },
+        { p: [xShB, Ht * 0.5 + 0.25, 0], txt: '共用B ' + lgShB.utilPct.toFixed(0) + '%', col: lgShB.status === 'SAT' ? '#ef4444' : '#fb7185' },
+        { p: [xLr, Ht * 0.5 + 0.12, 0], txt: 'Lr(气隙) ' + lgLr.bMaxMt.toFixed(0) + 'mT', col: '#2dd4bf' }
+      );
+      fluxLoops.push(
+        { x0: xT2, x1: xShA, dir: 1, col: '#38bdf8' },
+        { x0: xT1, x1: xShA, dir: ig.polA === 'additive' ? -1 : 1, col: '#fbbf24' },
+        { x0: xT1, x1: xShB, dir: 1, col: '#fbbf24' },
+        { x0: xLr, x1: xShB, dir: ig.polB === 'additive' ? -1 : 1, col: '#2dd4bf' }
+      );
+    } else {
+      // 2-unit monolithic core: LeftOut | Main | SharedA | Aux | RightOut
+      var xLOut = -totL * 0.5 + 0.08;
+      var xMain = -0.48;
+      var xSh = 0.0;
+      var xAux = 0.48;
+      var xROut = totL * 0.5 - 0.08;
+
+      var lgM = legById('main_center');
+      var lgSh = legById('shared_a');
+      var lgAx = isDualTr ? legById('tr2_center') : legById('lr_center');
+      var lgMO = legById('main_outer');
+
+      addBox(faces, xLOut, 0, zShift, 0.13, bw, cutD, legColor(lgMO, false), coreAlpha, 'rgba(255,255,255,0.12)', false);
+      addPostWithCoil(xMain, 0.155, T.priCu, !sol.magCkt.isDistPowder && sol.magCkt.gapTotalMm > 0.05, lgM);
+      addBox(faces, xSh, 0, zShift, 0.17, bw, cutD, legColor(lgSh, true), coreAlpha, 'rgba(192,132,252,0.82)', false);
+      addPostWithCoil(xAux, 0.155, isDualTr ? T.priCu : T.secCu, !isDualTr, lgAx);
+      addBox(faces, xROut, 0, zShift, 0.13, bw, cutD, legColor(lgMO, false), coreAlpha, 'rgba(255,255,255,0.12)', false);
+
+      callouts.push(
+        { p: [xMain, Ht * 0.5 + 0.14, 0], txt: (isDualTr ? 'T1 ' : '主磁件 ') + lgM.bMaxMt.toFixed(0) + 'mT', col: '#38bdf8' },
+        { p: [xSh, Ht * 0.5 + 0.27, 0], txt: '共用边柱 ' + lgSh.bMaxMt.toFixed(0) + 'mT (' + lgSh.utilPct.toFixed(0) + '%)', col: lgSh.status === 'SAT' ? '#ef4444' : '#c084fc' },
+        { p: [xAux, Ht * 0.5 + 0.14, 0], txt: (isDualTr ? 'T2 ' : 'Lr(气隙) ') + lgAx.bMaxMt.toFixed(0) + 'mT', col: '#2dd4bf' }
+      );
+      fluxLoops.push(
+        { x0: xMain, x1: xSh, dir: 1, col: '#fbbf24' },
+        { x0: xAux, x1: xSh, dir: ig.polA === 'additive' ? -1 : 1, col: '#2dd4bf' }
+      );
+    }
+
+    // Painter's algorithm Z-sort + Lambert/Phong
+    var lightDir = [0.46, 0.72, 0.52];
+    var lLen = Math.hypot(lightDir[0], lightDir[1], lightDir[2]);
+    lightDir = [lightDir[0] / lLen, lightDir[1] / lLen, lightDir[2] / lLen];
+    var projFaces = [];
+    for (var fi = 0; fi < faces.length; fi++) {
+      var f = faces[fi], pts3 = f.pts, tPts = [], pPts = [], zSum = 0;
+      for (var pi = 0; pi < pts3.length; pi++) {
+        var tv = cam.transform(pts3[pi]);
+        tPts.push(tv); zSum += tv[2]; pPts.push(cam.project(pts3[pi]));
+      }
+      var e1 = [tPts[1][0] - tPts[0][0], tPts[1][1] - tPts[0][1], tPts[1][2] - tPts[0][2]];
+      var e2 = [tPts[2][0] - tPts[0][0], tPts[2][1] - tPts[0][1], tPts[2][2] - tPts[0][2]];
+      var nx = e1[1] * e2[2] - e1[2] * e2[1], ny = e1[2] * e2[0] - e1[0] * e2[2], nz = e1[0] * e2[1] - e1[1] * e2[0];
+      var nLen = Math.hypot(nx, ny, nz) || 1;
+      var shade = 0.48 + 0.50 * Math.abs((nx * lightDir[0] + ny * lightDir[1] + nz * lightDir[2]) / nLen);
+      projFaces.push({ pPts: pPts, zAvg: zSum / pts3.length, fill: rgbStr(f.rgb, shade, f.alpha, f.glossy ? 16 : 0), stroke: f.stroke });
+    }
+    projFaces.sort(function (a, b) { return a.zAvg - b.zAvg; });
+    for (fi = 0; fi < projFaces.length; fi++) {
+      var pf = projFaces[fi];
+      ctx.beginPath();
+      ctx.moveTo(pf.pPts[0].x, pf.pPts[0].y);
+      for (var k = 1; k < pf.pPts.length; k++) ctx.lineTo(pf.pPts[k].x, pf.pPts[k].y);
+      ctx.closePath();
+      if (pf.fill) { ctx.fillStyle = pf.fill; ctx.fill(); }
+      if (pf.stroke) { ctx.strokeStyle = pf.stroke; ctx.lineWidth = 0.9; ctx.stroke(); }
+    }
+
+    // Animated flux cancellation / addition loops
+    for (var fli = 0; fli < fluxLoops.length; fli++) {
+      var fl = fluxLoops[fli];
+      var ptsL = [
+        [fl.x0, -yLoop, 0.05], [fl.x0, yLoop, 0.05],
+        [fl.x1, yLoop, 0.05], [fl.x1, -yLoop, 0.05], [fl.x0, -yLoop, 0.05]
+      ];
+      ctx.strokeStyle = fl.col;
+      ctx.lineWidth = mode === 'flux' ? 2.2 : 1.25;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      for (var li2 = 0; li2 < ptsL.length; li2++) {
+        var pl = cam.project(ptsL[li2]);
+        if (li2 === 0) ctx.moveTo(pl.x, pl.y); else ctx.lineTo(pl.x, pl.y);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      for (var mp = 0; mp < 4; mp++) {
+        var uL = fl.dir > 0 ? ((mp / 4 + animT * 0.50) % 1) : (1 - ((mp / 4 + animT * 0.50) % 1));
+        var sF = uL * 4, sI = Math.floor(sF) % 4, fL = sF - Math.floor(sF);
+        var A = ptsL[sI], B = ptsL[sI + 1];
+        var qp = cam.project([A[0] + (B[0] - A[0]) * fL, A[1] + (B[1] - A[1]) * fL, 0.05]);
+        ctx.fillStyle = fl.col;
+        ctx.beginPath(); ctx.arc(qp.x, qp.y, 3.3, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // Floating leg callout tags
+    ctx.font = '700 10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (var ci = 0; ci < callouts.length; ci++) {
+      var cItem = callouts[ci];
+      var cp = cam.project(cItem.p);
+      var tw = ctx.measureText(cItem.txt).width + 10;
+      ctx.fillStyle = T.isLight ? 'rgba(255,255,255,0.90)' : 'rgba(15,23,42,0.88)';
+      ctx.fillRect(cp.x - tw * 0.5, cp.y - 9, tw, 18);
+      ctx.strokeStyle = cItem.col;
+      ctx.lineWidth = 1.1;
+      ctx.strokeRect(cp.x - tw * 0.5, cp.y - 9, tw, 18);
+      ctx.fillStyle = cItem.col;
+      ctx.fillText(cItem.txt, cp.x, cp.y + 0.5);
+    }
+
+    // HUD Header
+    ctx.fillStyle = T.textStrong;
+    ctx.font = '700 12px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText('🔗 3D 磁集成共用边柱模型 · ' + ig.topoLabel, 12, 10);
+    ctx.fillStyle = T.text;
+    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillText(
+      '柱A抵消 ' + ig.cancelAPct.toFixed(1) + '%' + (is3 ? (' · 柱B抵消 ' + ig.cancelBPct.toFixed(1) + '%') : '') +
+      ' · 铁损净省 ' + (ig.pCoreSavingW >= 0 ? '+' : '') + ig.pCoreSavingW.toFixed(2) + 'W (' + ig.savingPct.toFixed(1) + '%) · 最严苛柱 ' + ig.worstLeg.name + ' ' + ig.worstLeg.utilPct.toFixed(0) + '%',
+      12, 28
+    );
+    ctx.fillStyle = T.text;
+    ctx.font = '10.5px system-ui, -apple-system, sans-serif';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText('紫色/粉色边框为共用边柱 · 虚线粒子实时展示共用柱内反相抵消 / 同相叠加磁通流向 · 拖拽旋转 3D', 12, H - 8);
+  }
+
   // ==================== Main 3D Renderer ====================
   function render3DView(canvas, sol, params, viewState) {
     var setup = setupCanvas(canvas, 380);
     if (!setup || !sol) return;
     var ctx = setup.ctx, W = setup.w, H = setup.h;
     var T = getTheme();
+
+    var importedMesh = (viewState && viewState.importedMesh) || null;
+    var useMesh = !!(params.useImportedMesh && importedMesh && importedMesh.hasMesh);
+    if (sol.integrated && sol.integrated.enabled && !useMesh) {
+      renderIntegrated3DView(ctx, W, H, T, sol, params, viewState);
+      return;
+    }
 
     var core = sol.core;
     var mag = sol.magCkt;

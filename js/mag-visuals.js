@@ -994,7 +994,168 @@
       }).join('') +
       '</tbody></table></div>';
 
+    if (sol.integrated && sol.integrated.enabled) {
+      var igS = sol.integrated;
+      md += '\n\n## 5. 磁集成共用边柱磁通与逐柱饱和校核\n' +
+        '- **集成构型**: ' + igS.topoLabel + '\n' +
+        '- **体积守恒校验**: 集成总有效体积 ' + igS.veIntegratedMm3 + ' mm³ vs 分立 ' + igS.veSeparateMm3 + ' mm³（共用段 ' + igS.veSharedMm3 + ' mm³，误差 ' + igS.volErrPct.toFixed(2) + '%）\n' +
+        '- **铁损抵消效益**: 集成总铁损 **' + igS.pCoreIntegratedW.toFixed(2) + ' W** vs 分立 ' + igS.pCoreSeparateW.toFixed(2) + ' W（净节省 ' + (igS.pCoreSavingW >= 0 ? '+' : '') + igS.pCoreSavingW.toFixed(2) + ' W / ' + igS.savingPct.toFixed(1) + '%）\n' +
+        '| 磁柱 | 磁通叠加式 | Ae (mm²) | 瞬时 Bmax | 包络 Benv | %Bsat | 判定 |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n' +
+        igS.legs.map(function (l) {
+          return '| ' + l.name + ' | ' + l.formula + ' | ' + l.aeMm2 + ' | ' + l.bMaxMt.toFixed(1) + ' mT | ' + l.bEnvMt.toFixed(1) + ' mT | ' + l.utilPct.toFixed(1) + '% | ' + l.status + ' |';
+        }).join('\n');
+    }
+
     return { md: md, html: html };
+  }
+
+  // 9. Magnetic Integration Multi-Leg Instantaneous Flux Density Chart B_leg(t) vs Bsat(T)
+  function renderIntegratedLegFluxChart(canvas, sol) {
+    var setup = setupCanvas(canvas, 245);
+    if (!setup || !sol || !sol.integrated || !sol.integrated.enabled) return;
+    var ctx = setup.ctx, W = setup.w, H = setup.h;
+    var T = getTheme();
+    var ig = sol.integrated;
+    var legs = ig.legs || [];
+    if (!legs.length) return;
+
+    var pad = { left: 54, right: 20, top: 38, bottom: 26 };
+    var pw = W - pad.left - pad.right;
+    var ph = H - pad.top - pad.bottom;
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = T.bg;
+    ctx.fillRect(pad.left, pad.top, pw, ph);
+
+    var bLim = 120;
+    var bsatMin = Infinity;
+    for (var i = 0; i < legs.length; i++) {
+      if (legs[i].bMaxMt > bLim) bLim = legs[i].bMaxMt;
+      if (legs[i].bsatMt < bsatMin) bsatMin = legs[i].bsatMt;
+    }
+    bLim = Math.max(bLim * 1.16, bsatMin * 1.08);
+
+    ctx.strokeStyle = T.grid;
+    ctx.lineWidth = 1;
+    for (var g = 0; g <= 4; g++) {
+      var gy = pad.top + (ph * g) / 4;
+      ctx.beginPath(); ctx.moveTo(pad.left, gy); ctx.lineTo(pad.left + pw, gy); ctx.stroke();
+      ctx.fillStyle = T.text;
+      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      ctx.fillText((bLim * (1 - 2 * g / 4)).toFixed(0) + 'mT', pad.left - 6, gy);
+    }
+    for (var gxIdx = 0; gxIdx <= 4; gxIdx++) {
+      var gx = pad.left + (pw * gxIdx) / 4;
+      ctx.beginPath(); ctx.moveTo(gx, pad.top); ctx.lineTo(gx, pad.top + ph); ctx.stroke();
+      ctx.fillStyle = T.text;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillText((gxIdx * 0.25).toFixed(2) + ' Ts', gx, pad.top + ph + 5);
+    }
+
+    function yOf(bMt) { return pad.top + ph * (0.5 - 0.5 * (bMt / bLim)); }
+
+    // ±Bsat red dashed limits
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';
+    ctx.lineWidth = 1.3;
+    ctx.setLineDash([5, 4]);
+    var yPosSat = yOf(bsatMin), yNegSat = yOf(-bsatMin);
+    ctx.beginPath();
+    ctx.moveTo(pad.left, yPosSat); ctx.lineTo(pad.left + pw, yPosSat);
+    ctx.moveTo(pad.left, yNegSat); ctx.lineTo(pad.left + pw, yNegSat);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#f87171';
+    ctx.font = '9.5px ui-monospace, monospace';
+    ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+    ctx.fillText('±Bsat(T) = ' + bsatMin.toFixed(0) + ' mT', pad.left + pw - 4, yPosSat - 2);
+
+    var palette = {
+      main_center: '#38bdf8',
+      tr2_center: '#60a5fa',
+      lr_center: '#10b981',
+      shared_a: '#a855f7',
+      shared_b: '#f43f5e',
+      t2_outer: '#f59e0b',
+      main_outer: '#f59e0b',
+      lr_outer: '#94a3b8'
+    };
+
+    var lx = pad.left + 2, ly = 12;
+    ctx.font = '10px system-ui, -apple-system, sans-serif';
+    for (i = 0; i < legs.length; i++) {
+      var lg = legs[i];
+      var arr = lg.bWaveMt;
+      var col = palette[lg.id] || '#38bdf8';
+      ctx.strokeStyle = col;
+      ctx.lineWidth = lg.isShared ? 2.6 : 1.65;
+      if (lg.id.indexOf('outer') >= 0) ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      for (var k = 0; k < arr.length; k++) {
+        var px = pad.left + (pw * k) / Math.max(arr.length - 1, 1);
+        var py = yOf(arr[k]);
+        if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Legend chip
+      var lbl = lg.name.replace(/\s*\(.*?\)/g, '') + ' ' + lg.bMaxMt.toFixed(0) + 'mT';
+      var tw = ctx.measureText(lbl).width + 18;
+      if (lx + tw > W - 10) { lx = pad.left + 2; ly += 13; }
+      ctx.fillStyle = col;
+      ctx.fillRect(lx, ly - 2, 9, lg.isShared ? 4.5 : 3);
+      ctx.fillStyle = T.textStrong;
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(lbl, lx + 12, ly);
+      lx += tw;
+    }
+
+    ctx.strokeStyle = T.axis;
+    ctx.strokeRect(pad.left, pad.top, pw, ph);
+  }
+
+  // 10. Magnetic Integration Per-Leg Bmax/Benv Saturation & Core Loss Table
+  function renderIntegratedLegTable(containerId, sol) {
+    var box = document.getElementById(containerId);
+    if (!box) return;
+    if (!sol || !sol.integrated || !sol.integrated.enabled) {
+      box.innerHTML = '';
+      return;
+    }
+    var ig = sol.integrated;
+    var warnHtml = (ig.splitWarnings && ig.splitWarnings.length)
+      ? ('<div class="opt-banner" style="border-color:rgba(244,63,94,0.55); color:#f43f5e; margin-bottom:8px;">⚠ ' + ig.splitWarnings.join(' · ') + '</div>')
+      : '';
+    var summaryHtml =
+      '<div class="mag-integ-summary-strip">' +
+        '<div class="mag-integ-kpi"><span>集成总铁损 vs 分立</span><strong>' + ig.pCoreIntegratedW.toFixed(2) + ' W <small>vs ' + ig.pCoreSeparateW.toFixed(2) + ' W</small></strong></div>' +
+        '<div class="mag-integ-kpi"><span>磁集成铁损净节省</span><strong style="color:' + (ig.pCoreSavingW >= 0 ? 'var(--green)' : 'var(--red)') + ';">' + (ig.pCoreSavingW >= 0 ? '+' : '') + ig.pCoreSavingW.toFixed(2) + ' W (' + ig.savingPct.toFixed(1) + '%)</strong></div>' +
+        '<div class="mag-integ-kpi"><span>共用柱磁通抵消率</span><strong>柱A ' + ig.cancelAPct.toFixed(1) + '%' + (ig.topo === 'tr1_tr2_lr' ? (' · 柱B ' + ig.cancelBPct.toFixed(1) + '%') : '') + '</strong></div>' +
+        '<div class="mag-integ-kpi"><span>总体积守恒校验</span><strong>' + ig.veIntegratedMm3 + ' / ' + ig.veSeparateMm3 + ' mm³ (误差 ' + ig.volErrPct.toFixed(2) + '%)</strong></div>' +
+      '</div>';
+
+    var rows = ig.legs.map(function (lg) {
+      var stCls = lg.status === 'SAT' ? 'badge-hard' : (lg.status === 'WARN' ? 'badge-pzvs' : 'badge-zvs');
+      var stTxt = lg.status === 'SAT' ? '⚠ 饱和超限' : (lg.status === 'WARN' ? '⚠ 裕量偏紧' : '✓ 安全');
+      return '<tr' + (lg.isShared ? ' style="background:rgba(168,85,247,0.08);"' : '') + '>' +
+        '<td><strong>' + lg.name + '</strong></td>' +
+        '<td style="font-family:var(--font-mono); font-size:11px;">' + lg.formula + '</td>' +
+        '<td>' + lg.aeMm2 + '</td>' +
+        '<td class="num-bold">' + lg.bMaxMt.toFixed(1) + ' mT</td>' +
+        '<td>' + lg.bEnvMt.toFixed(1) + ' mT</td>' +
+        '<td>' + lg.deltaBMt.toFixed(1) + ' mT</td>' +
+        '<td class="num-bold">' + lg.utilPct.toFixed(1) + '%</td>' +
+        '<td>' + (lg.veMm3 > 0 ? (lg.pCoreW.toFixed(2) + ' W') : '—') + '</td>' +
+        '<td><span class="badge ' + stCls + '">' + stTxt + '</span></td>' +
+      '</tr>';
+    }).join('');
+
+    box.innerHTML = warnHtml + summaryHtml +
+      '<div class="table-scroll" style="margin-top:8px;"><table class="data-table" style="font-size:11.5px;">' +
+        '<thead><tr><th>物理磁柱</th><th>磁通叠加公式</th><th>Ae (mm²)</th><th>瞬时 Bmax</th><th>包络 Benv</th><th>ΔB</th><th>%Bsat(T)</th><th>分段铁损</th><th>饱和判定</th></tr></thead>' +
+        '<tbody>' + rows + '</tbody>' +
+      '</table></div>';
   }
 
   // 7. Render 4 Gold-Standard Reference Cards (Efficiency, Cost, Balanced, Min-Volume) + Top-8 Table
@@ -1059,6 +1220,8 @@
     renderTurnsSweepChart: renderTurnsSweepChart,
     renderSecondSweepChart: renderSecondSweepChart,
     generateWindingSpecSheet: generateWindingSpecSheet,
+    renderIntegratedLegFluxChart: renderIntegratedLegFluxChart,
+    renderIntegratedLegTable: renderIntegratedLegTable,
     renderLossDonut: renderLossDonut,
     renderThermalBars: renderThermalBars,
     renderCalcSteps: renderCalcSteps,
