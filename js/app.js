@@ -3327,11 +3327,21 @@
       });
     }
 
-    // Header Actions
+    // Header Actions (Eye-Care Light / Dark theme toggle with localStorage persistence)
+    function syncThemeButtonLabel() {
+      var btn = $('btn-theme');
+      if (!btn) return;
+      var isLight = document.documentElement.getAttribute('data-theme') === 'light';
+      btn.textContent = isLight ? '🌙 深色模式' : '🌿 护眼亮色';
+      btn.title = isLight ? '切换为深色暗夜主题' : '切换为暖纸低蓝光护眼亮色主题';
+    }
+    syncThemeButtonLabel();
     $('btn-theme').addEventListener('click', function () {
       var isLight = document.documentElement.getAttribute('data-theme') === 'light';
       if (isLight) document.documentElement.removeAttribute('data-theme');
       else document.documentElement.setAttribute('data-theme', 'light');
+      try { global.localStorage.setItem('dab_ui_theme', isLight ? 'dark' : 'light'); } catch (e) {}
+      syncThemeButtonLabel();
       if (DABCyclo.activeBranch === 'buckboost' && DABCyclo.BBApp && DABCyclo.BBApp.redraw) {
         DABCyclo.BBApp.redraw();
       } else if (DABCyclo.activeBranch === 'cascade' && DABCyclo.SysApp && DABCyclo.SysApp.redraw) {
@@ -3341,6 +3351,7 @@
       } else {
         renderAll(false);
       }
+      if (DABCyclo.CalcSheet && DABCyclo.CalcSheet.notifyUpdate) DABCyclo.CalcSheet.notifyUpdate();
     });
     var _toastTimer = null;
     DABCyclo.showToast = function (msg, isErr) {
@@ -3503,6 +3514,8 @@
 
   function bootstrap() {
     try {
+      var savedTheme = global.localStorage.getItem('dab_ui_theme');
+      if (savedTheme === 'light') document.documentElement.setAttribute('data-theme', 'light');
       var savedH = parseFloat(global.localStorage.getItem('dab_topo_height'));
       if (isFinite(savedH) && savedH >= 240 && savedH <= 700) {
         state.topoHeight = Math.round(savedH);

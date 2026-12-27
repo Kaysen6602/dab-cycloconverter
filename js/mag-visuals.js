@@ -24,12 +24,12 @@
     var isLight = document.documentElement.getAttribute('data-theme') === 'light';
     return {
       isLight: isLight,
-      bg: isLight ? '#f8fafc' : '#0b1220',
-      grid: isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(148, 163, 184, 0.12)',
-      axis: isLight ? 'rgba(15, 23, 42, 0.25)' : 'rgba(148, 163, 184, 0.28)',
-      text: isLight ? '#334155' : '#94a3b8',
-      textStrong: isLight ? '#0f172a' : '#f1f5f9',
-      track: isLight ? '#e2e8f0' : '#1e293b'
+      bg: isLight ? '#f2efe6' : '#0b1220',
+      grid: isLight ? 'rgba(45, 52, 46, 0.09)' : 'rgba(148, 163, 184, 0.12)',
+      axis: isLight ? 'rgba(45, 52, 46, 0.28)' : 'rgba(148, 163, 184, 0.28)',
+      text: isLight ? '#525c55' : '#94a3b8',
+      textStrong: isLight ? '#262c28' : '#f1f5f9',
+      track: isLight ? '#dedad0' : '#1e293b'
     };
   }
 

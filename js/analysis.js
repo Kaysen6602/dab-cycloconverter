@@ -26,26 +26,26 @@
   function getTheme() {
     var isLight = document.documentElement.getAttribute('data-theme') === 'light';
     return {
-      bg: isLight ? '#f8fafc' : '#0b1220',
-      grid: isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(148, 163, 184, 0.12)',
-      axis: isLight ? 'rgba(15, 23, 42, 0.28)' : 'rgba(148, 163, 184, 0.30)',
-      text: isLight ? '#334155' : '#94a3b8',
-      textStrong: isLight ? '#0f172a' : '#f1f5f9',
-      eff: '#10b981',
-      euLine: '#f59e0b',
-      cecLine: '#38bdf8',
-      lossBar: isLight ? 'rgba(244, 63, 94, 0.25)' : 'rgba(244, 63, 94, 0.28)',
-      lossBorder: '#f43f5e',
-      zvsPri: '#0ea5e9',
-      zvsSec: '#a855f7',
-      vcr: '#f59e0b',
-      ir: '#38bdf8',
-      warn: '#ef4444',
-      mag: '#38bdf8',
-      phase: '#a78bfa',
-      fftRaw: isLight ? 'rgba(100, 116, 139, 0.45)' : 'rgba(148, 163, 184, 0.35)',
-      fftFilt: '#10b981',
-      fftLf: '#f59e0b'
+      bg: isLight ? '#f2efe6' : '#0b1220',
+      grid: isLight ? 'rgba(45, 52, 46, 0.09)' : 'rgba(148, 163, 184, 0.12)',
+      axis: isLight ? 'rgba(45, 52, 46, 0.28)' : 'rgba(148, 163, 184, 0.30)',
+      text: isLight ? '#525c55' : '#94a3b8',
+      textStrong: isLight ? '#262c28' : '#f1f5f9',
+      eff: isLight ? '#1f7a55' : '#10b981',
+      euLine: isLight ? '#b86812' : '#f59e0b',
+      cecLine: isLight ? '#1d6f8a' : '#38bdf8',
+      lossBar: isLight ? 'rgba(184, 59, 78, 0.20)' : 'rgba(244, 63, 94, 0.28)',
+      lossBorder: isLight ? '#b83b4e' : '#f43f5e',
+      zvsPri: isLight ? '#1d6f8a' : '#0ea5e9',
+      zvsSec: isLight ? '#6b4fa1' : '#a855f7',
+      vcr: isLight ? '#b86812' : '#f59e0b',
+      ir: isLight ? '#1d6f8a' : '#38bdf8',
+      warn: isLight ? '#b83b4e' : '#ef4444',
+      mag: isLight ? '#1d6f8a' : '#38bdf8',
+      phase: isLight ? '#6b4fa1' : '#a78bfa',
+      fftRaw: isLight ? 'rgba(85, 95, 88, 0.42)' : 'rgba(148, 163, 184, 0.35)',
+      fftFilt: isLight ? '#1f7a55' : '#10b981',
+      fftLf: isLight ? '#b86812' : '#f59e0b'
     };
   }
 

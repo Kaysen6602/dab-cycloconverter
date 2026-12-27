@@ -605,15 +605,20 @@
     var active = mag >= minThresh;
     var showRmsFallback = isCapShunt && !active && opts && opts.rmsFallback >= 0.0005;
 
-    var color = colorMode === 'diode' ? '#f97316'
-      : (colorMode === 'mag' ? '#38bdf8'
-        : (colorMode === 'cap' ? '#a78bfa' : '#10b981'));
+    var isLight = document.documentElement.getAttribute('data-theme') === 'light';
+    var color = isLight
+      ? (colorMode === 'diode' ? '#c2571a'
+        : (colorMode === 'mag' ? '#1d6f8a'
+          : (colorMode === 'cap' ? '#6b4fa1' : '#1f7a55')))
+      : (colorMode === 'diode' ? '#f97316'
+        : (colorMode === 'mag' ? '#38bdf8'
+          : (colorMode === 'cap' ? '#a78bfa' : '#10b981')));
 
     if (line) {
       if (!active && !showRmsFallback) {
         line.style.opacity = '0.07';
         line.style.strokeWidth = '1.6';
-        line.style.stroke = '#475569';
+        line.style.stroke = isLight ? '#6b746d' : '#475569';
       } else if (showRmsFallback) {
         line.style.opacity = '0.32';
         line.style.strokeWidth = '1.8';
@@ -684,19 +689,20 @@
         diEl.setAttribute('class', 'mos-diode ' + (st === SC.BODY_DIODE ? 'state-diode' : 'state-off'));
       }
       if (subEl) {
+        var isL = document.documentElement.getAttribute('data-theme') === 'light';
         var zSt = cycle.zvsInfo[nm].status;
         if (st === SC.BODY_DIODE) {
           subEl.textContent = 'Diode';
-          subEl.setAttribute('fill', '#f97316');
+          subEl.setAttribute('fill', isL ? '#c2571a' : '#f97316');
         } else if (zSt === 'LINE_ON') {
           subEl.textContent = '常通';
-          subEl.setAttribute('fill', '#34d399');
+          subEl.setAttribute('fill', isL ? '#1f7a55' : '#34d399');
         } else if (st === SC.FWD_ON || st === SC.REV_SYNC) {
           subEl.textContent = cycle.dev[nm].iDrain[sampleIdx].toFixed(1) + 'A';
-          subEl.setAttribute('fill', st === SC.FWD_ON ? '#10b981' : '#22d3ee');
+          subEl.setAttribute('fill', st === SC.FWD_ON ? (isL ? '#1f7a55' : '#10b981') : (isL ? '#187b88' : '#22d3ee'));
         } else {
           subEl.textContent = zSt === 'HARD' ? 'HARD' : (zSt === 'ZVS' ? 'ZVS' : '');
-          subEl.setAttribute('fill', zSt === 'HARD' ? '#f43f5e' : '#64748b');
+          subEl.setAttribute('fill', zSt === 'HARD' ? (isL ? '#b83b4e' : '#f43f5e') : (isL ? '#6b746d' : '#64748b'));
         }
       }
     }

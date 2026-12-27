@@ -159,9 +159,9 @@
       c1: '#38bdf8', c2: '#fb923c', c3: '#a78bfa', c4: '#34d399', c5: '#f43f5e', c6: '#facc15',
       dtFill: 'rgba(244,63,94,0.14)', segAlt: 'rgba(148,163,184,0.06)'
     } : {
-      bg: '#ffffff', grid: '#e2e8f0', axis: '#94a3b8', text: '#0f172a', muted: '#475569',
-      c1: '#0284c7', c2: '#ea580c', c3: '#7c3aed', c4: '#059669', c5: '#dc2626', c6: '#ca8a04',
-      dtFill: 'rgba(220,38,38,0.10)', segAlt: 'rgba(15,23,42,0.03)'
+      bg: '#f7f5ee', grid: '#dedad0', axis: '#8b928b', text: '#2b312d', muted: '#555f58',
+      c1: '#1d6f8a', c2: '#b86812', c3: '#6b4fa1', c4: '#1f7a55', c5: '#b83b4e', c6: '#9a7014',
+      dtFill: 'rgba(184,59,78,0.09)', segAlt: 'rgba(45,52,46,0.032)'
     };
   }
 

@@ -70,11 +70,11 @@
     var isLight = document.documentElement.getAttribute('data-theme') === 'light';
     return {
       isLight: isLight,
-      bgTop: isLight ? '#f1f5f9' : '#080f1d',
-      bgBot: isLight ? '#e2e8f0' : '#0d1729',
-      grid: isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(148, 163, 184, 0.10)',
-      text: isLight ? '#334155' : '#94a3b8',
-      textStrong: isLight ? '#0f172a' : '#f1f5f9',
+      bgTop: isLight ? '#f2efe6' : '#080f1d',
+      bgBot: isLight ? '#e5e2d7' : '#0d1729',
+      grid: isLight ? 'rgba(45, 52, 46, 0.09)' : 'rgba(148, 163, 184, 0.10)',
+      text: isLight ? '#525c55' : '#94a3b8',
+      textStrong: isLight ? '#262c28' : '#f1f5f9',
       coreBase: isLight ? [70, 82, 100] : [74, 88, 110],
       bobbin: isLight ? [148, 163, 184] : [96, 112, 134],
       priCu: [228, 132, 54],

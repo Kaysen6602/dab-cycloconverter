@@ -24,9 +24,10 @@
   function getTheme() {
     var isLight = document.documentElement.getAttribute('data-theme') === 'light';
     return {
-      text: isLight ? '#334155' : '#94a3b8',
-      textStrong: isLight ? '#0f172a' : '#f1f5f9',
-      track: isLight ? '#e2e8f0' : '#1e293b'
+      isLight: isLight,
+      text: isLight ? '#525c55' : '#94a3b8',
+      textStrong: isLight ? '#262c28' : '#f1f5f9',
+      track: isLight ? '#dedad0' : '#1e293b'
     };
   }
 
@@ -114,12 +115,13 @@
 
     ctx.clearRect(0, 0, W, H);
     var p = lossData.passives;
+    var L = T.isLight;
     var segments = [
-      { label: '原边 MOS (4管)', value: lossData.priSum.total, color: '#0ea5e9' },
-      { label: '副边 MOS (8管)', value: lossData.secSum.total, color: '#10b981' },
-      { label: '磁件 (Tr+Lr)', value: p.magTotal, color: '#f59e0b' },
-      { label: '电容+铜排 (Cdc/Cr/Cac/Bus)', value: p.capTotal + (p.busPriLoss || 0), color: '#a855f7' },
-      { label: '两级 LC 滤波', value: p.filterTotal, color: '#64748b' }
+      { label: '原边 MOS (4管)', value: lossData.priSum.total, color: L ? '#1d6f8a' : '#0ea5e9' },
+      { label: '副边 MOS (8管)', value: lossData.secSum.total, color: L ? '#227a56' : '#10b981' },
+      { label: '磁件 (Tr+Lr)', value: p.magTotal, color: L ? '#b86812' : '#f59e0b' },
+      { label: '电容+铜排 (Cdc/Cr/Cac/Bus)', value: p.capTotal + (p.busPriLoss || 0), color: L ? '#6b4fa1' : '#a855f7' },
+      { label: '两级 LC 滤波', value: p.filterTotal, color: L ? '#6b746d' : '#64748b' }
     ];
 
     var total = Math.max(lossData.totalLoss, 1e-4);
@@ -183,15 +185,16 @@
 
     ctx.clearRect(0, 0, W, H);
     var m = lossData.mechanisms;
+    var L = T.isLight;
     var items = [
-      { label: 'MOS 沟道导通损耗', value: m.mosCond, color: '#10b981' },
-      { label: 'MOS 开通 (Overlap+Coss+Qrr)', value: m.mosOn, color: '#f43f5e' },
-      { label: 'MOS 关断损耗 (容性缓冲)', value: m.mosOff, color: '#38bdf8' },
-      { label: '死区体二极管导通损耗', value: m.mosDiode, color: '#f97316' },
-      { label: '磁芯铁损 (iGSE 波形积分)', value: m.coreLoss, color: '#f59e0b' },
-      { label: '磁件绕组铜损 (含FR(h))', value: m.copperLoss, color: '#eab308' },
-      { label: '电容 ESR + 40V铜排 Rbus', value: m.capEsr + (m.busLoss || 0), color: '#a855f7' },
-      { label: '两级LC滤波 + 门极驱动', value: m.filterLoss + m.gateLoss, color: '#64748b' }
+      { label: 'MOS 沟道导通损耗', value: m.mosCond, color: L ? '#227a56' : '#10b981' },
+      { label: 'MOS 开通 (Overlap+Coss+Qrr)', value: m.mosOn, color: L ? '#b83b4e' : '#f43f5e' },
+      { label: 'MOS 关断损耗 (容性缓冲)', value: m.mosOff, color: L ? '#1d6f8a' : '#38bdf8' },
+      { label: '死区体二极管导通损耗', value: m.mosDiode, color: L ? '#c2571a' : '#f97316' },
+      { label: '磁芯铁损 (iGSE 波形积分)', value: m.coreLoss, color: L ? '#b86812' : '#f59e0b' },
+      { label: '磁件绕组铜损 (含FR(h))', value: m.copperLoss, color: L ? '#9a7014' : '#eab308' },
+      { label: '电容 ESR + 40V铜排 Rbus', value: m.capEsr + (m.busLoss || 0), color: L ? '#6b4fa1' : '#a855f7' },
+      { label: '两级LC滤波 + 门极驱动', value: m.filterLoss + m.gateLoss, color: L ? '#6b746d' : '#64748b' }
     ];
 
     var total = Math.max(lossData.totalLoss, 1e-4);

@@ -23,15 +23,15 @@
   function getTheme() {
     var isLight = document.documentElement.getAttribute('data-theme') === 'light';
     return {
-      bg: isLight ? '#f8fafc' : '#0b1220',
-      grid: isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(148, 163, 184, 0.12)',
-      axis: isLight ? 'rgba(15, 23, 42, 0.25)' : 'rgba(148, 163, 184, 0.28)',
-      text: isLight ? '#334155' : '#94a3b8',
-      textStrong: isLight ? '#0f172a' : '#f1f5f9',
-      ccm: '#38bdf8',
-      tcm: '#f59e0b',
-      opt: '#10b981',
-      loss: '#f43f5e'
+      bg: isLight ? '#f2efe6' : '#0b1220',
+      grid: isLight ? 'rgba(45, 52, 46, 0.09)' : 'rgba(148, 163, 184, 0.12)',
+      axis: isLight ? 'rgba(45, 52, 46, 0.28)' : 'rgba(148, 163, 184, 0.28)',
+      text: isLight ? '#525c55' : '#94a3b8',
+      textStrong: isLight ? '#262c28' : '#f1f5f9',
+      ccm: isLight ? '#1d6f8a' : '#38bdf8',
+      tcm: isLight ? '#b86812' : '#f59e0b',
+      opt: isLight ? '#1f7a55' : '#10b981',
+      loss: isLight ? '#b83b4e' : '#f43f5e'
     };
   }
 

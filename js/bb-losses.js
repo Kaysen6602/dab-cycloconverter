@@ -28,9 +28,9 @@
   function getTheme() {
     var isLight = document.documentElement.getAttribute('data-theme') === 'light';
     return {
-      text: isLight ? '#334155' : '#94a3b8',
-      textStrong: isLight ? '#0f172a' : '#f1f5f9',
-      track: isLight ? '#e2e8f0' : '#1e293b'
+      text: isLight ? '#525c55' : '#94a3b8',
+      textStrong: isLight ? '#262c28' : '#f1f5f9',
+      track: isLight ? '#dedad0' : '#1e293b'
     };
   }
 

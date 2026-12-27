@@ -9,32 +9,32 @@
   function getThemeColors() {
     var isLight = document.documentElement.getAttribute('data-theme') === 'light';
     return {
-      bg: isLight ? '#f8fafc' : '#0b1220',
-      grid: isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(148, 163, 184, 0.11)',
-      axis: isLight ? 'rgba(15, 23, 42, 0.25)' : 'rgba(148, 163, 184, 0.28)',
-      text: isLight ? '#334155' : '#94a3b8',
-      textStrong: isLight ? '#0f172a' : '#e2e8f0',
-      cursor: '#f43f5e',
-      vab: '#0ea5e9',
-      vcd: '#f59e0b',
-      il: '#10b981',
-      isRef: '#ec4899',
-      idc: '#8b5cf6',
-      vac: '#38bdf8',
-      iac: '#10b981',
-      pInst: '#f59e0b',
-      dPhi: '#a78bfa',
-      pLoss: '#f43f5e',
-      vgs: '#38bdf8',
-      vds: '#a78bfa',
-      ich: '#10b981',
-      idiode: '#f97316',
+      bg: isLight ? '#f2efe6' : '#0b1220',
+      grid: isLight ? 'rgba(45, 52, 46, 0.09)' : 'rgba(148, 163, 184, 0.11)',
+      axis: isLight ? 'rgba(45, 52, 46, 0.28)' : 'rgba(148, 163, 184, 0.28)',
+      text: isLight ? '#525c55' : '#94a3b8',
+      textStrong: isLight ? '#262c28' : '#e2e8f0',
+      cursor: isLight ? '#b83b4e' : '#f43f5e',
+      vab: isLight ? '#1d6f8a' : '#0ea5e9',
+      vcd: isLight ? '#b86812' : '#f59e0b',
+      il: isLight ? '#1f7a55' : '#10b981',
+      isRef: isLight ? '#b53864' : '#ec4899',
+      idc: isLight ? '#6b4fa1' : '#8b5cf6',
+      vac: isLight ? '#1d6f8a' : '#38bdf8',
+      iac: isLight ? '#1f7a55' : '#10b981',
+      pInst: isLight ? '#b86812' : '#f59e0b',
+      dPhi: isLight ? '#6b4fa1' : '#a78bfa',
+      pLoss: isLight ? '#b83b4e' : '#f43f5e',
+      vgs: isLight ? '#1d6f8a' : '#38bdf8',
+      vds: isLight ? '#6b4fa1' : '#a78bfa',
+      ich: isLight ? '#1f7a55' : '#10b981',
+      idiode: isLight ? '#c2571a' : '#f97316',
       stateColors: {
-        0: isLight ? '#cbd5e1' : '#1e293b', // OFF_BLOCK
-        1: '#10b981', // FWD_ON
-        2: '#06b6d4', // REV_SYNC
-        3: '#f97316', // BODY_DIODE
-        4: isLight ? '#86efac' : '#166534'  // ON_ZERO
+        0: isLight ? '#d5d1c5' : '#1e293b', // OFF_BLOCK
+        1: isLight ? '#227a56' : '#10b981', // FWD_ON
+        2: isLight ? '#187b88' : '#06b6d4', // REV_SYNC
+        3: isLight ? '#c2571a' : '#f97316', // BODY_DIODE
+        4: isLight ? '#7eb899' : '#166534'  // ON_ZERO
       }
     };
   }
