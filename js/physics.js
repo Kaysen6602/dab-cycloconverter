@@ -958,12 +958,12 @@
           while (dtLen < maxDtSamples && gArr[dtIdx] === 0 && getComplementaryGate(name, dtIdx) === 0) {
             var vDt = clamp(vdsArr[dtIdx], 0, vSw);
             if (vDt < minVdsDt) minVdsDt = vDt;
-            qDel += (-getLegCurrentForSwitch(name, dtIdx)) * dt;
+            qDel += getLegCurrentForSwitch(name, dtIdx) * dt;
             dtIdx = (dtIdx === 0) ? N - 1 : dtIdx - 1;
             dtLen++;
           }
           if (dtLen === 0) qDel = -iRef * params.td;
-          var iStartDt = -getLegCurrentForSwitch(name, dtIdx);
+          var iStartDt = getLegCurrentForSwitch(name, dtIdx);
           var lEqSide = isPri ? (params.lr * n * n) : params.lr;
           eInd = iStartDt > 0 ? (0.5 * lEqSide * iStartDt * iStartDt) : 0;
 

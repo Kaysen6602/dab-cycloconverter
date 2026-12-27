@@ -123,14 +123,31 @@
 
   function eqRow(lhs, formulaHtml, substHtml, resHtml, opts) {
     opts = opts || {};
+    var opDef = opts.opDef !== undefined ? opts.opDef : ':=';
+    var opSub = opts.opSub !== undefined ? opts.opSub : '=';
+    var opRes = opts.opRes !== undefined ? opts.opRes : '=';
     var delta = opts.deltaKey ? deltaBadge(opts.deltaKey, opts.val, opts.unit, opts.dec, opts.lowerIsBetter) : '';
     var tag = opts.badgeHtml ? (' ' + opts.badgeHtml) : '';
     var note = opts.note ? ('<div class="cs-eq-note">' + opts.note + '</div>') : '';
     return '<div class="cs-eq">' +
       '<div class="cs-eq-grid">' +
-      '<div class="cs-eq-sym"><span class="cs-var">' + lhs + '</span> <span class="cs-op">:=</span> ' + formulaHtml + '</div>' +
-      '<div class="cs-eq-sub"><span class="cs-op">=</span> ' + substHtml + '</div>' +
-      '<div class="cs-eq-res"><span class="cs-op">=</span> <strong>' + resHtml + '</strong>' + delta + tag + '</div>' +
+      '<div class="cs-eq-sym"><span class="cs-var">' + lhs + '</span>' + (opDef ? (' <span class="cs-op">' + opDef + '</span> ') : ' ') + formulaHtml + '</div>' +
+      '<div class="cs-eq-sub">' + (opSub ? ('<span class="cs-op">' + opSub + '</span> ') : '') + substHtml + '</div>' +
+      '<div class="cs-eq-res">' + (opRes ? ('<span class="cs-op">' + opRes + '</span> ') : '') + '<strong>' + resHtml + '</strong>' + delta + tag + '</div>' +
+      '</div>' + note + '</div>';
+  }
+
+  // Structured non-equality block for governing ODE sets, logical criteria, and parameter tuples (no bogus := / =)
+  function infoRow(labelHtml, leftHtml, midHtml, rightHtml, opts) {
+    opts = opts || {};
+    var delta = opts.deltaKey ? deltaBadge(opts.deltaKey, opts.val, opts.unit, opts.dec, opts.lowerIsBetter) : '';
+    var tag = opts.badgeHtml ? (' ' + opts.badgeHtml) : '';
+    var note = opts.note ? ('<div class="cs-eq-note">' + opts.note + '</div>') : '';
+    return '<div class="cs-eq cs-info-eq">' +
+      '<div class="cs-eq-grid">' +
+      '<div class="cs-eq-sym"><span class="cs-info-lbl">' + labelHtml + '</span> ' + leftHtml + '</div>' +
+      '<div class="cs-eq-sub">' + midHtml + '</div>' +
+      '<div class="cs-eq-res"><strong>' + rightHtml + '</strong>' + delta + tag + '</div>' +
       '</div>' + note + '</div>';
   }
 
@@ -637,10 +654,11 @@
         '1.4142 × ' + fmt(p.vacRms, 1) + ' V × sin(' + fmt(curTheta, 1) + '°)',
         fmtSigned(mod.vac, 2) + ' V',
         { note: '目标瞬时功率 p*(θ<sub>g</sub>) = <strong>' + fmtSigned(mod.pTarget, 1) + ' W</strong>，电压增益 M = n·|v<sub>ac</sub>|/V<sub>dc</sub> = ' + fmt(n, 4) + '×' + fmt(mod.vacAbs, 1) + '/' + fmt(p.vdc, 1) + ' = <strong>' + fmt(mod.M, 3) + '</strong>' }) +
-      eqRow('调制矢量 (D<sub>1</sub>, D<sub>2</sub>, D<sub>φ</sub>, f<sub>s</sub>)', '模式: ' + esc(p.modMode) + ' · ' + esc(cyc.metrics.tpsMode ? cyc.metrics.tpsMode.code : ''),
-        'D<sub>1</sub>=' + fmt(mod.d1, 3) + ', D<sub>2</sub>=' + fmt(mod.d2, 3) + ', D<sub>φ</sub>=' + fmtSigned(mod.dPhi, 4) + ' (' + fmtSigned(mod.dPhi * 180, 1) + '°)',
+      infoRow('调制工作点 (' + esc(p.modMode) + (cyc.metrics.tpsMode ? ' · ' + esc(cyc.metrics.tpsMode.code) : '') + ')',
+        '',
+        'D<sub>1</sub> = ' + fmt(mod.d1, 3) + ' ,  D<sub>2</sub> = ' + fmt(mod.d2, 3) + ' ,  D<sub>φ</sub> = ' + fmtSigned(mod.dPhi, 4) + ' (' + fmtSigned(mod.dPhi * 180, 1) + '°)',
         'f<sub>s</sub> = ' + fmt(cyc.fsUsed / 1e3, 2) + ' kHz',
-        { deltaKey: 'dPhi', val: mod.dPhi, unit: 'pu', dec: 3, lowerIsBetter: null, note: '桥臂基准跳变归一化时刻: τ<sub>A</sub>=' + fmt(stLegs.sA, 3) + ', τ<sub>B</sub>=' + fmt(stLegs.sB_S3, 3) + ', τ<sub>C</sub>=' + fmt(stLegs.sVc, 3) + ', τ<sub>D</sub>=' + fmt(stLegs.sVdHigh, 3) + ' · 死区占比 δ<sub>d</sub> = t<sub>d</sub>·f<sub>s</sub> = ' + fmt(p.td * cyc.fsUsed * 100, 2) + '%' + (mod.burstDuty < 0.999 ? (' · Burst 占空比 = ' + fmt(mod.burstDuty * 100, 1) + '%') : '') }) +
+        { deltaKey: 'dPhi', val: mod.dPhi, unit: 'pu(Dφ)', dec: 3, lowerIsBetter: null, note: '桥臂基准跳变归一化时刻: τ<sub>A</sub>=' + fmt(stLegs.sA, 3) + ', τ<sub>B</sub>=' + fmt(stLegs.sB_S3, 3) + ', τ<sub>C</sub>=' + fmt(stLegs.sVc, 3) + ', τ<sub>D</sub>=' + fmt(stLegs.sVdHigh, 3) + ' · 死区占比 δ<sub>d</sub> = t<sub>d</sub>·f<sub>s</sub> = ' + fmt(p.td * cyc.fsUsed * 100, 2) + '%' + (mod.burstDuty < 0.999 ? (' · Burst 占空比 = ' + fmt(mod.burstDuty * 100, 1) + '%') : '') }) +
       '</section>';
 
     // ==================== Chapter 3: Piecewise RLC Waveform Derivation ====================
@@ -673,7 +691,8 @@
 
     var ch3 = '<section class="cs-chapter" id="cs-ch3">' +
       '<h2 class="cs-ch-title"><span class="cs-ch-num">3</span> 拓扑电流与电压波形的精确分段解析推导</h2>' +
-      eqRow('副边谐振槽微分方程', 'L<sub>r</sub>·' + frac('di<sub>r</sub>', 'dt') + ' + R<sub>damp</sub>·i<sub>r</sub> + v<sub>Cr</sub> = u(t) := ' + frac('v<sub>ab</sub>', 'n') + ' − v<sub>cd</sub>',
+      infoRow('控制微分方程组',
+        'L<sub>r</sub>·' + frac('di<sub>r</sub>', 'dt') + ' + R<sub>damp</sub>·i<sub>r</sub> + v<sub>Cr</sub> = ' + frac('v<sub>ab</sub>', 'n') + ' − v<sub>cd</sub>',
         'C<sub>r</sub>·' + frac('dv<sub>Cr</sub>', 'dt') + ' = i<sub>r</sub>(t) ,  ' + frac('di<sub>m,p</sub>', 'dt') + ' = ' + frac('v<sub>ab</sub>(t)', 'L<sub>m,p</sub>'),
         'i<sub>p</sub>(t) = ' + frac('i<sub>r</sub>(t)', 'n') + ' + i<sub>m,p</sub>(t)',
         { note: '在一个开关周期 T<sub>s</sub> = ' + fmt(cyc.Ts * 1e6, 3) + ' µs 内共划分 ' + audit.segments.length + ' 个分段状态区间，并经 4 次周期迭代收敛死区非线性 C<sub>oss</sub>(V) 电压轨迹。' }) +
@@ -683,14 +702,14 @@
       '<th>ir 起→终 (A)</th><th>vCr 起→终 (V)</th><th>ip 起→终 (A)</th><th>dim/dt</th><th>导通器件</th>' +
       '</tr></thead><tbody>' + segRows + '</tbody></table></div>' +
       '<div class="cs-chart-card">' + buildResonantSvg(cyc, audit, isDark) + '</div>' +
-      eqRow('I<sub>r,rms</sub> / I<sub>r,pk</sub>', sqrtHtml(frac('1', 'T<sub>s</sub>') + '∫<sub>0</sub><sup>T<sub>s</sub></sup> i<sub>r</sub>²(t) dt'),
-        'N=' + cyc.N + ' 点数值积分 · 峰值 I<sub>r,pk</sub>=' + fmt(cyc.metrics.irPk, 2) + ' A · v<sub>Cr,pk</sub>=' + fmt(cyc.metrics.vcrPk, 1) + ' V',
+      eqRow('I<sub>r,rms</sub>', sqrtHtml(frac('1', 'T<sub>s</sub>') + '∫<sub>0</sub><sup>T<sub>s</sub></sup> i<sub>r</sub>²(t) dt'),
+        sqrtHtml(frac('1', String(cyc.N)) + '∑<sub>j=1</sub><sup>' + cyc.N + '</sup> i<sub>r</sub>[j]²'),
         fmt(cyc.metrics.irRms, 2) + ' A',
-        { deltaKey: 'irRmsInst', val: cyc.metrics.irRms, unit: 'A', dec: 2, lowerIsBetter: true }) +
-      eqRow('I<sub>p,rms</sub> / P<sub>cyc</sub>', sqrtHtml(frac('1', 'T<sub>s</sub>') + '∫<sub>0</sub><sup>T<sub>s</sub></sup> (i<sub>r</sub>/n + i<sub>m,p</sub>)² dt'),
-        'I<sub>p,pk</sub>=' + fmt(cyc.metrics.ipPk, 1) + ' A · 本周期传输功率 P = ⟨v<sub>cd</sub>·i<sub>r</sub>⟩ = ' + fmtSigned(cyc.metrics.pAvgCycle, 1) + ' W',
+        { deltaKey: 'irRmsInst', val: cyc.metrics.irRms, unit: 'A', dec: 2, lowerIsBetter: true, note: '本周期峰值：I<sub>r,pk</sub> = <strong>' + fmt(cyc.metrics.irPk, 2) + ' A</strong> · 谐振电容峰值 v<sub>Cr,pk</sub> = <strong>' + fmt(cyc.metrics.vcrPk, 1) + ' V</strong>（额定 ' + fmt(cyc.metrics.vCrRated || 630, 0) + ' V，占比 ' + fmt(cyc.metrics.vcrUtilPct || 0, 1) + '%）' }) +
+      eqRow('I<sub>p,rms</sub>', sqrtHtml(frac('1', 'T<sub>s</sub>') + '∫<sub>0</sub><sup>T<sub>s</sub></sup> (i<sub>r</sub>/n + i<sub>m,p</sub>)² dt'),
+        sqrtHtml(frac('1', String(cyc.N)) + '∑<sub>j=1</sub><sup>' + cyc.N + '</sup> i<sub>p</sub>[j]²'),
         fmt(cyc.metrics.ipRms, 2) + ' A',
-        { deltaKey: 'ipRmsInst', val: cyc.metrics.ipRms, unit: 'A', dec: 2, lowerIsBetter: true }) +
+        { deltaKey: 'ipRmsInst', val: cyc.metrics.ipRms, unit: 'A', dec: 2, lowerIsBetter: true, note: '原边峰值 I<sub>p,pk</sub> = <strong>' + fmt(cyc.metrics.ipPk, 1) + ' A</strong> · 本周期平均传输功率 P<sub>cyc</sub> = ⟨v<sub>cd</sub>·i<sub>r</sub>⟩ = <strong>' + fmtSigned(cyc.metrics.pAvgCycle, 1) + ' W</strong>' }) +
       '</section>';
 
     // ==================== Chapter 4: 12 MOSFETs & ZVS Derivation ====================
@@ -730,15 +749,19 @@
         'I<sub>ch,rms</sub>² · R<sub>ds,eq</sub>(T<sub>j</sub>)',
         '(' + fmt(swDet.iChRms || 0, 2) + ' A)² × ' + fmtRes(swDet.rdsTj),
         fmt(swInst.cond, 3) + ' W <span class="cs-inline-muted">(全工频均值 ' + fmt(swLine.cond, 3) + ' W)</span>') +
-      eqRow('ZVS 双判据 & P<sub>on</sub>',
+      infoRow('ZVS 判据 [' + esc(swName) + ']',
         'Q<sub>del</sub> ≥ Q<sub>req</sub> 且 E<sub>ind</sub> ≥ E<sub>req</sub> ⇒ V<sub>ds</sub>(t<sub>on</sub>) ≤ 0.03·V<sub>sw</sub>',
-        'Q<sub>del</sub>/Q<sub>req</sub> = ' + fmt((swDet.qDel || 0) * 1e9, 0) + '/' + fmt((swDet.qReq || 0) * 1e9, 0) + ' nC · V<sub>ds</sub>(t<sub>on</sub>) = ' + fmt(swDet.vdsAtOn || 0, 1) + ' V · 状态: ' + esc(statusLabel(swInst.status)),
-        fmt(swInst.on, 3) + ' W <span class="cs-inline-muted">(全工频 ' + fmt(swLine.on, 3) + ' W)</span>',
+        'Q<sub>del</sub>/Q<sub>req</sub> = ' + fmt((swDet.qDel || 0) * 1e9, 0) + '/' + fmt((swDet.qReq || 0) * 1e9, 0) + ' nC · E<sub>ind</sub>/E<sub>req</sub> = ' + fmt((swDet.eInd || 0) * 1e6, 1) + '/' + fmt((swDet.eReq || 0) * 1e6, 1) + ' µJ · V<sub>ds</sub>(t<sub>on</sub>) = ' + fmt(swDet.vdsAtOn || 0, 1) + ' V',
+        '⇒ P<sub>on</sub> = ' + fmt(swInst.on, 3) + ' W <span class="cs-inline-muted">(全工频 ' + fmt(swLine.on, 3) + ' W)</span>',
         { badgeHtml: swInst.status === 'HARD' ? '<span class="cs-badge-fail">硬开通</span>' : (swInst.status === 'PARTIAL_ZVS' ? '<span class="cs-badge-warn">准ZVS</span>' : '<span class="cs-badge-pass">' + esc(statusLabel(swInst.status)) + '</span>') }) +
-      eqRow('P<sub>off</sub> / P<sub>diode</sub> / P<sub>gate</sub>',
+      eqRow('P<sub>off</sub> + P<sub>di</sub> + P<sub>gate</sub>',
         'min(E<sub>snub</sub>, E<sub>lin</sub>)·f<sub>s</sub> + (V<sub>f</sub>·Ī<sub>di</sub> + R<sub>d</sub>·I<sub>di,rms</sub>²) + Q<sub>g</sub>·V<sub>gs</sub>·f<sub>sw</sub>',
-        'P<sub>off</sub>=' + fmt(swInst.off, 3) + 'W (I<sub>off</sub>=' + fmt(swDet.iOff || 0, 2) + 'A) + P<sub>di</sub>=' + fmt(swInst.diode, 3) + 'W + P<sub>gate</sub>=' + fmt(swInst.gate, 4) + 'W',
-        '单管合计 ' + fmt(swInst.total, 2) + ' W <span class="cs-inline-muted">(全工频 ' + fmt(swLine.total, 2) + ' W)</span>',
+        fmt(swInst.off, 3) + ' W + ' + fmt(swInst.diode, 3) + ' W + ' + fmt(swInst.gate, 4) + ' W',
+        fmt(swInst.off + swInst.diode + swInst.gate, 3) + ' W <span class="cs-inline-muted">(I<sub>off</sub>=' + fmt(swDet.iOff || 0, 2) + ' A)</span>') +
+      eqRow('P<sub>tot</sub>(' + esc(swName) + ')',
+        'P<sub>cond</sub> + P<sub>on</sub> + P<sub>off</sub> + P<sub>diode</sub> + P<sub>gate</sub>',
+        fmt(swInst.cond, 3) + ' + ' + fmt(swInst.on, 3) + ' + ' + fmt(swInst.off, 3) + ' + ' + fmt(swInst.diode, 3) + ' + ' + fmt(swInst.gate, 3) + ' W',
+        fmt(swInst.total, 3) + ' W <span class="cs-inline-muted">(全工频 ' + fmt(swLine.total, 2) + ' W)</span>',
         { note: '12 管瞬时合计 = ' + fmt(instLoss.priSum.total + instLoss.secSum.total, 2) + ' W（原边4管 ' + fmt(instLoss.priSum.total, 2) + 'W + 副边8管 ' + fmt(instLoss.secSum.total, 2) + 'W）· 全工频 36 相角合计 = <strong>' + fmt(avgLoss.priSum.total + avgLoss.secSum.total, 2) + ' W</strong> ' + deltaBadge('mosLine', avgLoss.priSum.total + avgLoss.secSum.total, 'W', 2, true) }) +
       '<div class="cs-chart-card">' + buildMosDeadtimeSvg(cyc, swName, isDark) + '</div>' +
       '<div class="cs-tbl-wrap"><table class="cs-tbl"><thead><tr>' +
@@ -763,22 +786,37 @@
         '<td><strong>' + fmt(lg.utilPct, 1) + '%</strong> <span class="' + stCls + '">' + stTxt + '</span></td></tr>';
     }).join('');
 
+    var irMinC = cyc.ir[0], irMaxC = cyc.ir[0];
+    for (var ji = 1; ji < cyc.N; ji++) {
+      if (cyc.ir[ji] < irMinC) irMinC = cyc.ir[ji];
+      if (cyc.ir[ji] > irMaxC) irMaxC = cyc.ir[ji];
+    }
+    var irSpanC = irMaxC - irMinC;
+    var trPsiUvs = (trC.deltaB || 0) * (trC.ae || 0) * (trC.turns || 3) * 1e6;
+    var bdCyc = (mod && typeof mod.burstDuty === 'number') ? mod.burstDuty : 1.0;
+    var bdTag = bdCyc < 0.999 ? (' × ' + fmt(bdCyc, 3)) : '';
+
     var ch5 = '<section class="cs-chapter" id="cs-ch5">' +
       '<h2 class="cs-ch-title"><span class="cs-ch-num">5</span> 磁通波形、逐磁柱 B<sub>max</sub> 饱和校核与铁损 (iGSE) 推导</h2>' +
-      eqRow('ΔB<sub>' + (isIpos ? 'T1' : 'Tr') + '</sub> (伏秒法，不含负载电流)',
-        frac('∫<sub>半周期</sub> |v<sub>ab</sub>(t) − v̄<sub>ab</sub>| dt', 'N<sub>p</sub> · A<sub>e</sub>'),
-        frac('ΔΦ<sub>1,pk-pk</sub> = ' + fmt((trC.deltaB || 0) * (trC.ae || 1) * 1e6, 2) + ' µWb', (trC.turns || 3) + 'T · ' + fmt((trC.ae || 3.5e-4) * 1e6, 0) + ' mm²'),
+      eqRow('ΔB<sub>' + (isIpos ? 'T1' : 'Tr') + '</sub>',
+        frac('ΔΨ<sub>ab</sub>', 'N<sub>p</sub> · A<sub>e</sub>'),
+        frac(fmt(trPsiUvs, 2) + ' µV·s', (trC.turns || 3) + ' × ' + fmt((trC.ae || 3.5e-4) * 1e6, 0) + ' mm²'),
         fmt((trC.deltaB || 0) * 1000, 1) + ' mT <span class="cs-inline-muted">(B<sub>pk</sub>=' + fmt((trC.bPk || 0) * 1000, 1) + ' mT)</span>',
-        { note: '说明：变压器主磁通严格由原边绕组端电压 v<sub>ab</sub>(t) 伏秒积决定（与励磁电流 Φ = L<sub>m</sub>i<sub>m</sub>/N<sub>p</sub> 等价），绝不混入负载电流；内移相 0 V 平台自动呈平顶梯形波。' }) +
-      eqRow('ΔB<sub>Lr</sub> (总谐振电流法)',
+        { note: '伏秒法（不含负载电流）：单匝磁通摆幅 ΔΦ<sub>1,pk-pk</sub> = ΔΨ<sub>ab</sub>/N<sub>p</sub> = ' + fmt((trC.deltaB || 0) * (trC.ae || 0) * 1e6, 2) + ' µWb，与励磁电流法 Φ = L<sub>m</sub>i<sub>m</sub>/N<sub>p</sub> 严格等价；内移相 0 V 平台自动呈平顶梯形波。' }) +
+      eqRow('ΔB<sub>Lr</sub>',
         frac('L<sub>r</sub> · (i<sub>r,max</sub> − i<sub>r,min</sub>)', 'N<sub>Lr</sub> · A<sub>e,Lr</sub>'),
-        frac(fmt(p.lr * 1e6, 2) + ' µH × ' + fmt(2 * (cyc.metrics.irPk || 0), 2) + ' A', (lrC.turns || 12) + 'T × ' + fmt((lrC.ae || 2.2e-4) * 1e6, 0) + ' mm²'),
+        frac(fmt(p.lr * 1e6, 2) + ' µH × ' + fmt(irSpanC, 2) + ' A', (lrC.turns || 12) + ' × ' + fmt((lrC.ae || 2.2e-4) * 1e6, 0) + ' mm²'),
         fmt((lrC.deltaB || 0) * 1000, 1) + ' mT <span class="cs-inline-muted">(B<sub>pk</sub>=' + fmt((lrC.bPk || 0) * 1000, 1) + ' mT)</span>') +
-      eqRow('P<sub>core,iGSE</sub> (' + (isIpos ? 'T1' : 'Tr') + ' / Lr)',
-        'f<sub>T</sub>(T<sub>core</sub>) · V<sub>e,ind</sub> · ' + frac('1', 'T<sub>s</sub>') + '∫<sub>0</sub><sup>T<sub>s</sub></sup> k<sub>i</sub>·|dB/dt|<sup>α</sup>·ΔB<sup>β−α</sup> dt',
-        'Tr: f<sub>T</sub>=' + fmt(trC.fTemp || 1, 3) + '×' + fmt((trC.ve || 0) * 1e9, 0) + 'mm³ (k<sub>i</sub>=' + fmt(trC.ki || 0, 3) + ') → ' + fmt(trC.pCore || 0, 2) + 'W · Lr: ' + fmt(lrC.pCore || 0, 2) + 'W',
-        '全工频总铁损 ' + fmt(avgLoss.passives.trCore + avgLoss.passives.lrCore, 2) + ' W',
-        { deltaKey: 'trCoreLine', val: avgLoss.passives.trCore, unit: 'W(Tr)', dec: 2, lowerIsBetter: true, note: '全工频 36 相角铁损明细：Tr/T1=' + fmt(avgLoss.passives.tr1Core, 2) + 'W' + (isIpos ? ', T2=' + fmt(avgLoss.passives.tr2Core, 2) + 'W' : '') + (avgLoss.passives.trSharedCore > 0 ? ', 共用柱A=' + fmt(avgLoss.passives.trSharedCore, 2) + 'W' : '') + (avgLoss.passives.lrTrSharedCore > 0 ? ', 共用柱B=' + fmt(avgLoss.passives.lrTrSharedCore, 2) + 'W' : '') + ', Lr=' + fmt(avgLoss.passives.lrCore, 2) + 'W。' }) +
+      eqRow('P<sub>core,' + (isIpos ? 'T1' : 'Tr') + '</sub>',
+        'f<sub>T</sub>(T<sub>core</sub>) · V<sub>e,ind</sub> · P<sub>v,iGSE</sub>',
+        fmt(trC.fTemp || 1, 3) + ' × ' + (trC.ve || 0).toExponential(3) + ' m³ × ' + fmt(trC.pvWm3 || 0, 0) + ' W/m³' + bdTag,
+        fmt(trC.pCore || 0, 2) + ' W <span class="cs-inline-muted">(全工频 Tr 合计 ' + fmt(avgLoss.passives.trCore, 2) + ' W)</span>',
+        { deltaKey: 'trCoreLine', val: avgLoss.passives.trCore, unit: 'W(Tr)', dec: 2, lowerIsBetter: true, note: 'iGSE 系数 k<sub>i</sub> = ' + fmt(trC.ki || 0, 4) + ' · V<sub>e,ind</sub> = ' + fmt((trC.ve || 0) * 1e9, 0) + ' mm³ · 全工频铁损明细：Tr/T1=' + fmt(avgLoss.passives.tr1Core, 2) + 'W' + (isIpos ? ', T2=' + fmt(avgLoss.passives.tr2Core, 2) + 'W' : '') + (avgLoss.passives.trSharedCore > 0 ? ', 共用柱A=' + fmt(avgLoss.passives.trSharedCore, 2) + 'W' : '') + (avgLoss.passives.lrTrSharedCore > 0 ? ', 共用柱B=' + fmt(avgLoss.passives.lrTrSharedCore, 2) + 'W' : '') }) +
+      eqRow('P<sub>core,Lr</sub>',
+        'f<sub>T</sub>(T<sub>core</sub>) · V<sub>e,ind</sub> · P<sub>v,iGSE</sub>',
+        fmt(lrC.fTemp || 1, 3) + ' × ' + (lrC.ve || 0).toExponential(3) + ' m³ × ' + fmt(lrC.pvWm3 || 0, 0) + ' W/m³' + bdTag,
+        fmt(lrC.pCore || 0, 2) + ' W <span class="cs-inline-muted">(全工频 ' + fmt(avgLoss.passives.lrCore, 2) + ' W)</span>',
+        { deltaKey: 'lrCoreLine', val: avgLoss.passives.lrCore, unit: 'W', dec: 2, lowerIsBetter: true, note: 'Lr iGSE 系数 k<sub>i</sub> = ' + fmt(lrC.ki || 0, 4) + ' · V<sub>e,ind</sub> = ' + fmt((lrC.ve || 0) * 1e9, 0) + ' mm³ · 全工频总铁损 (Tr + Lr) = <strong>' + fmt(avgLoss.passives.trCore + avgLoss.passives.lrCore, 2) + ' W</strong>' }) +
       '<div class="cs-chart-card">' + buildFluxSvg(cyc, audit, instLoss, isDark) + '</div>' +
       '<div class="cs-tbl-wrap"><table class="cs-tbl"><thead><tr>' +
       '<th>磁柱名称</th><th>磁通叠加关系</th><th>截面积 Ae</th><th>峰值磁通 Φpk</th><th>0°–360° Bmax</th><th>最坏同向包络 Benv</th><th>Bsat(Tcore)</th><th>利用率与判定</th>' +
@@ -823,16 +861,20 @@
         frac(fmt(cuInst.rho * 1e8, 3) + '×10⁻⁸ Ω·m × ' + fmt(cuInst.lcu, 2) + ' m', fmt(cuInst.scu, 2) + ' mm²'),
         fmtRes(cuInst.rdc),
         { note: '线型: ' + esc(wireLabel(cuInst.wireType, cuInst.edgeMode)) + (cuInst.wireSpec ? (' (' + esc(cuInst.wireSpec) + ')') : '') + ' · 铜温 T<sub>cu</sub> = ' + fmt(cuInst.tcu, 0) + ' °C' }) +
-      eqRow('δ<sub>1</sub> & x<sub>1</sub> = d<sub>eff</sub> / δ<sub>1</sub>',
+      eqRow('δ<sub>1</sub>',
         sqrtHtml(frac('ρ(T<sub>cu</sub>)', 'π · f<sub>s</sub> · μ<sub>0</sub>')),
-        'δ<sub>1</sub> = ' + fmt(cuInst.delta1Mm, 3) + ' mm · d<sub>eff</sub> = ' + fmt(cuInst.dEffMm, 3) + ' mm · m<sub>eff</sub> = ' + fmt(cuInst.mEff || cuInst.layers, 2),
-        'x<sub>1</sub> = ' + fmt(cuInst.x1 || 0, 3) + ' → F<sub>R</sub>(1) = ' + fmt(cuInst.fr1, 3),
-        { note: cuInst.wireType === 'edge' ? ('立绕多孔 Dowell: F<sub>R,1D</sub>(1) = ' + fmt(cuInst.fr1d1 || cuInst.fr1, 3) + '，2D 气隙扩散系数 k<sub>2D</sub> = ' + fmt(cuInst.edgeFringe || 1, 2) + ' ⇒ F<sub>R</sub>(1) = 1 + k<sub>2D</sub>·(F<sub>R,1D</sub>−1) = ' + fmt(cuInst.fr1, 3)) : ('基波交流阻抗系数 F<sub>R</sub>(1) = ' + fmt(cuInst.fr1, 3) + '，综合谐波等效 F<sub>R,eff</sub> = ' + fmt(cuInst.frEff, 3)) }) +
+        sqrtHtml(frac(fmt(cuInst.rho * 1e8, 3) + '×10⁻⁸ Ω·m', 'π × ' + fmt(cyc.fsUsed / 1e3, 2) + ' kHz × 4π×10⁻⁷ H/m')),
+        fmt(cuInst.delta1Mm, 3) + ' mm') +
+      eqRow('x<sub>1</sub>',
+        frac('d<sub>eff</sub>', 'δ<sub>1</sub>'),
+        frac(fmt(cuInst.dEffMm, 3) + ' mm', fmt(cuInst.delta1Mm, 3) + ' mm'),
+        fmt(cuInst.x1 || 0, 3),
+        { note: '等效层数 m<sub>eff</sub> = ' + fmt(cuInst.mEff || cuInst.layers, 2) + ' · ' + (cuInst.wireType === 'edge' ? ('立绕多孔 Dowell: F<sub>R,1D</sub>(1) = ' + fmt(cuInst.fr1d1 || cuInst.fr1, 3) + '，2D 气隙扩散系数 k<sub>2D</sub> = ' + fmt(cuInst.edgeFringe || 1, 2) + ' ⇒ F<sub>R</sub>(1) = 1 + k<sub>2D</sub>·(F<sub>R,1D</sub>−1) = <strong>' + fmt(cuInst.fr1, 3) + '</strong>') : ('基波 Dowell 交流系数 F<sub>R</sub>(1) = <strong>' + fmt(cuInst.fr1, 3) + '</strong>')) + ' · 综合谐波等效 F<sub>R,eff</sub> = <strong>' + fmt(cuInst.frEff, 3) + '</strong>' }) +
       eqRow('P<sub>cu</sub>(' + esc(wMeta.label) + ')',
-        'I<sub>0</sub>²·R<sub>dc</sub> + ∑<sub>h=1</sub><sup>' + (cuInst.maxH || 15) + '</sup> I<sub>h,rms</sub>² · R<sub>dc</sub>·F<sub>R</sub>(h) + P<sub>tail</sub>',
-        'I<sub>rms</sub>=' + fmt(cuInst.iRms, 2) + 'A → P<sub>dc</sub>=' + fmt(cuInst.pDc, 2) + 'W × F<sub>R,eff</sub>=' + fmt(cuInst.frEff, 3),
-        fmt(cuInst.pCu, 2) + ' W <span class="cs-inline-muted">(全工频 ' + fmt(cuLine.pCu, 2) + ' W · I<sub>rms,line</sub>=' + fmt(cuLine.iRms, 2) + 'A)</span>',
-        { note: '全工频绕组总铜损：Tr/T1+T2 = ' + fmt(avgLoss.passives.trCopper, 2) + ' W ' + deltaBadge('trCuLine', avgLoss.passives.trCopper, 'W', 2, true) + ' · Lr = ' + fmt(avgLoss.passives.lrCopper, 2) + ' W ' + deltaBadge('lrCuLine', avgLoss.passives.lrCopper, 'W', 2, true) }) +
+        'I<sub>rms</sub>² · R<sub>dc</sub> · F<sub>R,eff</sub>',
+        '(' + fmt(cuInst.iRms, 2) + ' A)² × ' + fmtRes(cuInst.rdc) + ' × ' + fmt(cuInst.frEff, 3) + bdTag,
+        fmt(cuInst.pCu, 2) + ' W <span class="cs-inline-muted">(全工频 ' + fmt(cuLine.pCu, 2) + ' W · I<sub>rms,line</sub>=' + fmt(cuLine.iRms, 2) + ' A)</span>',
+        { note: '由谐波累加 I<sub>0</sub>²R<sub>dc</sub> + ∑<sub>h=1</sub><sup>' + (cuInst.maxH || 15) + '</sup> I<sub>h,rms</sub>²·R<sub>dc</sub>·F<sub>R</sub>(h) + P<sub>tail</sub> 精确求得（P<sub>dc</sub>=' + fmt(cuInst.pDc, 2) + ' W） · 全工频绕组总铜损：Tr/T1+T2 = ' + fmt(avgLoss.passives.trCopper, 2) + ' W ' + deltaBadge('trCuLine', avgLoss.passives.trCopper, 'W', 2, true) + ' · Lr = ' + fmt(avgLoss.passives.lrCopper, 2) + ' W ' + deltaBadge('lrCuLine', avgLoss.passives.lrCopper, 'W', 2, true) }) +
       '<div class="cs-chart-card">' + buildHarmonicSvg(cuInst, wMeta.label, isDark) + '</div>' +
       '<div class="cs-tbl-wrap"><table class="cs-tbl"><thead><tr>' +
       '<th>绕组</th><th>铜线规格</th><th>Scu</th><th>Rdc</th><th>Irms (瞬/全周期)</th><th>FR,eff (瞬/全周期)</th><th>铜损 (瞬/全周期)</th>' +
@@ -866,10 +908,10 @@
 
     var ch7 = '<section class="cs-chapter" id="cs-ch7">' +
       '<h2 class="cs-ch-title"><span class="cs-ch-num">7</span> 电容 ESR、40V 铜排与两级输出 LC 滤波损耗</h2>' +
-      eqRow('2f<sub>s</sub> 梯形复阻抗分流',
-        'I<sub>rms</sub> = ' + sqrtHtml('I<sub>lf</sub>² + (I<sub>rip0</sub> · k<sub>att</sub>)²'),
-        '主纹波频率 2f<sub>s</sub> = ' + fmt((fltInst.fRip || 2 * cyc.fsUsed) / 1e3, 0) + ' kHz · I<sub>rip0,line</sub> = ' + fmt(fltLine.iRip0 || 0, 2) + ' A · k<sub>Hf1</sub>=' + fmt((fltInst.kHf1 || 0) * 100, 2) + '%, k<sub>Hf2</sub>=' + fmt((fltInst.kHf2 || 0) * 100, 3) + '%',
-        '电容+铜排 ' + fmt(avgLoss.passives.capTotal + (avgLoss.passives.busPriLoss || 0), 2) + ' W · 滤波 ' + fmt(avgLoss.passives.filterTotal, 2) + ' W',
+      infoRow('2f<sub>s</sub> 阻抗分流模型',
+        'I<sub>rms</sub> = ' + sqrtHtml('I<sub>lf</sub>² + (I<sub>rip0</sub> · k<sub>att</sub>)²') + ' ,  P = I<sub>rms</sub>² · ESR',
+        '主纹波 2f<sub>s</sub> = ' + fmt((fltInst.fRip || 2 * cyc.fsUsed) / 1e3, 0) + ' kHz · I<sub>rip0,line</sub> = ' + fmt(fltLine.iRip0 || 0, 2) + ' A · k<sub>Hf1</sub>=' + fmt((fltInst.kHf1 || 0) * 100, 2) + '%, k<sub>Hf2</sub>=' + fmt((fltInst.kHf2 || 0) * 100, 3) + '%',
+        '⇒ 电容+铜排 ' + fmt(avgLoss.passives.capTotal + (avgLoss.passives.busPriLoss || 0), 2) + ' W · 滤波 ' + fmt(avgLoss.passives.filterTotal, 2) + ' W',
         { deltaKey: 'capBusLine', val: avgLoss.passives.capTotal + (avgLoss.passives.busPriLoss || 0), unit: 'W', dec: 2, lowerIsBetter: true }) +
       '<div class="cs-tbl-wrap"><table class="cs-tbl"><thead><tr>' +
       '<th>器件</th><th>ESR / Rbus</th><th>2fs 纹波分流比</th><th>Irms (瞬时/全工频)</th><th>损耗 I²R (瞬时/全工频)</th>' +
@@ -899,13 +941,20 @@
       return '<tr><td>' + lrw.nm + '</td><td>' + fmt(lrw.inst, 2) + ' W</td><td><strong>' + fmt(lrw.line, 2) + ' W</strong> ' + dB + '</td><td>' + fmt(pct, 1) + '%</td></tr>';
     }).join('');
 
+    var avgPLineVal = lineRes ? lineRes.summary.avgPower : Math.abs(cyc.metrics.pAvgCycle);
+    var sum36LossVal = avgLoss.totalLoss * (avgLoss.numSteps || 36);
     var ch8 = '<section class="cs-chapter" id="cs-ch8">' +
       '<h2 class="cs-ch-title"><span class="cs-ch-num">8</span> 完整工频周期（36 相角）总账闭合与物理守恒审计</h2>' +
-      eqRow('全工频平均损耗 P̄<sub>loss</sub> & 效率 η',
-        'P̄<sub>loss</sub> = ' + frac('1', '36') + '∑<sub>k=1</sub><sup>36</sup> P<sub>loss</sub>(θ<sub>k</sub>) ,  η = ' + frac('P̄<sub>out</sub>', 'P̄<sub>out</sub> + P̄<sub>loss</sub>'),
-        'P̄<sub>out</sub> = ' + fmt(lineRes ? lineRes.summary.avgPower : Math.abs(cyc.metrics.pAvgCycle), 1) + ' W, P̄<sub>loss</sub> = ' + fmt(avgLoss.totalLoss, 2) + ' W',
-        'η = ' + fmt(avgLoss.efficiency, 2) + '%',
-        { deltaKey: 'etaLine', val: avgLoss.efficiency, unit: '%', dec: 2, lowerIsBetter: false, note: '全工频损耗 ' + fmt(avgLoss.totalLoss, 2) + ' W ' + deltaBadge('totalLine', avgLoss.totalLoss, 'W', 2, true) + ' · I<sub>r,rms,line</sub> = ' + fmt(lineRes ? lineRes.summary.irRms : cyc.metrics.irRms, 2) + ' A ' + deltaBadge('irRmsLine', lineRes ? lineRes.summary.irRms : cyc.metrics.irRms, 'A', 2, true) }) +
+      eqRow('P̄<sub>loss</sub>',
+        frac('1', '36') + '∑<sub>k=1</sub><sup>36</sup> P<sub>loss</sub>(θ<sub>k</sub>)',
+        frac(fmt(sum36LossVal, 1) + ' W', '36'),
+        fmt(avgLoss.totalLoss, 2) + ' W',
+        { deltaKey: 'totalLine', val: avgLoss.totalLoss, unit: 'W', dec: 2, lowerIsBetter: true, note: '全工频等效电流：I<sub>r,rms,line</sub> = ' + fmt(lineRes ? lineRes.summary.irRms : cyc.metrics.irRms, 2) + ' A ' + deltaBadge('irRmsLine', lineRes ? lineRes.summary.irRms : cyc.metrics.irRms, 'A', 2, true) + ' · I<sub>p,rms,line</sub> = ' + fmt(lineRes ? lineRes.summary.ipRms : cyc.metrics.ipRms, 2) + ' A' }) +
+      eqRow('η<sub>line</sub>',
+        frac('P̄<sub>out</sub>', 'P̄<sub>out</sub> + P̄<sub>loss</sub>'),
+        frac(fmt(avgPLineVal, 1) + ' W', fmt(avgPLineVal, 1) + ' W + ' + fmt(avgLoss.totalLoss, 2) + ' W'),
+        fmt(avgLoss.efficiency, 2) + '%',
+        { deltaKey: 'etaLine', val: avgLoss.efficiency, unit: '%', dec: 2, lowerIsBetter: false }) +
       '<div class="cs-chart-card">' + buildLineCycleSvg(lineRes, curTheta, isDark) + '</div>' +
       '<div class="cs-tbl-wrap"><table class="cs-tbl"><thead><tr><th>子系统损耗项</th><th>当前相角瞬时 (W)</th><th>0°–360° 全工频均值 (W)</th><th>整机占比</th></tr></thead><tbody>' +
       ledgerRows +

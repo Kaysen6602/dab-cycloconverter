@@ -3275,6 +3275,23 @@ body > .cs-shell {
   page-break-inside: avoid;
 }
 
+.cs-info-eq {
+  border-left-color: #64748b;
+}
+
+.cs-info-lbl {
+  display: inline-block;
+  padding: 1px 6px;
+  margin-right: 4px;
+  border-radius: 4px;
+  background: rgba(2, 132, 199, 0.14);
+  color: var(--cs-accent);
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
 .cs-eq-grid {
   display: grid;
   grid-template-columns: minmax(210px, 1.05fr) minmax(240px, 1.25fr) minmax(170px, 0.85fr);
