@@ -4,7 +4,7 @@
   var DABCyclo = global.DABCyclo = global.DABCyclo || {};
 
   var PLOT_PAD = { left: 66, right: 20, top: 28, bottom: 26 };
-  var HF_PAD = { left: 56, right: 56, top: 28, bottom: 26 };
+  var HF_PAD = { left: 56, right: 108, top: 28, bottom: 26 };
 
   function getThemeColors() {
     var isLight = document.documentElement.getAttribute('data-theme') === 'light';
@@ -139,6 +139,39 @@
     }
   }
 
+  function drawOuterRightAxis(ctx, axisX, y, h, yMin, yMax, color, axisLabel) {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(axisX, y);
+    ctx.lineTo(axisX, y + h);
+    for (var j = 0; j <= 4; j++) {
+      var gy = y + (h * j) / 4;
+      ctx.moveTo(axisX, gy);
+      ctx.lineTo(axisX + 4, gy);
+    }
+    ctx.stroke();
+
+    ctx.font = '10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = color;
+    for (j = 0; j <= 4; j++) {
+      gy = y + (h * j) / 4;
+      var val = yMax - ((yMax - yMin) * j) / 4;
+      ctx.fillText(fmtAxisVal(val), axisX + 6, gy);
+    }
+
+    if (axisLabel) {
+      ctx.font = '600 10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(axisLabel, axisX, y - 17);
+    }
+    ctx.restore();
+  }
+
   function plotSeries(ctx, x, y, w, h, arr, yMin, yMax, color, lineW, dashed, cycles) {
     var N = arr.length;
     var cycCount = cycles || 1;
@@ -219,6 +252,8 @@
     var vSecMin = 1e9, vSecMax = -1e9;
     var iPriMin = 1e9, iPriMax = -1e9;
     var iSecMin = 1e9, iSecMax = -1e9;
+    var imArr = isDcToAc ? cycle.imp : cycle.ims;
+    var imMin = 1e9, imMax = -1e9;
 
     for (var j = 0; j < N; j++) {
       var vp = cycle.vab[j];
@@ -233,10 +268,6 @@
 
       var ipVal = cycle.ip[j];
       if (ipVal < iPriMin) iPriMin = ipVal; if (ipVal > iPriMax) iPriMax = ipVal;
-      if (showIm && isDcToAc) {
-        var impVal = cycle.imp[j];
-        if (impVal < iPriMin) iPriMin = impVal; if (impVal > iPriMax) iPriMax = impVal;
-      }
       if (showIdc) {
         var idcVal = cycle.idc[j];
         if (idcVal < iPriMin) iPriMin = idcVal; if (idcVal > iPriMax) iPriMax = idcVal;
@@ -244,16 +275,16 @@
 
       var irVal = cycle.ir[j];
       if (irVal < iSecMin) iSecMin = irVal; if (irVal > iSecMax) iSecMax = irVal;
-      if (showIm && !isDcToAc) {
-        var imsVal = cycle.ims[j];
-        if (imsVal < iSecMin) iSecMin = imsVal; if (imsVal > iSecMax) iSecMax = imsVal;
-      }
+
+      var imVal = imArr[j];
+      if (imVal < imMin) imMin = imVal; if (imVal > imMax) imMax = imVal;
     }
 
     var vPriLim = niceRange(vPriMin, vPriMax, 0.22);
     var vSecLim = niceRange(vSecMin, vSecMax, 0.20);
     var iPriLim = niceRange(iPriMin, iPriMax, 0.20);
     var iSecLim = niceRange(iSecMin, iSecMax, 0.20);
+    var imLim = niceRange(imMin, imMax, 0.22);
 
     // Top subplot: Voltages (Left = Primary vab, Right = Secondary vcd & vCr)
     drawGridBox(ctx, plotX, topY, plotW, subH, C, vPriLim[0], vPriLim[1], '', C.vab);
@@ -267,20 +298,19 @@
     }
     drawCursorLine(ctx, plotX, topY, plotW, subH, tauCursor * 0.5, C, 1.0);
 
-    // Bottom subplot: Currents (Left = Primary ip / imp / idc, Right = Secondary ir / ims)
+    // Bottom subplot: Currents (Left = Primary ip / idc, Right1 = Secondary ir, Right2 = Independent im,p / im,s)
     drawGridBox(ctx, plotX, botY, plotW, subH, C, iPriLim[0], iPriLim[1], '', C.isRef);
     drawRightAxisTicks(ctx, plotX, botY, plotW, subH, iSecLim[0], iSecLim[1], C.il);
+    if (showIm) {
+      drawOuterRightAxis(ctx, plotX + plotW + 52, botY, subH, imLim[0], imLim[1], C.vgs, isDcToAc ? 'im,p(A)' : 'im,s(A)');
+    }
     drawCycleDivider(ctx, plotX, botY, plotW, subH, C);
 
     if (showIdc) {
       plotSeries(ctx, plotX, botY, plotW, subH, cycle.idc, iPriLim[0], iPriLim[1], C.idc, 1.3, false, cycles);
     }
     if (showIm) {
-      if (isDcToAc) {
-        plotSeries(ctx, plotX, botY, plotW, subH, cycle.imp, iPriLim[0], iPriLim[1], C.vgs, 1.5, true, cycles);
-      } else {
-        plotSeries(ctx, plotX, botY, plotW, subH, cycle.ims, iSecLim[0], iSecLim[1], C.vgs, 1.5, true, cycles);
-      }
+      plotSeries(ctx, plotX, botY, plotW, subH, imArr, imLim[0], imLim[1], C.vgs, 1.85, true, cycles);
     }
     plotSeries(ctx, plotX, botY, plotW, subH, cycle.ip, iPriLim[0], iPriLim[1], C.isRef, 1.8, true, cycles);
     plotSeries(ctx, plotX, botY, plotW, subH, cycle.ir, iSecLim[0], iSecLim[1], C.il, 2.3, false, cycles);
@@ -320,8 +350,7 @@
       drawDot(botY, cycle.ip[hIdx], iPriLim, C.isRef);
       drawDot(botY, cycle.ir[hIdx], iSecLim, C.il);
       if (showIm) {
-        if (isDcToAc) drawDot(botY, cycle.imp[hIdx], iPriLim, C.vgs);
-        else drawDot(botY, cycle.ims[hIdx], iSecLim, C.vgs);
+        drawDot(botY, imArr[hIdx], imLim, C.vgs);
       }
       if (showIdc) drawDot(botY, cycle.idc[hIdx], iPriLim, C.idc);
     }
@@ -362,18 +391,22 @@
     if (showVcr) vRightSegs.push({ text: 'vCr=' + cycle.vcr[sIdx].toFixed(0) + 'V', color: C.dPhi });
     drawRightSegments(topY - 17, vRightSegs);
 
-    // Above current box (y = botY - 17): Left=Primary, Right=Secondary
+    // Above current box (y = botY - 17): Left=Primary, Right1=Secondary, Right2=Independent im
     var iLeftSegs = [
       { text: '左(原边): ip=' + cycle.ip[sIdx].toFixed(1) + 'A', color: C.isRef }
     ];
-    if (showIm && isDcToAc) iLeftSegs.push({ text: 'im,p=' + cycle.imp[sIdx].toFixed(2) + 'A', color: C.vgs });
     if (showIdc) iLeftSegs.push({ text: 'idc=' + cycle.idc[sIdx].toFixed(1) + 'A', color: C.idc });
     drawLeftSegments(botY - 17, iLeftSegs);
 
     var iRightSegs = [
-      { text: '右(副边): ir=' + cycle.ir[sIdx].toFixed(1) + 'A', color: C.il }
+      { text: '右1(副边): ir=' + cycle.ir[sIdx].toFixed(1) + 'A', color: C.il }
     ];
-    if (showIm && !isDcToAc) iRightSegs.push({ text: 'im,s=' + cycle.ims[sIdx].toFixed(2) + 'A', color: C.vgs });
+    if (showIm) {
+      iRightSegs.push({
+        text: '右2(独立): ' + (isDcToAc ? 'im,p=' : 'im,s=') + imArr[sIdx].toFixed(2) + 'A',
+        color: C.vgs
+      });
+    }
     drawRightSegments(botY - 17, iRightSegs);
 
     // X-axis labels (0.0Ts .. 2.0Ts)
@@ -871,14 +904,18 @@
     html += '<div class="scope-tip-group">原边 (左轴)</div>';
     html += row(C.vab, '原边方波 vab', cycle.vab[idx].toFixed(1) + ' V');
     html += row(C.isRef, '原边电流 ip', cycle.ip[idx].toFixed(2) + ' A');
-    if (showIm && isDcToAc) html += row(C.vgs, '原边励磁 im,p', cycle.imp[idx].toFixed(2) + ' A');
     if (showIdc) html += row(C.idc, '直流电流 idc', cycle.idc[idx].toFixed(2) + ' A');
 
-    html += '<div class="scope-tip-group">副边 (右轴)</div>';
+    html += '<div class="scope-tip-group">副边 (右1轴)</div>';
     html += row(C.vcd, '副边方波 vcd', cycle.vcd[idx].toFixed(1) + ' V');
     if (showVcr) html += row(C.dPhi, '谐振电容 vCr', cycle.vcr[idx].toFixed(1) + ' V');
     html += row(C.il, '谐振电流 ir', cycle.ir[idx].toFixed(2) + ' A');
-    if (showIm && !isDcToAc) html += row(C.vgs, '副边励磁 im,s', cycle.ims[idx].toFixed(2) + ' A');
+
+    if (showIm) {
+      html += '<div class="scope-tip-group">励磁电流 (独立右2轴)</div>';
+      if (isDcToAc) html += row(C.vgs, '原边励磁 im,p', cycle.imp[idx].toFixed(2) + ' A');
+      else html += row(C.vgs, '副边励磁 im,s', cycle.ims[idx].toFixed(2) + ' A');
+    }
     return html;
   }
 
