@@ -1305,6 +1305,32 @@ html, body {
   cursor: crosshair;
 }
 
+/* Buck/Boost: unify left waveform scope and right PWM timeline heights */
+#workspace-bb .wave-split-grid {
+  align-items: stretch;
+}
+
+#workspace-bb .wave-split-pane {
+  display: flex;
+  flex-direction: column;
+}
+
+#workspace-bb .wave-split-pane .canvas-box {
+  flex: 1;
+}
+
+#workspace-bb .canvas-hf,
+#workspace-bb .canvas-states {
+  height: 460px;
+}
+
+@media (max-width: 1180px) {
+  #workspace-bb .canvas-hf,
+  #workspace-bb .canvas-states {
+    height: 360px;
+  }
+}
+
 .hf-line-pos-wrap {
   margin-top: 8px;
   position: relative;

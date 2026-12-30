@@ -406,7 +406,15 @@
     roundLayers: 1.5,
     pcbOz: 4,
     pcbWidth: 14.0,
-    pcbLayers: 6
+    pcbLayers: 6,
+    // 2-in-1 integrated / coupled inductor (shared core) settings
+    indStruct: 'discrete',      // 'discrete' | 'dual_2in1'
+    coupledType: 'inverse_ee',  // 'inverse_ee' | 'inverse_ui' | 'direct_ee'
+    couplingK: 0.45,            // |M| / Ls in [0, 0.85]
+    pairMode: 'anti_180',       // 'anti_180' | 'adj_90' | 'tri_120' | 'custom'
+    pairPhaseDeg: 180,          // electrical phase diff between paired windings
+    sharedAeRatio: 1.60,        // Ae_sh / Ae_leg
+    sharedVeRatio: 0.35         // shared core volume fraction in [0.15, 0.60]
   };
 
   var DEFAULT_BB_LINE_IMP = {

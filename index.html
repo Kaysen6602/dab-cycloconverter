@@ -1855,6 +1855,17 @@
             <input class="param-slider" id="bb-rng-l" type="range" min="0.5" max="20" step="0.1" value="4.7">
           </div>
 
+          <div class="param-row" style="margin-top:6px;">
+            <div class="param-label-line" style="margin-bottom:4px;">
+              <span class="param-label">电感结构</span>
+            </div>
+            <div class="seg-control">
+              <button class="seg-btn active" id="bb-ind-struct-disc-p1" type="button">独立电感 (N颗)</button>
+              <button class="seg-btn" id="bb-ind-struct-2in1-p1" type="button">二合一共用磁芯</button>
+            </div>
+            <div class="opt-banner hidden" id="bb-2in1-quick-note" style="margin-top:5px; font-size:10.8px;"></div>
+          </div>
+
           <div class="param-row">
             <div class="param-label-line">
               <span class="param-label">开关死区时间 td</span>
@@ -2128,6 +2139,49 @@
 
         <div class="param-group">
           <div class="param-group-title">储能电感 Lk 磁芯与绕组 (铁损 iGSE + 铜损 Dowell)</div>
+          <div class="mag-subbox">
+            <div class="mag-sub-title">电感磁集成结构（独立 / 二合一共用磁芯）</div>
+            <div class="seg-control" style="margin-bottom:6px;">
+              <button class="seg-btn active" id="bb-ind-struct-disc" type="button">独立电感 (每相1芯)</button>
+              <button class="seg-btn" id="bb-ind-struct-2in1" type="button">二合一磁集成 (共用磁芯)</button>
+            </div>
+            <div id="bb-pane-2in1" class="hidden">
+              <div style="margin-bottom:6px;">
+                <label class="mag-cell"><span>两路电流配对与相位选择</span>
+                  <select class="param-select" id="bb-sel-pair-mode"></select>
+                </label>
+              </div>
+              <div class="mag-grid-2" style="margin-bottom:6px;">
+                <label class="mag-cell"><span>两路相位差 Δφ (°)</span><input class="param-num" id="bb-num-pair-phase" type="number" min="0" max="359" step="5" value="180"></label>
+                <div class="mag-cell"><span>互感 M = ±k·Ls</span><div class="param-num" id="bb-lbl-mutual-m" style="display:flex;align-items:center;justify-content:flex-end;opacity:0.95;">−2.12 µH</div></div>
+              </div>
+              <div class="opt-banner" id="bb-lbl-pair-phases" style="margin:0 0 6px; font-size:10.5px;">磁芯1: Ph1(0°)+Ph3(180°) | 磁芯2: Ph2(90°)+Ph4(270°)</div>
+              <div style="margin-bottom:6px;">
+                <label class="mag-cell"><span>耦合结构与极性</span>
+                  <select class="param-select" id="bb-sel-coupled-type">
+                    <option value="inverse_ee">反向耦合 · EE三柱共用中柱 (M&lt;0, AC对消)</option>
+                    <option value="inverse_ui">反向耦合 · 共用主磁路 (M&lt;0, DC全对消)</option>
+                    <option value="direct_ee">正向耦合 · EE三柱共用中柱 (M&gt;0, DC对消)</option>
+                  </select>
+                </label>
+              </div>
+              <div class="mag-grid-2">
+                <label class="mag-cell"><span>耦合系数 kc (0~0.85)</span><input class="param-num" id="bb-num-coupling-k" type="number" min="0" max="0.85" step="0.05" value="0.45"></label>
+                <label class="mag-cell"><span>共用截面积比 Ae,sh/Ae</span><input class="param-num" id="bb-num-shared-ae" type="number" min="0.5" max="3.0" step="0.1" value="1.60"></label>
+                <label class="mag-cell" style="grid-column:span 2;"><span>共用磁芯体积占比 α_sh (单套总体积=(2−α_sh)·Ve)</span><input class="param-num" id="bb-num-shared-ve" type="number" min="0.15" max="0.60" step="0.05" value="0.35"></label>
+              </div>
+              <div class="readout-grid" style="margin-top:6px;">
+                <div class="mini-stat">
+                  <span>边柱 / 共用磁柱 Bpk</span>
+                  <strong id="bb-stat-2in1-bpk">— / — mT</strong>
+                </div>
+                <div class="mini-stat">
+                  <span>单套铁损 (2边+共)</span>
+                  <strong id="bb-stat-2in1-pcore">— W</strong>
+                </div>
+              </div>
+            </div>
+          </div>
           <div class="mag-subbox">
             <div style="margin-bottom:6px;">
               <label class="mag-cell"><span>磁芯型号 (内置标准库 / 自建保存型号)</span>
@@ -3722,7 +3776,14 @@ FR,h = ξh · [M(ξh) + (2/3)·(m_eff² − 1)·D(ξh)]   (ξh &lt; 0.05 时用 
 Pcu,ph = I0²·Rdc + Σ_{h=1..12} Ih,rms²·Rdc·FR,h + P_tail</div>
       </div>
       <div class="formula-block">
-        <h4>5. 最优效率控制 (OPT_EFF)</h4>
+        <h4>5. 二合一耦合电感与共用磁芯模型</h4>
+        <div class="formula-code">Ls·(di1/dt) + M·(di2/dt) = vL1 ,  M = ±kc·Ls  ⇒  di1/dt = (Ls·vL1 − M·vL2) / (Ls² − M²)
+EE 反向耦合 (M&lt;0): Φsh = Φ1 + Φ2 (180°时 AC 纹波对消，DC 叠加)
+UI 反向耦合 / EE 正向耦合: Φsh 携带差模磁通 (DC 偏置对消)
+Pcore,tot = Npair·[2·Pcore,leg(Ve,leg) + Pcore,sh(Ve,sh)] + Nstandalone·Pcore,ind</div>
+      </div>
+      <div class="formula-block">
+        <h4>6. 最优效率控制 (OPT_EFF)</h4>
         <div class="formula-code">min_{Nact ∈ [1..Nph], Mode ∈ {CCM, TCM}, fs ∈ [fs,min, fs,max]} [ P_MOS + P_ind + P_cap + P_shunt + P_bus ]</div>
       </div>
     </div>

@@ -342,28 +342,52 @@
       var fTempBb = (typeof core.fTemp === 'number') ? core.fTemp : 1.0;
       var bsatEffBb = (typeof core.bsatEff === 'number') ? core.bsatEff : core.bsat;
       var coreTag = (core.coreModelName ? (core.coreModelName + ' · ') : '') + core.matLabel + ' · ' + core.turns + 'T · ' + Math.round(tCoreBb) + '°C';
+      if (core.is2in1) {
+        coreTag = '二合一(' + core.nPairs + '套·Δφ=' + Math.round(core.pairDeltaDeg) + '°) · ' + coreTag;
+      }
       var mHtml = '<tr class="exp-row' + (openCore ? ' expanded' : '') + '" data-exp-key="bb_ind_core">' +
-        '<td><span class="exp-chevron">' + (openCore ? '▼' : '▶') + '</span><strong>Lk 磁芯铁损 (×' + nAct + '相)</strong></td>' +
+        '<td><span class="exp-chevron">' + (openCore ? '▼' : '▶') + '</span><strong>' + (core.is2in1 ? 'Lk 二合一磁芯铁损' : ('Lk 磁芯铁损 (×' + nAct + '相)')) + '</strong></td>' +
         '<td>' + coreTag + '</td>' +
         '<td>' + (cyc.fs / 1e3).toFixed(1) + ' kHz</td>' +
-        '<td>ΔB=' + (cyc.deltaB * 1e3).toFixed(1) + 'mT · Bpk=' + (cyc.bPkTot * 1e3).toFixed(0) + 'mT</td>' +
+        '<td>' + (core.is2in1 ? ('边' + (core.bPkLeg * 1e3).toFixed(0) + '/共' + (core.bPkSh * 1e3).toFixed(0) + 'mT') : ('ΔB=' + (cyc.deltaB * 1e3).toFixed(1) + 'mT · Bpk=' + (cyc.bPkTot * 1e3).toFixed(0) + 'mT')) + '</td>' +
         '<td>ki=' + core.ki.toFixed(3) + '</td>' +
         '<td class="num-bold">' + l.coreTot.toFixed(2) + '</td>' +
         '<td>' + ((l.coreTot / total) * 100).toFixed(1) + '%</td></tr>';
       if (openCore) {
-        var iPkAbs = Math.max(Math.abs(cyc.iMax), Math.abs(cyc.iMin));
-        mHtml += '<tr class="calc-drawer-row"><td colspan="7"><div class="calc-drawer"><div class="calc-grid">' +
-          stepCard('1. 直流偏置磁密、交流摆幅与峰值磁密',
-            'Bdc = L·|IL,ph,dc| / (N·Ae) = ' + (cyc.L * 1e6).toFixed(2) + 'µH×' + Math.abs(cyc.iLPhDc).toFixed(2) + 'A / (' + core.turns + '×' + (core.ae * 1e6).toFixed(0) + 'mm²) = ' + (cyc.bDc * 1e3).toFixed(1) + ' mT\n' +
-            'ΔB  = L·ΔIL,ph / (N·Ae) = ' + (cyc.L * 1e6).toFixed(2) + 'µH×' + cyc.deltaILPh.toFixed(2) + 'A / (' + core.turns + '×' + (core.ae * 1e6).toFixed(0) + 'mm²) = ' + (cyc.deltaB * 1e3).toFixed(1) + ' mT\n' +
-            'Bpk,tot = L·Ipk / (N·Ae) = ' + (cyc.L * 1e6).toFixed(2) + 'µH×' + iPkAbs.toFixed(2) + 'A / (' + core.turns + '×' + (core.ae * 1e6).toFixed(0) + 'mm²)',
-            '总峰值 Bpk,tot = <strong>' + (cyc.bPkTot * 1e3).toFixed(1) + ' mT</strong> (Bsat(' + tCoreBb.toFixed(0) + '°C)=' + (bsatEffBb * 1e3).toFixed(0) + ' mT)') +
-          stepCard('2. 改进 Steinmetz (iGSE) 铁损积分',
-            'ki = (1000·k) / [(2000π)^α · 2^(β−α) · Iα] = ' + core.ki.toFixed(4) + '\n' +
-            'Pv = (1/Ts)·∫ ki·|dB/dt|^α·(ΔB)^(β−α) dt = ' + (core.pvWm3 / 1e3).toFixed(2) + ' kW/m³ · fT(' + tCoreBb.toFixed(0) + '°C)=' + fTempBb.toFixed(3) + '\n' +
-            'Pcore,ph = fT × Ve × Pv = ' + fTempBb.toFixed(3) + ' × ' + (core.ve * 1e9).toFixed(0) + 'mm³ × ' + (core.pvWm3 / 1e3).toFixed(2) + 'kW/m³ (k=' + core.steinK + ', α=' + core.steinAlpha + ', β=' + core.steinBeta + ')',
-            '单相 ' + core.pCore.toFixed(2) + ' W × ' + nAct + '相 = <strong>' + l.coreTot.toFixed(2) + ' W</strong>') +
-          '</div></div></td></tr>';
+        if (core.is2in1) {
+          var cModeLbl = core.coupledType === 'inverse_ui' ? '反向耦合·DC全对消' : (core.coupledType === 'direct_ee' ? '正向耦合·DC对消' : '反向耦合·EE共用中柱(AC对消)');
+          var mStr = (core.M >= 0 ? '+' : '−') + Math.abs(core.M * 1e6).toFixed(2);
+          mHtml += '<tr class="calc-drawer-row"><td colspan="7"><div class="calc-drawer"><div class="calc-grid">' +
+            stepCard('1. 二合一耦合电感与两路相位参数',
+              '结构: ' + cModeLbl + '\n' +
+              'Ls = ' + (cyc.L * 1e6).toFixed(2) + ' µH,  kc = ' + core.couplingK.toFixed(2) + ',  M = ' + mStr + ' µH\n' +
+              '配对: ' + (core.pairSummaryText || '') + ' (Δφ=' + Math.round(core.pairDeltaDeg) + '°)',
+              '耦合后单相纹波 ΔIL = <strong>' + cyc.deltaILPh.toFixed(2) + ' A</strong>') +
+            stepCard('2. 绕组边柱 vs 共用磁柱磁密校验 (防饱和)',
+              '绕组边柱 Ae=' + (core.ae * 1e6).toFixed(0) + 'mm²: Bdc=' + (core.bDcLeg * 1e3).toFixed(1) + 'mT, ΔB=' + (core.deltaBLeg * 1e3).toFixed(1) + 'mT, Bpk=' + (core.bPkLeg * 1e3).toFixed(1) + 'mT\n' +
+              '共用磁柱 Ae,sh=' + (core.aeSh * 1e6).toFixed(0) + 'mm²: Bdc=' + (core.bDcSh * 1e3).toFixed(1) + 'mT, ΔB=' + (core.deltaBSh * 1e3).toFixed(1) + 'mT, Bpk=' + (core.bPkSh * 1e3).toFixed(1) + 'mT',
+              '最坏峰值 Bpk,max = <strong>' + (cyc.bPkTot * 1e3).toFixed(1) + ' mT</strong> (Bsat(' + tCoreBb.toFixed(0) + '°C)=' + (bsatEffBb * 1e3).toFixed(0) + ' mT)') +
+            stepCard('3. 分区 iGSE 磁芯铁损 (边柱 + 共用磁柱)',
+              'Ve,leg=' + (core.veLeg * 1e9).toFixed(0) + 'mm³ → Pleg=' + core.pCoreLeg.toFixed(3) + ' W/柱\n' +
+              'Ve,sh=' + (core.veSh * 1e9).toFixed(0) + 'mm³ → Psh=' + core.pCoreShared.toFixed(3) + ' W/套\n' +
+              'Pcore,tot = ' + core.nPairs + '×(2×' + core.pCoreLeg.toFixed(3) + ' + ' + core.pCoreShared.toFixed(3) + ')' + (core.nStandalone ? (' + ' + core.nStandalone + '×' + core.pCoreStandalone.toFixed(3)) : ''),
+              '单套 ' + (2 * core.pCoreLeg + core.pCoreShared).toFixed(2) + ' W · 整机 <strong>' + l.coreTot.toFixed(2) + ' W</strong>') +
+            '</div></div></td></tr>';
+        } else {
+          var iPkAbs = Math.max(Math.abs(cyc.iMax), Math.abs(cyc.iMin));
+          mHtml += '<tr class="calc-drawer-row"><td colspan="7"><div class="calc-drawer"><div class="calc-grid">' +
+            stepCard('1. 直流偏置磁密、交流摆幅与峰值磁密',
+              'Bdc = L·|IL,ph,dc| / (N·Ae) = ' + (cyc.L * 1e6).toFixed(2) + 'µH×' + Math.abs(cyc.iLPhDc).toFixed(2) + 'A / (' + core.turns + '×' + (core.ae * 1e6).toFixed(0) + 'mm²) = ' + (cyc.bDc * 1e3).toFixed(1) + ' mT\n' +
+              'ΔB  = L·ΔIL,ph / (N·Ae) = ' + (cyc.L * 1e6).toFixed(2) + 'µH×' + cyc.deltaILPh.toFixed(2) + 'A / (' + core.turns + '×' + (core.ae * 1e6).toFixed(0) + 'mm²) = ' + (cyc.deltaB * 1e3).toFixed(1) + ' mT\n' +
+              'Bpk,tot = L·Ipk / (N·Ae) = ' + (cyc.L * 1e6).toFixed(2) + 'µH×' + iPkAbs.toFixed(2) + 'A / (' + core.turns + '×' + (core.ae * 1e6).toFixed(0) + 'mm²)',
+              '总峰值 Bpk,tot = <strong>' + (cyc.bPkTot * 1e3).toFixed(1) + ' mT</strong> (Bsat(' + tCoreBb.toFixed(0) + '°C)=' + (bsatEffBb * 1e3).toFixed(0) + ' mT)') +
+            stepCard('2. 改进 Steinmetz (iGSE) 铁损积分',
+              'ki = (1000·k) / [(2000π)^α · 2^(β−α) · Iα] = ' + core.ki.toFixed(4) + '\n' +
+              'Pv = (1/Ts)·∫ ki·|dB/dt|^α·(ΔB)^(β−α) dt = ' + (core.pvWm3 / 1e3).toFixed(2) + ' kW/m³ · fT(' + tCoreBb.toFixed(0) + '°C)=' + fTempBb.toFixed(3) + '\n' +
+              'Pcore,ph = fT × Ve × Pv = ' + fTempBb.toFixed(3) + ' × ' + (core.ve * 1e9).toFixed(0) + 'mm³ × ' + (core.pvWm3 / 1e3).toFixed(2) + 'kW/m³ (k=' + core.steinK + ', α=' + core.steinAlpha + ', β=' + core.steinBeta + ')',
+              '单相 ' + core.pCore.toFixed(2) + ' W × ' + nAct + '相 = <strong>' + l.coreTot.toFixed(2) + ' W</strong>') +
+            '</div></div></td></tr>';
+        }
       }
       mHtml += '<tr class="exp-row' + (openCu ? ' expanded' : '') + '" data-exp-key="bb_ind_cu">' +
         '<td><span class="exp-chevron">' + (openCu ? '▼' : '▶') + '</span><strong>Lk 绕组铜损 (×' + nAct + '相)</strong></td>' +
@@ -634,13 +658,16 @@
       ? 'Boost 正向参考：iL1 > 0 表示电流从 VL 流向 SW1（实际功率流向）'
       : 'Buck 统一参考：iL1 定义为从 VL 流向 SW1（Buck 时 iL1 < 0，实际负载输出电流幅值为 |iL1| = −iL1）';
 
+    var coupNote = cyc.is2in1
+      ? ('<span><strong>二合一耦合:</strong> k=' + cyc.couplingK.toFixed(2) + ', M=' + (cyc.M >= 0 ? '+' : '−') + Math.abs(cyc.M * 1e6).toFixed(2) + ' µH · ' + escHtml(cyc.pairSummaryText || '') + '</span>')
+      : ('<span><strong>交错移相:</strong> iLk(t) = iL1(t − (k−1)·Ts / ' + cyc.nActive + ') (k = 1..' + cyc.nActive + ')</span>');
     var metaHtml = '<div class="bb-il-meta">' +
       '<span><strong>周期与频率:</strong> Ts = ' + TsUs.toFixed(3) + ' µs (fs = ' + (cyc.fs / 1e3).toFixed(1) + ' kHz, td = ' + (cyc.td * 1e9).toFixed(0) + ' ns)</span>' +
-      '<span><strong>有效电容电压:</strong> VCL = ' + (cyc.vCapL || cyc.vL).toFixed(2) + ' V · VCH = ' + (cyc.vCapH || cyc.vH).toFixed(2) + ' V · L = ' + (cyc.L * 1e6).toFixed(2) + ' µH</span>' +
+      '<span><strong>有效电容电压:</strong> VCL = ' + (cyc.vCapL || cyc.vL).toFixed(2) + ' V · VCH = ' + (cyc.vCapH || cyc.vH).toFixed(2) + ' V · Ls = ' + (cyc.L * 1e6).toFixed(2) + ' µH</span>' +
       '<span><strong>周期重复性:</strong> iL1(t + k·Ts) = iL1(t) (k ∈ Z)</span>' +
-      '<span><strong>交错移相:</strong> iLk(t) = iL1(t − (k−1)·Ts / ' + cyc.nActive + ') (k = 1..' + cyc.nActive + ')</span>' +
+      coupNote +
       '</div>' +
-      '<div class="bb-il-dir-note">' + dirDesc + '</div>';
+      '<div class="bb-il-dir-note">' + dirDesc + (cyc.is2in1 ? ' · 二合一耦合方程: Ls·diL1/dt + M·diLp/dt = vL1 ⇒ diL1/dt = (Ls·vL1 − M·vLp)/(Ls² − M²)' : '') + '</div>';
 
     var cardsHtml = '<div class="bb-il-expr-grid">' + segs.map(function (s) {
       var cls = 'bb-il-seg-card' + (s.isDeadTime ? ' deadtime' : '');

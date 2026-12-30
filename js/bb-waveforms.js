@@ -2,7 +2,7 @@
   'use strict';
 
   var DABCyclo = global.DABCyclo = global.DABCyclo || {};
-  var HF_PAD = { left: 58, right: 58, top: 26, bottom: 24 };
+  var HF_PAD = { left: 58, right: 58, top: 24, bottom: 24 };
   var PHASE_COLORS = ['#10b981', '#38bdf8', '#f59e0b', '#a855f7'];
 
   function getThemeColors() {
@@ -347,18 +347,23 @@
     var total = 2 * N;
 
     ctx.clearRect(0, 0, W, H);
-    var padL = 82, padR = 16, padT = 22, padB = 24;
+    var padL = 96, padR = 16, padT = 24, padB = 24;
     var pw = W - padL - padR;
 
-    // Header hint showing active turn-on order
+    // Header hint showing active turn-on order (+ 2-in-1 pairing if active)
     ctx.fillStyle = C.text;
     ctx.font = '11px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     var orderHint = cyc.isBoost
-      ? 'Boost 升压时序: 先开下管 QL (主管) → 死区 → 后开上管 QH (同步) · 高/低电平 (2Ts)'
-      : 'Buck 降压时序: 先开上管 QH (主管) → 死区 → 后开下管 QL (同步) · 高/低电平 (2Ts)';
-    ctx.fillText(orderHint, padL, 4);
+      ? 'Boost 升压: 先开 QL (主管) → 死区 → 后开 QH (同步)'
+      : 'Buck 降压: 先开 QH (主管) → 死区 → 后开 QL (同步)';
+    if (cyc.indStruct === 'dual_2in1' && cyc.pairDeltaDeg !== undefined) {
+      orderHint += ' · 二合一 Δφ=' + Math.round(cyc.pairDeltaDeg) + '°';
+    } else {
+      orderHint += ' · 高/低电平 (2Ts)';
+    }
+    ctx.fillText(orderHint, padL, 5);
 
     // Vertical grid (10 divisions = 0.2 Ts each)
     ctx.strokeStyle = C.grid;
@@ -375,12 +380,16 @@
     for (var ph = 0; ph < cyc.nPhasesTotal; ph++) {
       var pNum = ph + 1;
       var shed = ph >= cyc.nActive;
+      var phAng = (cyc.phaseDegs && typeof cyc.phaseDegs[ph] === 'number') ? Math.round(cyc.phaseDegs[ph]) : Math.round(360 * ph / cyc.nActive);
+      var lblSuffix = (cyc.indStruct === 'dual_2in1') ? (' (' + phAng + '°)') : (cyc.isBoost ? ' (主管)' : ' (同步)');
+      var lblMain = (cyc.indStruct === 'dual_2in1') ? (' (' + phAng + '°)') : ' (主管)';
+      var lblSync = (cyc.indStruct === 'dual_2in1') ? (' (' + phAng + '°)') : ' (同步)';
       if (cyc.isBoost) {
-        rows.push({ label: 'QL' + pNum + ' (主管)', g: cyc.gsLPh[ph], st: cyc.stateLPh[ph], isH: false, shed: shed, zvs: cyc.zvs.ql.zvs });
-        rows.push({ label: 'QH' + pNum + ' (同步)', g: cyc.gsHPh[ph], st: cyc.stateHPh[ph], isH: true, shed: shed, zvs: cyc.zvs.qh.zvs });
+        rows.push({ label: 'QL' + pNum + lblMain, g: cyc.gsLPh[ph], st: cyc.stateLPh[ph], isH: false, shed: shed, zvs: cyc.zvs.ql.zvs });
+        rows.push({ label: 'QH' + pNum + lblSync, g: cyc.gsHPh[ph], st: cyc.stateHPh[ph], isH: true, shed: shed, zvs: cyc.zvs.qh.zvs });
       } else {
-        rows.push({ label: 'QH' + pNum + ' (主管)', g: cyc.gsHPh[ph], st: cyc.stateHPh[ph], isH: true, shed: shed, zvs: cyc.zvs.qh.zvs });
-        rows.push({ label: 'QL' + pNum + ' (同步)', g: cyc.gsLPh[ph], st: cyc.stateLPh[ph], isH: false, shed: shed, zvs: cyc.zvs.ql.zvs });
+        rows.push({ label: 'QH' + pNum + lblMain, g: cyc.gsHPh[ph], st: cyc.stateHPh[ph], isH: true, shed: shed, zvs: cyc.zvs.qh.zvs });
+        rows.push({ label: 'QL' + pNum + lblSuffix, g: cyc.gsLPh[ph], st: cyc.stateLPh[ph], isH: false, shed: shed, zvs: cyc.zvs.ql.zvs });
       }
     }
 

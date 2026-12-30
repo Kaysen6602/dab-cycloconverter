@@ -207,6 +207,72 @@
     }
   }
 
+  function sync2in1UI() {
+    var p = state.params;
+    var m = p && p.mag;
+    if (!m) return;
+    if (!m.indStruct) m.indStruct = 'discrete';
+    if (!m.coupledType) m.coupledType = 'inverse_ee';
+    if (typeof m.couplingK !== 'number') m.couplingK = 0.45;
+    if (!m.pairMode) m.pairMode = p.nPhases === 3 ? 'tri_120' : 'anti_180';
+    if (typeof m.pairPhaseDeg !== 'number') m.pairPhaseDeg = p.nPhases === 3 ? 120 : 180;
+    if (typeof m.sharedAeRatio !== 'number') m.sharedAeRatio = 1.60;
+    if (typeof m.sharedVeRatio !== 'number') m.sharedVeRatio = 0.35;
+
+    var is2 = m.indStruct === 'dual_2in1';
+    if ($('bb-ind-struct-disc')) $('bb-ind-struct-disc').classList.toggle('active', !is2);
+    if ($('bb-ind-struct-2in1')) $('bb-ind-struct-2in1').classList.toggle('active', is2);
+    if ($('bb-ind-struct-disc-p1')) $('bb-ind-struct-disc-p1').classList.toggle('active', !is2);
+    if ($('bb-ind-struct-2in1-p1')) $('bb-ind-struct-2in1-p1').classList.toggle('active', is2);
+    if ($('bb-pane-2in1')) $('bb-pane-2in1').classList.toggle('hidden', !is2);
+    if ($('bb-2in1-quick-note')) $('bb-2in1-quick-note').classList.toggle('hidden', !is2);
+
+    var selMode = $('bb-sel-pair-mode');
+    if (selMode) {
+      var opts = [];
+      if (p.nPhases === 2) {
+        opts = [
+          { v: 'anti_180', t: 'Ph1+Ph2 反相 180° (推荐)' },
+          { v: 'custom', t: '自定义两路相位差 Δφ' }
+        ];
+      } else if (p.nPhases === 3) {
+        opts = [
+          { v: 'tri_120', t: 'Ph1+Ph2 120° (Ph3 240° 独立)' },
+          { v: 'custom', t: '自定义 Ph1+Ph2 相位差 Δφ' }
+        ];
+      } else {
+        opts = [
+          { v: 'anti_180', t: '(Ph1+Ph3) & (Ph2+Ph4) · 180° 反相 (推荐)' },
+          { v: 'adj_90', t: '(Ph1+Ph2) & (Ph3+Ph4) · 90° 相邻' },
+          { v: 'custom', t: '自定义两路相位差 Δφ' }
+        ];
+      }
+      selMode.innerHTML = opts.map(function (o) {
+        return '<option value="' + o.v + '">' + o.t + '</option>';
+      }).join('');
+      if (!opts.some(function (o) { return o.v === m.pairMode; })) m.pairMode = opts[0].v;
+      selMode.value = m.pairMode;
+    }
+
+    var layout = BBPhysics.resolvePhaseLayout ? BBPhysics.resolvePhaseLayout(p, p.nPhases, p.nPhases) : null;
+    if ($('bb-num-pair-phase')) {
+      $('bb-num-pair-phase').value = Math.round(layout ? layout.pairDeltaDeg : m.pairPhaseDeg);
+    }
+    if ($('bb-sel-coupled-type')) $('bb-sel-coupled-type').value = m.coupledType;
+    if ($('bb-num-coupling-k')) $('bb-num-coupling-k').value = m.couplingK.toFixed(2);
+    if ($('bb-num-shared-ae')) $('bb-num-shared-ae').value = m.sharedAeRatio.toFixed(2);
+    if ($('bb-num-shared-ve')) $('bb-num-shared-ve').value = m.sharedVeRatio.toFixed(2);
+    if (layout) {
+      var mUh = (layout.M * 1e6);
+      var mStr = (mUh >= 0 ? '+' : '−') + Math.abs(mUh).toFixed(2) + ' µH';
+      if ($('bb-lbl-mutual-m')) $('bb-lbl-mutual-m').textContent = mStr;
+      if ($('bb-lbl-pair-phases')) $('bb-lbl-pair-phases').textContent = layout.pairSummaryText;
+      if ($('bb-2in1-quick-note')) {
+        $('bb-2in1-quick-note').textContent = '二合一已启用 · ' + layout.pairSummaryText + ' · M=' + mStr + ' (详参在“电感/采样/电容”)';
+      }
+    }
+  }
+
   function populateSwitchPills() {
     var bar = $('bb-sw-pill-bar');
     if (!bar || !state.params) return;
@@ -442,6 +508,7 @@
 
     populateCoreModelSelect();
     syncCoreDropdowns();
+    sync2in1UI();
     setVal('bb-num-ae', (p.mag.ae * 1e6).toFixed(0));
     setVal('bb-num-ve', (p.mag.ve * 1e9).toFixed(0));
     setVal('bb-num-le', (p.mag.le * 1e3).toFixed(0));
@@ -693,7 +760,11 @@
     if ($('bb-kpi-loss')) $('bb-kpi-loss').textContent = los.totalLoss.toFixed(1) + ' W';
     if ($('bb-kpi-loss-sub')) $('bb-kpi-loss-sub').textContent = 'MOS ' + los.mosTot.toFixed(1) + 'W · 电感 ' + los.indTot.toFixed(1) + 'W · 采样+电容 ' + (los.pShuntTot + los.capTot + los.pBusTot).toFixed(1) + 'W';
     if ($('bb-kpi-il')) $('bb-kpi-il').textContent = (cyc.iLPhDc >= 0 ? '+' : '') + cyc.iLPhDc.toFixed(1) + ' A';
-    if ($('bb-kpi-il-sub')) $('bb-kpi-il-sub').textContent = '谷~峰: ' + cyc.iMin.toFixed(1) + ' ~ ' + cyc.iMax.toFixed(1) + ' A (ΔIL=' + cyc.deltaILPh.toFixed(1) + 'A)';
+    if ($('bb-kpi-il-sub')) $('bb-kpi-il-sub').textContent = (cyc.is2in1 ? ('二合一k=' + cyc.couplingK.toFixed(2) + ' · ') : '') + '谷~峰: ' + cyc.iMin.toFixed(1) + ' ~ ' + cyc.iMax.toFixed(1) + ' A (ΔIL=' + cyc.deltaILPh.toFixed(1) + 'A)';
+    if (cyc.is2in1 && los.corePh && los.corePh.is2in1) {
+      if ($('bb-stat-2in1-bpk')) $('bb-stat-2in1-bpk').textContent = (los.corePh.bPkLeg * 1e3).toFixed(0) + ' / ' + (los.corePh.bPkSh * 1e3).toFixed(0) + ' mT';
+      if ($('bb-stat-2in1-pcore')) $('bb-stat-2in1-pcore').textContent = (2 * los.corePh.pCoreLeg + los.corePh.pCoreShared).toFixed(2) + ' W';
+    }
     if ($('bb-kpi-cancel')) $('bb-kpi-cancel').textContent = 'K = ' + cyc.kCancel.toFixed(3);
     if ($('bb-kpi-cancel-sub')) $('bb-kpi-cancel-sub').textContent = 'iCH=' + cyc.iChRms.toFixed(1) + 'A · ΔVH=' + (cyc.deltaVHpp * 1e3).toFixed(0) + 'mV';
     if ($('bb-kpi-zvs')) {
@@ -1390,6 +1461,73 @@
     bindDevField('bb-num-rlv-neg', 'lineImp', 'rLvNeg', 1e-3);
     bindDevField('bb-num-rhv-pos', 'lineImp', 'rHvPos', 1e-3);
     bindDevField('bb-num-rhv-neg', 'lineImp', 'rHvNeg', 1e-3);
+
+    // 2-in-1 integrated/coupled inductor controls
+    function setIndStruct(st) {
+      state.params.mag.indStruct = st;
+      sync2in1UI();
+      recomputeAll();
+    }
+    ['bb-ind-struct-disc', 'bb-ind-struct-disc-p1'].forEach(function (id) {
+      if ($(id)) $(id).addEventListener('click', function () { setIndStruct('discrete'); });
+    });
+    ['bb-ind-struct-2in1', 'bb-ind-struct-2in1-p1'].forEach(function (id) {
+      if ($(id)) $(id).addEventListener('click', function () { setIndStruct('dual_2in1'); });
+    });
+    if ($('bb-sel-pair-mode')) {
+      $('bb-sel-pair-mode').addEventListener('change', function () {
+        state.params.mag.pairMode = this.value;
+        if (this.value === 'anti_180') state.params.mag.pairPhaseDeg = 180;
+        else if (this.value === 'adj_90') state.params.mag.pairPhaseDeg = 90;
+        else if (this.value === 'tri_120') state.params.mag.pairPhaseDeg = 120;
+        sync2in1UI();
+        recomputeAll();
+      });
+    }
+    if ($('bb-num-pair-phase')) {
+      $('bb-num-pair-phase').addEventListener('input', function () {
+        var v = parseFloat(this.value);
+        if (!isFinite(v)) return;
+        state.params.mag.pairMode = 'custom';
+        state.params.mag.pairPhaseDeg = ((v % 360) + 360) % 360;
+        sync2in1UI();
+        recomputeAll();
+      });
+    }
+    if ($('bb-sel-coupled-type')) {
+      $('bb-sel-coupled-type').addEventListener('change', function () {
+        state.params.mag.coupledType = this.value;
+        sync2in1UI();
+        recomputeAll();
+      });
+    }
+    if ($('bb-num-coupling-k')) {
+      $('bb-num-coupling-k').addEventListener('input', function () {
+        var v = parseFloat(this.value);
+        if (!isFinite(v)) return;
+        state.params.mag.couplingK = Math.max(0, Math.min(0.85, v));
+        sync2in1UI();
+        recomputeAll();
+      });
+    }
+    if ($('bb-num-shared-ae')) {
+      $('bb-num-shared-ae').addEventListener('input', function () {
+        var v = parseFloat(this.value);
+        if (!isFinite(v) || v < 0.3) return;
+        state.params.mag.sharedAeRatio = Math.max(0.5, Math.min(3.0, v));
+        recomputeAll();
+      });
+    }
+    if ($('bb-num-shared-ve')) {
+      $('bb-num-shared-ve').addEventListener('input', function () {
+        var v = parseFloat(this.value);
+        if (!isFinite(v) || v < 0.05) return;
+        state.params.mag.sharedVeRatio = Math.max(0.15, Math.min(0.60, v));
+        recomputeAll();
+      });
+    }
+    if ($('bb-num-l')) $('bb-num-l').addEventListener('input', function () { sync2in1UI(); });
+    if ($('bb-rng-l')) $('bb-rng-l').addEventListener('input', function () { sync2in1UI(); });
 
     // Inductor core model selector & custom core save/delete
     if ($('bb-sel-core-model')) {

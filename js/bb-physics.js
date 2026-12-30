@@ -439,6 +439,190 @@
     return segs;
   }
 
+  function wrap360(deg) {
+    var d = deg % 360;
+    return d < 0 ? d + 360 : d;
+  }
+
+  function resolvePhaseLayout(params, nPhasesTotal, nActive) {
+    var mag = (params && params.mag) || {};
+    var indStruct = (mag.indStruct === 'dual_2in1' && nPhasesTotal >= 2) ? 'dual_2in1' : 'discrete';
+    var is2in1 = indStruct === 'dual_2in1';
+    var coupledType = mag.coupledType || 'inverse_ee';
+    if (coupledType !== 'inverse_ee' && coupledType !== 'inverse_ui' && coupledType !== 'direct_ee') {
+      coupledType = 'inverse_ee';
+    }
+    var couplingPolSign = coupledType === 'direct_ee' ? 1 : -1;
+    var couplingK = is2in1 ? clamp((typeof mag.couplingK === 'number' && isFinite(mag.couplingK)) ? mag.couplingK : 0.45, 0, 0.85) : 0;
+    var L = Math.max((params && params.L) || 4.7e-6, 1e-7);
+    var M = is2in1 ? (couplingPolSign * couplingK * L) : 0;
+    var pairMode = mag.pairMode || (nPhasesTotal === 3 ? 'tri_120' : 'anti_180');
+    var customDeg = wrap360((typeof mag.pairPhaseDeg === 'number' && isFinite(mag.pairPhaseDeg)) ? mag.pairPhaseDeg : 180);
+
+    var phaseDegs = new Array(nPhasesTotal);
+    var partnerOf = new Array(nPhasesTotal);
+    for (var i = 0; i < nPhasesTotal; i++) {
+      phaseDegs[i] = (360 * i) / Math.max(nActive, 1);
+      partnerOf[i] = -1;
+    }
+
+    var allPairs = [];
+    var pairDeltaDeg = (360 / Math.max(nActive, 1));
+
+    if (is2in1) {
+      if (nPhasesTotal === 2) {
+        pairDeltaDeg = (pairMode === 'custom') ? customDeg : 180;
+        phaseDegs = [0, pairDeltaDeg];
+        allPairs = [[0, 1]];
+      } else if (nPhasesTotal === 3) {
+        pairDeltaDeg = (pairMode === 'custom') ? customDeg : 120;
+        phaseDegs = [0, pairDeltaDeg, 240];
+        allPairs = [[0, 1]];
+      } else {
+        // nPhasesTotal === 4
+        if (pairMode === 'adj_90') {
+          pairDeltaDeg = 90;
+          phaseDegs = [0, 90, 180, 270];
+          allPairs = [[0, 1], [2, 3]];
+        } else if (pairMode === 'custom') {
+          pairDeltaDeg = customDeg;
+          phaseDegs = [0, customDeg, 180, wrap360(180 + customDeg)];
+          allPairs = [[0, 1], [2, 3]];
+        } else {
+          // anti_180 (recommended): (Ph1+Ph3) & (Ph2+Ph4)
+          pairDeltaDeg = 180;
+          phaseDegs = [0, 90, 180, 270];
+          allPairs = [[0, 2], [1, 3]];
+        }
+      }
+
+      // If phase-shedding reduced nActive below nPhasesTotal, keep active pair angles clean
+      if (nActive < nPhasesTotal) {
+        for (i = 0; i < nActive; i++) phaseDegs[i] = (360 * i) / Math.max(nActive, 1);
+        if (nActive === 2 && allPairs.length) {
+          phaseDegs[0] = 0;
+          phaseDegs[1] = (pairMode === 'custom') ? customDeg : 180;
+          pairDeltaDeg = phaseDegs[1];
+          allPairs = [[0, 1]];
+        }
+      }
+    }
+
+    var activePairs = [];
+    for (i = 0; i < allPairs.length; i++) {
+      var pA = allPairs[i][0], pB = allPairs[i][1];
+      if (pA < nActive && pB < nActive) {
+        activePairs.push([pA, pB]);
+        partnerOf[pA] = pB;
+        partnerOf[pB] = pA;
+      }
+    }
+    var pairedCount = activePairs.length * 2;
+    var nStandalone = Math.max(nActive - pairedCount, 0);
+
+    var summaryParts = [];
+    for (i = 0; i < activePairs.length; i++) {
+      var a = activePairs[i][0], b = activePairs[i][1];
+      summaryParts.push('磁芯' + (i + 1) + ': Ph' + (a + 1) + '(' + Math.round(phaseDegs[a]) + '°)+Ph' + (b + 1) + '(' + Math.round(phaseDegs[b]) + '°)');
+    }
+    if (nStandalone > 0) {
+      for (i = 0; i < nActive; i++) {
+        if (partnerOf[i] < 0) summaryParts.push('独立: Ph' + (i + 1) + '(' + Math.round(phaseDegs[i]) + '°)');
+      }
+    }
+
+    return {
+      indStruct: indStruct,
+      is2in1: is2in1,
+      coupledType: coupledType,
+      couplingPolSign: couplingPolSign,
+      couplingK: couplingK,
+      M: M,
+      pairMode: pairMode,
+      pairDeltaDeg: pairDeltaDeg,
+      phaseDegs: phaseDegs,
+      pairs: activePairs,
+      partnerOf: partnerOf,
+      nPairs: activePairs.length,
+      nStandalone: nStandalone,
+      pairSummaryText: summaryParts.join(' | ')
+    };
+  }
+
+  function buildCoupledPiecewiseSegments(isBoost, vCapL, vCapH, L, M, Ts, td, dGateH, dGateL, partnerShiftFrac, vLPh0, vLPhP, iLPh0, N) {
+    var segs = [];
+    var Ts_us = Ts * 1e6;
+    var td_us = td * 1e6;
+    var tOnL_us = dGateL * Ts_us;
+    var tOnH_us = dGateH * Ts_us;
+    var det = L * L - M * M;
+
+    var baseMarks = isBoost
+      ? [0, tOnL_us, tOnL_us + td_us, Ts_us - td_us, Ts_us]
+      : [0, tOnH_us, tOnH_us + td_us, Ts_us - td_us, Ts_us];
+    var shiftUs = wrap01(partnerShiftFrac) * Ts_us;
+    var marks = baseMarks.slice();
+    for (var i = 0; i < baseMarks.length; i++) {
+      var mSh = (baseMarks[i] + shiftUs) % Ts_us;
+      marks.push(mSh);
+    }
+    marks.sort(function (a, b) { return a - b; });
+    var uniq = [marks[0]];
+    for (i = 1; i < marks.length; i++) {
+      if (marks[i] - uniq[uniq.length - 1] > 0.004) uniq.push(marks[i]);
+    }
+    if (Ts_us - uniq[uniq.length - 1] > 0.004) uniq.push(Ts_us);
+    else uniq[uniq.length - 1] = Ts_us;
+
+    function avgRange(arr, t0Us, t1Us) {
+      var i0 = Math.max(0, Math.min(N - 1, Math.floor((t0Us / Ts_us) * N)));
+      var i1 = Math.max(i0 + 1, Math.min(N, Math.ceil((t1Us / Ts_us) * N)));
+      var sum = 0, cnt = 0;
+      for (var k = i0; k < i1; k++) { sum += arr[k % N]; cnt++; }
+      return cnt ? (sum / cnt) : arr[i0];
+    }
+    function sampleI(tUs) {
+      var frac = clamp(tUs / Ts_us, 0, 0.999999);
+      var fIdx = frac * N;
+      var i0 = Math.floor(fIdx) % N;
+      var i1 = (i0 + 1) % N;
+      var a = fIdx - Math.floor(fIdx);
+      return iLPh0[i0] * (1 - a) + iLPh0[i1] * a;
+    }
+
+    var roman = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
+    for (i = 0; i < uniq.length - 1; i++) {
+      var t0 = uniq[i], t1 = uniq[i + 1];
+      var durNs = (t1 - t0) * 1e3;
+      var vLa = avgRange(vLPh0, t0, t1);
+      var vLb = avgRange(vLPhP, t0, t1);
+      var slope = ((L * vLa - M * vLb) / Math.max(det, 1e-18)) * 1e-6; // A/us
+      var i0 = sampleI(t0);
+      var i1 = sampleI(t1);
+      var isDt = durNs <= td_us * 1e3 + 6;
+      var sgn = slope >= 0 ? '+' : '−';
+      var stg = roman[i] || ('S' + (i + 1));
+      var tag = isDt ? '耦合换流/死区区间' : ('耦合区间 (vLa=' + vLa.toFixed(1) + 'V, vLp=' + vLb.toFixed(1) + 'V)');
+      segs.push({
+        stage: stg,
+        tag: tag,
+        tStartUs: t0,
+        tEndUs: t1,
+        durNs: durNs,
+        iStart: i0,
+        iEnd: i1,
+        vL: vLa,
+        slopeApUs: slope,
+        symEq: 'diL1/dt = (Ls·vL1 − M·vLp) / (Ls² − M²)',
+        numEq: 'iL1(t) = ' + i0.toFixed(2) + ' ' + sgn + ' ' + Math.abs(slope).toFixed(3) + '·(t − ' + t0.toFixed(3) + 'µs)',
+        buckMagEq: !isBoost ? ('|iL1(t)| = ' + (-i0).toFixed(2) + ' ' + (-slope >= 0 ? '+' : '−') + ' ' + Math.abs(slope).toFixed(3) + '·(t − ' + t0.toFixed(3) + 'µs)') : '',
+        isDeadTime: isDt,
+        note: '互感电压耦合作用 (vLp=' + (vLb >= 0 ? '+' : '') + vLb.toFixed(1) + 'V)'
+      });
+    }
+    return segs;
+  }
+
   function solveSwitchingCycle(params, override) {
     var ov = override || {};
     var vL = Math.max(params.vL, 1);
@@ -455,6 +639,15 @@
     var L = Math.max(params.L, 1e-7);
     var td = clamp(params.td, 5e-9, 0.08 * Ts);
     var deltaD = td * fs;
+
+    var layout = resolvePhaseLayout(params, nPhasesTotal, nActive);
+    var is2in1 = layout.is2in1;
+    var M = layout.M;
+    var hasCoupling0 = is2in1 && layout.partnerOf[0] >= 0 && Math.abs(M) > 1e-12;
+    var detLM = L * L - M * M;
+    var zvsL = hasCoupling0 ? Math.max(L * (1 - layout.couplingK * layout.couplingK), 1e-7) : L;
+    var zvsParams = hasCoupling0 ? Object.assign({}, params, { L: zvsL }) : params;
+    var p0ShiftFrac = hasCoupling0 ? wrap01((layout.phaseDegs[layout.partnerOf[0]] - layout.phaseDegs[0]) / 360) : 0;
 
     // Terminal-to-capacitor line resistances (both positive & negative rails)
     var li = params.lineImp || {};
@@ -526,7 +719,7 @@
 
     for (var it = 0; it < 4; it++) {
       dGateL = Math.max(0.01, 1 - 2 * dtFrac - dGateH);
-      zvs = evaluateHalfBridgeZvs(params, effH, effL, iOffL, iOffH, vCapL, vCapH);
+      zvs = evaluateHalfBridgeZvs(zvsParams, effH, effL, iOffL, iOffH, vCapL, vCapH);
       var vSwDtA = avgArr(zvs.qh.vTrace);
       var vSwDtB = avgArr(zvs.ql.vTrace);
       var vSwMean = dGateH * vCapH + dtFrac * (vSwDtA + vSwDtB);
@@ -546,7 +739,19 @@
       for (k = 1; k < N; k++) {
         var vPrev = vLProto[k - 1] - vMean;
         var vCur = vLProto[k] - vMean;
-        rawInt[k] = rawInt[k - 1] + 0.5 * (vPrev + vCur) * dtSample / L;
+        var didtPrev, didtCur;
+        if (hasCoupling0) {
+          var kpPrev = Math.round(wrap01((k - 1) / N - p0ShiftFrac) * N) % N;
+          var kpCur = Math.round(wrap01(k / N - p0ShiftFrac) * N) % N;
+          var vLbPrev = vLProto[kpPrev] - vMean;
+          var vLbCur = vLProto[kpCur] - vMean;
+          didtPrev = (L * vPrev - M * vLbPrev) / detLM;
+          didtCur = (L * vCur - M * vLbCur) / detLM;
+        } else {
+          didtPrev = vPrev / L;
+          didtCur = vCur / L;
+        }
+        rawInt[k] = rawInt[k - 1] + 0.5 * (didtPrev + didtCur) * dtSample;
         rawMean += rawInt[k];
       }
       rawMean /= N;
@@ -561,7 +766,7 @@
     }
 
     // Final exact periodic waveform using converged dGateH, dGateL & zvs
-    zvs = evaluateHalfBridgeZvs(params, effH, effL, iOffL, iOffH, vCapL, vCapH);
+    zvs = evaluateHalfBridgeZvs(zvsParams, effH, effL, iOffL, iOffH, vCapL, vCapH);
     fillProtoVsw(dGateH, dGateL, zvs);
     var vLMeanFinal = 0;
     for (var jf = 0; jf < N; jf++) {
@@ -575,7 +780,17 @@
     for (jf = 1; jf < N; jf++) {
       var vp = vLProto[jf - 1] - vLMeanFinal;
       var vc = vLProto[jf] - vLMeanFinal;
-      rawInt[jf] = rawInt[jf - 1] + 0.5 * (vp + vc) * dtSample / L;
+      var dpF, dcF;
+      if (hasCoupling0) {
+        var kpPF = Math.round(wrap01((jf - 1) / N - p0ShiftFrac) * N) % N;
+        var kpCF = Math.round(wrap01(jf / N - p0ShiftFrac) * N) % N;
+        dpF = (L * vp - M * (vLProto[kpPF] - vLMeanFinal)) / detLM;
+        dcF = (L * vc - M * (vLProto[kpCF] - vLMeanFinal)) / detLM;
+      } else {
+        dpF = vp / L;
+        dcF = vc / L;
+      }
+      rawInt[jf] = rawInt[jf - 1] + 0.5 * (dpF + dcF) * dtSample;
       meanRawF += rawInt[jf];
     }
     meanRawF /= N;
@@ -716,6 +931,55 @@
     var sumQhDiode = 0, sumQhDiodeSq = 0;
     var sumQlDiode = 0, sumQlDiodeSq = 0;
 
+    // Pass 1: fill phase-shifted voltages & gate flags using layout.phaseDegs
+    for (var ph = 0; ph < nPhasesTotal; ph++) {
+      if (ph >= nActive) {
+        for (var jIdle = 0; jIdle < N; jIdle++) {
+          vSwPh[ph][jIdle] = vCapL;
+          vLPh[ph][jIdle] = 0;
+        }
+        continue;
+      }
+      var phi = wrap01(layout.phaseDegs[ph] / 360);
+      for (var jV = 0; jV < N; jV++) {
+        var idxV = (ph === 0 && phi < 1e-9) ? jV : (Math.round(wrap01(jV / N - phi) * N) % N);
+        vSwPh[ph][jV] = vSwProto[idxV];
+        vLPh[ph][jV] = vLProto[idxV];
+        gsHPh[ph][jV] = protoGsH[idxV];
+        gsLPh[ph][jV] = protoGsL[idxV];
+      }
+    }
+
+    // Pass 2: exact per-phase inductor current (2x2 coupled integration when paired & |M| > 0)
+    for (ph = 0; ph < nPhasesTotal; ph++) {
+      if (ph >= nActive) continue;
+      var partnerPh = layout.partnerOf[ph];
+      if (is2in1 && partnerPh >= 0 && Math.abs(M) > 1e-12) {
+        var vA = vLPh[ph];
+        var vB = vLPh[partnerPh];
+        var tmpI = new Float64Array(N);
+        tmpI[0] = 0;
+        var meanTmp = 0;
+        for (var ji = 1; ji < N; ji++) {
+          var vAp = vA[ji - 1] - vLMeanFinal, vAc = vA[ji] - vLMeanFinal;
+          var vBp = vB[ji - 1] - vLMeanFinal, vBc = vB[ji] - vLMeanFinal;
+          var di0 = (L * vAp - M * vBp) / detLM;
+          var di1 = (L * vAc - M * vBc) / detLM;
+          tmpI[ji] = tmpI[ji - 1] + 0.5 * (di0 + di1) * dtSample;
+          meanTmp += tmpI[ji];
+        }
+        meanTmp /= N;
+        for (ji = 0; ji < N; ji++) iPh[ph][ji] = tmpI[ji] - meanTmp + iLPhDc;
+      } else {
+        var phiI = wrap01(layout.phaseDegs[ph] / 360);
+        for (ji = 0; ji < N; ji++) {
+          var idxI = (ph === 0 && phiI < 1e-9) ? ji : (Math.round(wrap01(ji / N - phiI) * N) % N);
+          iPh[ph][ji] = iLProto[idxI];
+        }
+      }
+    }
+
+    // Pass 3: derive device currents, states, totals & phase-0 RMS from exact iPh[ph]
     for (var j = 0; j < N; j++) {
       var tau = j / N;
       tauArr[j] = tau;
@@ -724,45 +988,60 @@
       for (ph = 0; ph < nPhasesTotal; ph++) {
         if (ph >= nActive) {
           iPh[ph][j] = 0;
-          vSwPh[ph][j] = vCapL;
-          vLPh[ph][j] = 0;
           vSensePh[ph][j] = 0;
           continue;
         }
-        var phi = ph / nActive;
-        var idxLoc = (ph === 0) ? j : (Math.round(wrap01(tau - phi) * N) % N);
+        var iCur = iPh[ph][j];
+        var vSw = vSwPh[ph][j];
+        var vInd = vLPh[ph][j];
+        var onH = gsHPh[ph][j] === 1;
+        var onL = gsLPh[ph][j] === 1;
+        var cH = STATE_CODES.OFF_BLOCK, cL = STATE_CODES.OFF_BLOCK;
+        var iQh = 0, iQl = 0, iDh = 0, iDl = 0, iUp = 0, iDn = 0;
 
-        var iCur = iLProto[idxLoc];
-        var vSw = vSwProto[idxLoc];
-        var vInd = vLProto[idxLoc];
+        if (onH) {
+          iQh = -iCur;
+          iUp = iCur;
+          cH = Math.abs(iCur) < 0.25 ? STATE_CODES.ON_ZERO : (iQh >= 0 ? STATE_CODES.FWD_ON : STATE_CODES.REV_SYNC);
+        } else if (onL) {
+          iQl = iCur;
+          iDn = iCur;
+          cL = Math.abs(iCur) < 0.25 ? STATE_CODES.ON_ZERO : (iQl >= 0 ? STATE_CODES.FWD_ON : STATE_CODES.REV_SYNC);
+        } else {
+          // Dead time: identify conducting body diode from clamped node voltage
+          if (iCur > 0.05 && vSw >= vCapH - 0.1) {
+            cH = STATE_CODES.BODY_DIODE;
+            iDh = iCur;
+            iUp = iCur;
+          } else if (iCur <= -0.05 && vSw <= 0.1) {
+            cL = STATE_CODES.BODY_DIODE;
+            iDl = -iCur;
+            iDn = iCur;
+          }
+        }
 
-        iPh[ph][j] = iCur;
-        vSwPh[ph][j] = vSw;
-        vLPh[ph][j] = vInd;
         vSensePh[ph][j] = iCur * rShunt;
-        gsHPh[ph][j] = protoGsH[idxLoc];
-        gsLPh[ph][j] = protoGsL[idxLoc];
-        stateHPh[ph][j] = protoStH[idxLoc];
-        stateLPh[ph][j] = protoStL[idxLoc];
-        iQHPh[ph][j] = protoIQH[idxLoc];
-        iQLPh[ph][j] = protoIQL[idxLoc];
-        iDhPh[ph][j] = protoIDh[idxLoc];
-        iDlPh[ph][j] = protoIDl[idxLoc];
-        iUpPh[ph][j] = protoIUp[idxLoc];
-        iDnPh[ph][j] = protoIDn[idxLoc];
+        stateHPh[ph][j] = cH;
+        stateLPh[ph][j] = cL;
+        iQHPh[ph][j] = iQh;
+        iQLPh[ph][j] = iQl;
+        iDhPh[ph][j] = iDh;
+        iDlPh[ph][j] = iDl;
+        iUpPh[ph][j] = iUp;
+        iDnPh[ph][j] = iDn;
 
         totL += iCur;
-        totH += -protoIUp[idxLoc];
+        totH += -iUp;
 
         if (ph === 0) {
           dBdtInd[j] = vInd / (turns * ae);
           sumSqIL += iCur * iCur;
-          sumSqQhCh += protoIQH[idxLoc] * protoIQH[idxLoc];
-          sumSqQlCh += protoIQL[idxLoc] * protoIQL[idxLoc];
-          sumQhDiode += protoIDh[idxLoc];
-          sumQhDiodeSq += protoIDh[idxLoc] * protoIDh[idxLoc];
-          sumQlDiode += protoIDl[idxLoc];
-          sumQlDiodeSq += protoIDl[idxLoc] * protoIDl[idxLoc];
+          sumSqQhCh += iQh * iQh;
+          sumSqQlCh += iQl * iQl;
+          sumQhDiode += iDh;
+          sumQhDiodeSq += iDh * iDh;
+          sumQlDiode += iDl;
+          sumQlDiodeSq += iDl * iDl;
         }
       }
 
@@ -838,18 +1117,102 @@
     var iQhChRms = Math.sqrt(sumSqQhCh / N);
     var iQlChRms = Math.sqrt(sumSqQlCh / N);
 
-    // Core flux density from actual inductor waveform
+    // Core flux density from actual inductor waveform (including 2-in-1 shared core)
+    var sharedAeRatio = clamp((typeof mag.sharedAeRatio === 'number' && isFinite(mag.sharedAeRatio)) ? mag.sharedAeRatio : 1.60, 0.5, 3.0);
+    var sharedVeRatio = clamp((typeof mag.sharedVeRatio === 'number' && isFinite(mag.sharedVeRatio)) ? mag.sharedVeRatio : 0.35, 0.15, 0.60);
+    var aeSh = ae * sharedAeRatio;
+
     var deltaB = (L * deltaILPh) / (turns * ae);
     var bDc = (L * Math.abs(iLPhDc)) / (turns * ae);
     var bPkTot = (L * Math.max(Math.abs(iMax), Math.abs(iMin))) / (turns * ae);
 
+    var deltaBLeg = deltaB, bDcLeg = bDc, bPkLeg = bPkTot;
+    var deltaBSh = 0, bDcSh = 0, bPkSh = 0;
+    var dBdtSh = null;
+
+    if (is2in1 && layout.nPairs > 0) {
+      var pair0A = layout.pairs[0][0], pair0B = layout.pairs[0][1];
+      var iArrA = iPh[pair0A], iArrB = iPh[pair0B];
+      var vArrA = vLPh[pair0A], vArrB = vLPh[pair0B];
+      var bLegMin = Infinity, bLegMax = -Infinity, sumBLeg = 0;
+      var bShMin = Infinity, bShMax = -Infinity, sumBSh = 0;
+      dBdtSh = new Float64Array(N);
+      for (j = 0; j < N; j++) {
+        var phiA = (L * iArrA[j] + M * iArrB[j]) / turns;
+        var phiB = (L * iArrB[j] + M * iArrA[j]) / turns;
+        var bLegVal = phiA / ae;
+        sumBLeg += bLegVal;
+        if (bLegVal < bLegMin) bLegMin = bLegVal;
+        if (bLegVal > bLegMax) bLegMax = bLegVal;
+
+        var phiShVal, dBdtShVal;
+        if (layout.coupledType === 'inverse_ui') {
+          // Shared center core carries difference flux (DC cancels 100%!)
+          var mAbs = Math.abs(M);
+          phiShVal = (mAbs * (iArrA[j] - iArrB[j])) / turns;
+          var jNext = (j + 1) % N;
+          var dIdiff = ((iArrA[jNext] - iArrB[jNext]) - (iArrA[j] - iArrB[j])) / dtSample;
+          dBdtShVal = (mAbs * dIdiff) / (turns * aeSh);
+        } else if (layout.coupledType === 'direct_ee') {
+          // Direct EE coupling: center leg carries difference flux (DC cancels!)
+          phiShVal = phiA - phiB;
+          dBdtShVal = (vArrA[j] - vArrB[j]) / (turns * aeSh);
+        } else {
+          // Inverse EE coupling: center leg carries sum flux (AC cancels at 180°, DC adds!)
+          phiShVal = phiA + phiB;
+          dBdtShVal = (vArrA[j] + vArrB[j]) / (turns * aeSh);
+        }
+        var bShVal = phiShVal / aeSh;
+        dBdtSh[j] = dBdtShVal;
+        sumBSh += bShVal;
+        if (bShVal < bShMin) bShMin = bShVal;
+        if (bShVal > bShMax) bShMax = bShVal;
+      }
+      bDcLeg = Math.abs(sumBLeg / N);
+      deltaBLeg = bLegMax - bLegMin;
+      bPkLeg = Math.max(Math.abs(bLegMax), Math.abs(bLegMin));
+      bDcSh = Math.abs(sumBSh / N);
+      deltaBSh = bShMax - bShMin;
+      bPkSh = Math.max(Math.abs(bShMax), Math.abs(bShMin));
+      // For main display, report winding leg AC/DC & worst-case peak across leg vs shared core
+      deltaB = deltaBLeg;
+      bDc = bDcLeg;
+      bPkTot = Math.max(bPkLeg, bPkSh);
+    }
+
     // Standalone piecewise expression segments over [0, Ts)
-    var iL1Segments = buildPiecewiseSegments(isBoost, vCapL, vCapH, L, Ts, td, dGateH, dGateL, zvs, iLProto, N);
+    var iL1Segments = hasCoupling0
+      ? buildCoupledPiecewiseSegments(isBoost, vCapL, vCapH, L, M, Ts, td, dGateH, dGateL, p0ShiftFrac, vLPh[0], vLPh[layout.partnerOf[0]], iPh[0], N)
+      : buildPiecewiseSegments(isBoost, vCapL, vCapH, L, Ts, td, dGateH, dGateL, zvs, iLProto, N);
 
     return {
       mode: isBoost ? 'boost' : 'buck',
       isBoost: isBoost,
       dirSign: dirSign,
+      indStruct: layout.indStruct,
+      is2in1: is2in1,
+      coupledType: layout.coupledType,
+      couplingK: layout.couplingK,
+      couplingPolSign: layout.couplingPolSign,
+      M: M,
+      pairMode: layout.pairMode,
+      pairDeltaDeg: layout.pairDeltaDeg,
+      phaseDegs: layout.phaseDegs,
+      pairs: layout.pairs,
+      partnerOf: layout.partnerOf,
+      nPairs: layout.nPairs,
+      nStandalone: layout.nStandalone,
+      pairSummaryText: layout.pairSummaryText,
+      sharedAeRatio: sharedAeRatio,
+      sharedVeRatio: sharedVeRatio,
+      aeSh: aeSh,
+      deltaBLeg: deltaBLeg,
+      bDcLeg: bDcLeg,
+      bPkLeg: bPkLeg,
+      deltaBSh: deltaBSh,
+      bDcSh: bDcSh,
+      bPkSh: bPkSh,
+      dBdtSh: dBdtSh,
       vL: vL,
       vH: vH,
       vCapL: vCapL,
@@ -1059,6 +1422,45 @@
     corePh.satWarn = cycle.bPkTot > 0.85 * coreTempEff.bsatEff;
     corePh.satSevere = cycle.bPkTot > 0.96 * coreTempEff.bsatEff;
 
+    // Dual-region iGSE core loss for 2-in-1 shared core
+    var coreTotOverride = null;
+    if (cycle.is2in1 && cycle.nPairs > 0 && cycle.dBdtSh) {
+      var veLeg = ve * (1 - cycle.sharedVeRatio);
+      var veSh = ve * cycle.sharedVeRatio;
+      var legLossObj = DABPhys.computeIgseCoreLoss(
+        cycle.dBdtInd, cycle.deltaBLeg, ae, veLeg, le, turns, kStein, alpha, beta, fs, coreTempEff.bsatEff, matLabel
+      );
+      var shLossObj = DABPhys.computeIgseCoreLoss(
+        cycle.dBdtSh, cycle.deltaBSh, cycle.aeSh, veSh, le, turns, kStein, alpha, beta, fs, coreTempEff.bsatEff, matLabel
+      );
+      var pCoreLeg = legLossObj.pCore * coreTempEff.fTemp;
+      var pCoreShared = shLossObj.pCore * coreTempEff.fTemp;
+      var pCoreStandalone = corePh.pCore;
+      coreTotOverride = cycle.nPairs * (2 * pCoreLeg + pCoreShared) + cycle.nStandalone * pCoreStandalone;
+      corePh.is2in1 = true;
+      corePh.nPairs = cycle.nPairs;
+      corePh.nStandalone = cycle.nStandalone;
+      corePh.pCoreLeg = pCoreLeg;
+      corePh.pCoreShared = pCoreShared;
+      corePh.pCoreStandalone = pCoreStandalone;
+      corePh.veLeg = veLeg;
+      corePh.veSh = veSh;
+      corePh.aeSh = cycle.aeSh;
+      corePh.bDcLeg = cycle.bDcLeg;
+      corePh.deltaBLeg = cycle.deltaBLeg;
+      corePh.bPkLeg = cycle.bPkLeg;
+      corePh.bDcSh = cycle.bDcSh;
+      corePh.deltaBSh = cycle.deltaBSh;
+      corePh.bPkSh = cycle.bPkSh;
+      corePh.coupledType = cycle.coupledType;
+      corePh.couplingK = cycle.couplingK;
+      corePh.M = cycle.M;
+      corePh.pairDeltaDeg = cycle.pairDeltaDeg;
+      corePh.pairSummaryText = cycle.pairSummaryText;
+    } else {
+      corePh.is2in1 = false;
+    }
+
     var edgeAuto = mag.edgeAutoK2d !== false;
     var edgeLgVal = (typeof mag.edgeLg === 'number' && isFinite(mag.edgeLg)) ? mag.edgeLg : 1.2;
     var edgeNgVal = Math.max(Math.round(mag.edgeNg || 1), 1);
@@ -1139,9 +1541,10 @@
     var mosOffTot = (qhPh.pOff + qlPh.pOff) * nAct;
     var mosDiodeTot = (qhPh.pDiode + qlPh.pDiode) * nAct;
     var mosGateTot = (qhPh.pGate + qlPh.pGate) * nAct;
-    var coreTot = corePh.pCore * nAct;
+    var coreTot = (coreTotOverride !== null) ? coreTotOverride : (corePh.pCore * nAct);
     var copperTot = copperPh.pCu * nAct;
     var indTot = coreTot + copperTot;
+    indLossPh = indTot / Math.max(nAct, 1);
     var capTot = pCapL + pCapH;
 
     var totalLoss = qhTot + qlTot + indTot + pShuntTot + capTot + pLineTot + pBusTot;
@@ -1797,6 +2200,7 @@
 
   DABCyclo.BBPhysics = {
     STATE_CODES: STATE_CODES,
+    resolvePhaseLayout: resolvePhaseLayout,
     evaluateHalfBridgeZvs: evaluateHalfBridgeZvs,
     computeTcmFrequency: computeTcmFrequency,
     solveSwitchingCycle: solveSwitchingCycle,

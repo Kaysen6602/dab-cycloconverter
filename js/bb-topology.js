@@ -372,6 +372,9 @@
       drawSingleMosfet(laneG, 'QL' + pNum, xb, yQlCy, halfH, 1, 'right');
     }
 
+    // Overlay layer for 2-in-1 integrated/coupled inductor brackets & polarity dots
+    el('g', { 'id': 'bb-coupled-overlay' }, svgEl);
+
     bindSwitchClicks();
   }
 
@@ -542,6 +545,47 @@
     var iUpList = [];
     var iDnList = [];
 
+    // Render 2-in-1 coupled inductor visual brackets & polarity dots
+    var coupLayer = svgEl.querySelector('#bb-coupled-overlay');
+    if (coupLayer) {
+      while (coupLayer.firstChild) coupLayer.removeChild(coupLayer.firstChild);
+      if (cyc.is2in1 && cyc.pairs && cyc.pairs.length > 0) {
+        var pairColors = ['#38bdf8', '#c084fc'];
+        var polInv = cyc.couplingPolSign < 0;
+        var mUh = (cyc.M * 1e6).toFixed(2);
+        txt('二合一磁集成 · k=' + cyc.couplingK.toFixed(2) + ' (M=' + (cyc.M >= 0 ? '+' : '') + mUh + 'µH) · Δφ=' + Math.round(cyc.pairDeltaDeg) + '°', {
+          x: 450, y: 46, 'text-anchor': 'middle',
+          style: 'font-size:10px;font-weight:700;fill:#38bdf8;'
+        }, coupLayer);
+
+        for (var pi = 0; pi < cyc.pairs.length; pi++) {
+          var pA = cyc.pairs[pi][0], pB = cyc.pairs[pi][1];
+          var yA = laneYs[pA], yB = laneYs[pB];
+          var col = pairColors[pi % pairColors.length];
+          var yTopP = Math.min(yA, yB), yBotP = Math.max(yA, yB);
+          // Draw dashed shared-core frame connecting the two inductor coils
+          if (Math.abs(pB - pA) === 1) {
+            el('rect', {
+              x: 432, y: yTopP - 22, width: 98, height: (yBotP - yTopP) + 34, rx: 8,
+              fill: 'none', stroke: col, 'stroke-width': 1.5, 'stroke-dasharray': '5,3', opacity: '0.88'
+            }, coupLayer);
+          } else {
+            // Non-adjacent pair (e.g. L1+L3, L2+L4): route magnetic tie bars along opposite outer edges
+            var xTie = pi === 0 ? 426 : 534;
+            var xDir = pi === 0 ? 6 : -6;
+            el('path', {
+              d: 'M ' + (xTie + xDir) + ' ' + (yA - 4) + ' L ' + xTie + ' ' + (yA - 4) +
+                 ' L ' + xTie + ' ' + (yB - 4) + ' L ' + (xTie + xDir) + ' ' + (yB - 4),
+              fill: 'none', stroke: col, 'stroke-width': 1.8, 'stroke-dasharray': '4,2', opacity: '0.92'
+            }, coupLayer);
+          }
+          // Polarity dots: same side for direct coupling (M>0), opposite sides for inverse coupling (M<0)
+          el('circle', { cx: 438, cy: yA - 9, r: 3.1, fill: col }, coupLayer);
+          el('circle', { cx: polInv ? 524 : 438, cy: yB - 9, r: 3.1, fill: col }, coupLayer);
+        }
+      }
+    }
+
     for (ph = 0; ph < nPh; ph++) {
       var isShed = ph >= cyc.nActive;
       var laneEl = svgEl.querySelector('#bb-phase-lane-' + ph);
@@ -549,8 +593,11 @@
 
       var badge = svgEl.querySelector('#bb-ph-badge-' + ph);
       if (badge) {
+        var phAng = (cyc.phaseDegs && typeof cyc.phaseDegs[ph] === 'number') ? Math.round(cyc.phaseDegs[ph]) : Math.round(360 * ph / cyc.nActive);
         if (isShed) badge.textContent = 'Ph' + (ph + 1) + ' (切相休眠)';
-        else badge.textContent = 'Ph' + (ph + 1) + ' (' + ((360 * ph / cyc.nActive).toFixed(0)) + '°)';
+        else if (cyc.is2in1 && cyc.partnerOf && cyc.partnerOf[ph] >= 0) {
+          badge.textContent = 'Ph' + (ph + 1) + ' (' + phAng + '°·耦Ph' + (cyc.partnerOf[ph] + 1) + ')';
+        } else badge.textContent = 'Ph' + (ph + 1) + ' (' + phAng + '°)';
       }
 
       var iCur = isShed ? 0 : cyc.iPh[ph][idx];
@@ -629,8 +676,9 @@
         : (sol.ctrlMode + ' · ' + cyc.nActive + '相交错');
       var zvsBadgeH = cyc.zvs.qh.zvs ? '<span class="badge badge-zvs">QH ZVS</span>' : (cyc.zvs.qh.partial ? '<span class="badge badge-pzvs">QH 准ZVS</span>' : '<span class="badge badge-hard">QH 硬开通</span>');
       var zvsBadgeL = cyc.zvs.ql.zvs ? '<span class="badge badge-zvs">QL ZVS</span>' : (cyc.zvs.ql.partial ? '<span class="badge badge-pzvs">QL 准ZVS</span>' : '<span class="badge badge-hard">QL 硬开通</span>');
+      var indTag = cyc.is2in1 ? (' · 二合一 k=' + cyc.couplingK.toFixed(2) + ' (Δφ=' + Math.round(cyc.pairDeltaDeg) + '°)') : '';
       strip.innerHTML =
-        '<span class="mode-chip"><strong>工作模式</strong>: ' + (cyc.isBoost ? 'Boost 升压 (VL→VH)' : 'Buck 降压 (VH→VL)') + ' · ' + modeTag + '</span>' +
+        '<span class="mode-chip"><strong>工作模式</strong>: ' + (cyc.isBoost ? 'Boost 升压 (VL→VH)' : 'Buck 降压 (VH→VL)') + ' · ' + modeTag + indTag + '</span>' +
         '<span class="mode-chip"><strong>开关频率</strong>: ' + (cyc.fs / 1e3).toFixed(1) + ' kHz (D=' + (cyc.dutyH * 100).toFixed(1) + '%)</span>' +
         '<span class="mode-chip"><strong>单相峰谷</strong>: ' + cyc.iMin.toFixed(1) + ' ~ ' + cyc.iMax.toFixed(1) + ' A (ΔIL=' + cyc.deltaILPh.toFixed(1) + 'A)</span>' +
         '<span class="mode-chip"><strong>交错对消</strong>: K=' + cyc.kCancel.toFixed(3) + ' (总ΔI=' + cyc.deltaILTot.toFixed(1) + 'A)</span>' +
